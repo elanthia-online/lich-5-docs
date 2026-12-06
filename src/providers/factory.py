@@ -94,8 +94,8 @@ class ProviderFactory:
                 logger.info("[OK] Using Gemini provider (FREE tier)")
             except ImportError as e:
                 raise ImportError(
-                    "Cannot use Gemini provider: google-generativeai not installed. "
-                    "Install with: pip install google-generativeai"
+                    "Cannot use Gemini provider: google-genai not installed. "
+                    "Install with: pip install google-genai"
                 )
 
         elif provider_name == 'openai':
@@ -163,10 +163,10 @@ class ProviderFactory:
                     "note": "High quality documentation, good YARD compliance"
                 },
                 "gemini": {
-                    "description": "Google Gemini 2.0 Flash",
+                    "description": "Google Gemini 2.5 Flash",
                     "cost": "FREE (but extremely limited)",
                     "limits": "~10 requests/min, ~200 requests/day",
-                    "model": "gemini-2.0-flash-exp",
+                    "model": "gemini-2.5-flash",
                     "recommended": False,
                     "note": "Only for small projects due to severe rate limits"
                 },
