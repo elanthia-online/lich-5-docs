@@ -15,6 +15,7 @@ import re
 import time
 import hashlib
 import threading
+from collections import Counter
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
 from datetime import datetime
@@ -1156,10 +1157,12 @@ Example of house style - match this level of specificity:
             if 0 <= idx < len(lines):
                 search_order.append(idx)
 
-        # Then check rest of file
-        for idx in range(len(lines)):
-            if idx != expected_idx and idx not in search_order:
-                search_order.append(idx)
+        # Then check rest of file, nearest first: when the same anchor text
+        # appears more than once (same-named methods in different classes),
+        # the match closest to the line the AI gave is the intended one.
+        nearby = set(search_order)
+        rest = [idx for idx in range(len(lines)) if idx != expected_idx and idx not in nearby]
+        search_order.extend(sorted(rest, key=lambda idx: abs(idx - expected_idx)))
 
         # Search in priority order
         for idx in search_order:
@@ -1201,8 +1204,12 @@ Example of house style - match this level of specificity:
         # Track which lines we've already added comments to (by index)
         inserted_at_lines = set()
 
-        # Track which anchors we've already documented to prevent duplicates
-        documented_anchors = set()
+        # Exact duplicate entries (same anchor AND same line) are skipped.
+        # Anchor text alone is NOT unique: two classes can both define
+        # `def get_next_label`, and keying on the text silently dropped the
+        # second one's docs. Two entries resolving to the same line are
+        # stopped by inserted_at_lines instead.
+        seen_entries = set()
 
         def line_key(entry: Dict[str, Any]) -> int:
             try:
@@ -1227,12 +1234,11 @@ Example of house style - match this level of specificity:
                     logger.warning(f"Skipping invalid entry: missing required fields")
                     continue
 
-                # Skip if we've already documented this exact anchor
-                # Normalize anchor for comparison (strip whitespace, case-insensitive)
-                anchor_normalized = anchor.lower().strip()
-                if anchor_normalized in documented_anchors:
-                    logger.debug(f"Skipping duplicate anchor: {anchor[:40]}")
+                entry_key = (anchor.lower(), line_number)
+                if entry_key in seen_entries:
+                    logger.debug(f"Skipping duplicate entry: {anchor[:40]} (line {line_number})")
                     continue
+                seen_entries.add(entry_key)
 
                 # Find the correct insertion line using progressive matching
                 insert_idx = self.find_insertion_line(lines, line_number, anchor, inserted_at_lines)
@@ -1270,9 +1276,6 @@ Example of house style - match this level of specificity:
                 # Mark this line as having comments
                 inserted_at_lines.add(insert_idx)
 
-                # Mark this anchor as documented to prevent duplicates
-                documented_anchors.add(anchor_normalized)
-
                 logger.debug(f"Inserted comment at line {insert_idx + 1} for anchor: {anchor[:30]}")
 
             except Exception as e:
@@ -1309,6 +1312,53 @@ Example of house style - match this level of specificity:
         except Exception as e:
             logger.warning(f"Validation error for {filename}: {e}")
             return 'skipped', None
+
+    @staticmethod
+    def _issue_key(message: str) -> str:
+        """Normalize a YARD message for comparison across files (line numbers shift when docs are added)."""
+        message = re.sub(r'\bnear line \d+', '', message)
+        message = re.sub(r':\d+:', ':', message)
+        message = re.sub(r"in file `[^']*'", '', message)
+        return ' '.join(message.split())
+
+    def _discount_upstream_issues(self, file_path: Path, result) -> tuple:
+        """
+        Drop validation errors that already exist in the upstream source.
+
+        Validates the original upstream file and removes matching errors from
+        the documented file's result (as a multiset, so a NEW occurrence of an
+        upstream-style problem still counts).
+
+        Returns:
+            (validation_status, validation_result) after discounting
+        """
+        if result is None or not result.errors:
+            return ('failed' if result is not None and result.has_errors else 'passed'), result
+        try:
+            original = Path(file_path).read_text(encoding='utf-8')
+        except OSError:
+            return 'failed', result
+        status, baseline = self._validate_documented_code(original, file_path.name)
+        if baseline is None:
+            return 'failed', result
+
+        upstream = Counter(self._issue_key(e.message) for e in baseline.errors)
+        new_errors = []
+        for error in result.errors:
+            key = self._issue_key(error.message)
+            if upstream[key] > 0:
+                upstream[key] -= 1
+            else:
+                new_errors.append(error)
+
+        ignored = len(result.errors) - len(new_errors)
+        if ignored:
+            logger.info(f"  Validation: ignoring {ignored} issue(s) already present in upstream source")
+        result.errors = new_errors
+        result.valid = not new_errors
+        if new_errors:
+            return 'failed', result
+        return ('warnings' if result.has_warnings or ignored else 'passed'), result
 
     def _get_retry_on_failure(self) -> bool:
         """Check if retry on validation failure is enabled."""
@@ -1369,6 +1419,15 @@ Example of house style - match this level of specificity:
                     result, file_path.name
                 )
 
+                # Validation checks the whole file, so it also reports problems in
+                # upstream's own (hand-written) docs, which gap-fill must never
+                # touch. Only issues the AI introduced count; regenerating can't
+                # fix the rest and just pays for the file again.
+                if validation_status == 'failed' and not self.force_regenerate:
+                    validation_status, validation_result = self._discount_upstream_issues(
+                        file_path, validation_result
+                    )
+
                 # If validation failed and retry is enabled, try once more
                 if validation_status == 'failed' and self._get_retry_on_failure():
                     logger.warning(f"  Validation failed for {file_path.name}, retrying...")
@@ -1383,13 +1442,17 @@ Example of house style - match this level of specificity:
                             result, file_path.name
                         )
                         if validation_status == 'failed':
+                            validation_status, validation_result = self._discount_upstream_issues(
+                                file_path, validation_result
+                            )
+                        if validation_status == 'failed':
                             logger.warning(f"  Validation still failed after retry for {file_path.name}")
 
                 # Log validation result
                 if validation_status == 'passed':
                     logger.info(f"  Validation: passed")
                 elif validation_status == 'warnings':
-                    logger.info(f"  Validation: passed with {len(validation_result.warnings)} warnings")
+                    logger.info(f"  Validation: passed (no new errors; {len(validation_result.warnings)} warning(s))")
                 elif validation_status == 'failed':
                     logger.warning(f"  Validation: failed with {len(validation_result.errors)} errors (saving anyway)")
                 # 'skipped' - no log needed

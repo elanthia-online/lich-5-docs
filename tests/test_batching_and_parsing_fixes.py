@@ -150,3 +150,68 @@ class TestConstantAnchors:
 
     def test_namespaced_or_equals(self, generator_instance):
         assert self.matches(generator_instance, "TIMEOUT ||= 30") == [4]
+
+
+class TestSameNameMethods:
+    """Two classes defining the same method name must both get their docs."""
+
+    SRC = "class A\n  def run\n  end\nend\nclass B\n  def run\n  end\nend\n"
+
+    def test_both_same_name_methods_documented(self, generator_instance):
+        out = generator_instance.insert_comments(self.SRC, [
+            {"line_number": 2, "anchor": "def run", "comment": "# A#run."},
+            {"line_number": 6, "anchor": "def run", "comment": "# B#run."},
+        ], allowed_lines={1, 5})
+        assert out == ("class A\n  # A#run.\n  def run\n  end\nend\n"
+                       "class B\n  # B#run.\n  def run\n  end\nend\n")
+
+    def test_exact_duplicate_entry_inserted_once(self, generator_instance):
+        entry = {"line_number": 6, "anchor": "def run", "comment": "# B#run."}
+        out = generator_instance.insert_comments(self.SRC, [entry, dict(entry)])
+        assert out.count("# B#run.") == 1
+
+    def test_wrong_line_resolves_to_nearest_same_name_method(self, generator_instance):
+        src = ("class A\n  def run\n  end\nend\n" + "\n" * 20 +
+               "class B\n  def run\n  end\nend\n" + "\n" * 20)
+        lines = src.split("\n")
+        b_idx = lines.index("class B") + 1
+        # AI's line number is off by more than line_offset, but much closer to B#run
+        idx = generator_instance.find_insertion_line(lines, b_idx + 1 + 8, "def run", set())
+        assert idx == b_idx
+
+
+class TestUpstreamValidationBaseline:
+    """Validation errors already in upstream's own docs must not fail the file or trigger a paid retry."""
+
+    def _result(self, *messages):
+        from validation import ValidationResult, ValidationWarning
+        return ValidationResult(valid=not messages, errors=[
+            ValidationWarning(file="x.rb", line=None, message=m, warning_type="error") for m in messages
+        ])
+
+    def test_upstream_errors_discounted(self, generator_instance, tmp_path, monkeypatch):
+        src = tmp_path / "x.rb"
+        src.write_text("# upstream\n")
+        monkeypatch.setattr(generator_instance, "_validate_documented_code",
+                            lambda content, name: ('failed', self._result(
+                                "[warn]: @param tag has unknown parameter name: source")))
+        documented = self._result("[warn]: @param tag has unknown parameter name: source")
+        status, result = generator_instance._discount_upstream_issues(src, documented)
+        assert status == 'warnings'
+        assert result.errors == []
+
+    def test_new_errors_still_fail(self, generator_instance, tmp_path, monkeypatch):
+        src = tmp_path / "x.rb"
+        src.write_text("# upstream\n")
+        monkeypatch.setattr(generator_instance, "_validate_documented_code",
+                            lambda content, name: ('failed', self._result(
+                                "[warn]: @param tag has unknown parameter name: source")))
+        documented = self._result("[warn]: @param tag has unknown parameter name: source",
+                                  "[warn]: @param tag has unknown parameter name: source",
+                                  "[warn]: @param tag has unknown parameter name: bogus")
+        status, result = generator_instance._discount_upstream_issues(src, documented)
+        assert status == 'failed'
+        assert [e.message for e in result.errors] == [
+            "[warn]: @param tag has unknown parameter name: source",
+            "[warn]: @param tag has unknown parameter name: bogus",
+        ]
