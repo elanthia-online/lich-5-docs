@@ -24,7 +24,7 @@ Pull lich-5 → diff via manifest → coverage-check changed files
 ### Prerequisites
 
 - Python 3.11+
-- Ruby 3.0+ with YARD gem
+- Ruby 4.0 (matches lich-5) with the YARD gem
 - API key for OpenAI, Anthropic, or Gemini
 
 ### Setup
@@ -42,7 +42,7 @@ Pull lich-5 → diff via manifest → coverage-check changed files
 
 3. **Install YARD**
    ```bash
-   gem install yard
+   gem install yard --version 0.9.46   # same version CI uses
    ```
 
 4. **Configure API key**

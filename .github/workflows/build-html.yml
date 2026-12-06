@@ -42,10 +42,12 @@ permissions:
   pages: write
   id-token: write
 
-# Allow only one concurrent deployment
+# Allow only one concurrent deployment. Queue rather than cancel (GitHub's
+# Pages starter workflow does the same) so an in-flight deploy is never cut
+# off; each run builds from the current tip of main anyway.
 concurrency:
   group: "pages"
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 env:
   FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
@@ -58,6 +60,7 @@ jobs:
   build-and-deploy:
     runs-on: ubuntu-latest
     name: Build HTML & Deploy to Pages
+    timeout-minutes: 30
 
     environment:
       name: github-pages
@@ -73,46 +76,48 @@ jobs:
           # racing an already-deployed newer build.
           ref: main
           fetch-depth: 0
+          # Credentials stay persisted on purpose: the commit step below
+          # pulls and pushes docs/ to main with GITHUB_TOKEN.
+          persist-credentials: true # zizmor: ignore[artipacked]
 
       - name: Set up Ruby
-        uses: ruby/setup-ruby@7f797815d8adceb1c412e7abefdd1ab4abc47a5f # v1.335.0
+        uses: ruby/setup-ruby@7eaac3fe3108dfb746bef3a3c1a21344d57923c7 # v1.348.0
         with:
-          ruby-version: '3.2'
-          bundler-cache: false
+          ruby-version: '4.0'
 
       - name: Install YARD
-        run: gem install yard
+        run: gem install yard --version 0.9.46 --no-document
 
       - name: Set up Python
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
-          python-version: '3.11'
+          python-version: '3.14'
 
       - name: Check for documented files
         id: check-files
         run: |
           if [ -d "documented" ]; then
             file_count=$(find documented -name "*.rb" | wc -l)
-            echo "file_count=$file_count" >> $GITHUB_OUTPUT
+            echo "file_count=$file_count" >> "$GITHUB_OUTPUT"
             echo "Found $file_count documented Ruby files"
           else
-            echo "file_count=0" >> $GITHUB_OUTPUT
+            echo "file_count=0" >> "$GITHUB_OUTPUT"
             echo "documented/ directory not found"
           fi
 
       - name: Build HTML documentation
         if: steps.check-files.outputs.file_count > 0
         run: |
-          args=""
+          args=()
           if [ "$DO_CLEAN" == "true" ]; then
-            args="$args --clean"
+            args+=(--clean)
           fi
 
           python scripts/build_html.py \
             --input ./documented \
             --output ./docs \
             --title "$DOC_TITLE" \
-            --verify $args
+            --verify "${args[@]}"
 
       - name: Verify docs output
         if: steps.check-files.outputs.file_count > 0
@@ -120,11 +125,11 @@ jobs:
         run: |
           if [ -d "docs" ] && [ -f "docs/index.html" ]; then
             html_count=$(find docs -name "*.html" | wc -l)
-            echo "html_count=$html_count" >> $GITHUB_OUTPUT
-            echo "has_docs=true" >> $GITHUB_OUTPUT
+            echo "html_count=$html_count" >> "$GITHUB_OUTPUT"
+            echo "has_docs=true" >> "$GITHUB_OUTPUT"
             echo "Generated $html_count HTML files"
           else
-            echo "has_docs=false" >> $GITHUB_OUTPUT
+            echo "has_docs=false" >> "$GITHUB_OUTPUT"
             echo "docs/index.html not found"
           fi
 
@@ -134,23 +139,25 @@ jobs:
         run: |
           git add docs/
           if git diff --staged --quiet; then
-            echo "has_changes=false" >> $GITHUB_OUTPUT
+            echo "has_changes=false" >> "$GITHUB_OUTPUT"
             echo "No changes to commit"
           else
-            echo "has_changes=true" >> $GITHUB_OUTPUT
+            echo "has_changes=true" >> "$GITHUB_OUTPUT"
             echo "Changes detected in docs/"
           fi
 
       - name: Commit HTML documentation
         if: steps.check-changes.outputs.has_changes == 'true'
+        env:
+          HTML_COUNT: ${{ steps.verify-docs.outputs.html_count }}
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
 
-          git commit -m "$(cat <<'EOF'
+          git commit -m "$(cat <<EOF
           Build HTML documentation
 
-          Generated ${{ steps.verify-docs.outputs.html_count }} HTML files from documented Ruby files.
+          Generated ${HTML_COUNT} HTML files from documented Ruby files.
 
           🤖 Generated with [Claude Code](https://claude.com/claude-code)
 
@@ -190,37 +197,46 @@ jobs:
 
       - name: Summary
         if: always()
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          FILE_COUNT: ${{ steps.check-files.outputs.file_count }}
+          HAS_DOCS: ${{ steps.verify-docs.outputs.has_docs }}
+          HTML_COUNT: ${{ steps.verify-docs.outputs.html_count }}
+          HAS_CHANGES: ${{ steps.check-changes.outputs.has_changes }}
+          PAGE_URL: ${{ steps.deployment.outputs.page_url }}
         run: |
-          echo "### HTML Documentation Build" >> $GITHUB_STEP_SUMMARY
-          echo "" >> $GITHUB_STEP_SUMMARY
-          echo "**Trigger:** ${{ github.event_name }}" >> $GITHUB_STEP_SUMMARY
-          echo "**Ruby files:** ${{ steps.check-files.outputs.file_count }}" >> $GITHUB_STEP_SUMMARY
+          {
+            echo "### HTML Documentation Build"
+            echo ""
+            echo "**Trigger:** $EVENT_NAME"
+            echo "**Ruby files:** $FILE_COUNT"
 
-          if [ "${{ steps.verify-docs.outputs.has_docs }}" == "true" ]; then
-            echo "**HTML files:** ${{ steps.verify-docs.outputs.html_count }}" >> $GITHUB_STEP_SUMMARY
-            echo "" >> $GITHUB_STEP_SUMMARY
+            if [ "$HAS_DOCS" == "true" ]; then
+              echo "**HTML files:** $HTML_COUNT"
+              echo ""
 
-            if [ "${{ steps.check-changes.outputs.has_changes }}" == "true" ]; then
-              echo "**Build:** ✅ Committed" >> $GITHUB_STEP_SUMMARY
-            else
-              echo "**Build:** ℹ️ No changes (already up to date)" >> $GITHUB_STEP_SUMMARY
-            fi
-
-            if [ "$DO_DEPLOY" == "true" ]; then
-              if [ -n "${{ steps.deployment.outputs.page_url }}" ]; then
-                echo "**Deploy:** ✅ Published" >> $GITHUB_STEP_SUMMARY
-                echo "" >> $GITHUB_STEP_SUMMARY
-                echo "📖 **URL:** ${{ steps.deployment.outputs.page_url }}" >> $GITHUB_STEP_SUMMARY
+              if [ "$HAS_CHANGES" == "true" ]; then
+                echo "**Build:** ✅ Committed"
               else
-                echo "**Deploy:** ⚠️ Skipped or failed" >> $GITHUB_STEP_SUMMARY
+                echo "**Build:** ℹ️ No changes (already up to date)"
               fi
+
+              if [ "$DO_DEPLOY" == "true" ]; then
+                if [ -n "$PAGE_URL" ]; then
+                  echo "**Deploy:** ✅ Published"
+                  echo ""
+                  echo "📖 **URL:** $PAGE_URL"
+                else
+                  echo "**Deploy:** ⚠️ Skipped or failed"
+                fi
+              else
+                echo "**Deploy:** ⏭️ Skipped (disabled)"
+              fi
+            elif [ "$FILE_COUNT" == "0" ]; then
+              echo ""
+              echo "**Status:** ⚠️ No documented files found"
             else
-              echo "**Deploy:** ⏭️ Skipped (disabled)" >> $GITHUB_STEP_SUMMARY
+              echo ""
+              echo "**Status:** ❌ Build failed"
             fi
-          elif [ "${{ steps.check-files.outputs.file_count }}" == "0" ]; then
-            echo "" >> $GITHUB_STEP_SUMMARY
-            echo "**Status:** ⚠️ No documented files found" >> $GITHUB_STEP_SUMMARY
-          else
-            echo "" >> $GITHUB_STEP_SUMMARY
-            echo "**Status:** ❌ Build failed" >> $GITHUB_STEP_SUMMARY
-          fi
+          } >> "$GITHUB_STEP_SUMMARY"

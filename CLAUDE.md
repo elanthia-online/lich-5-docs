@@ -96,7 +96,7 @@ tests/                    # pytest suite - keep green (python -m pytest tests/)
 
 ```bash
 pip install -r requirements.txt
-gem install yard                     # for validation + HTML build
+gem install yard --version 0.9.46    # for validation + HTML build (Ruby 4.0, same as CI)
 
 # Everyday incremental run (gap-fill only; $0 when everything is documented)
 python scripts/generate_docs.py /path/to/lich-5/lib --provider anthropic --output-structure mirror

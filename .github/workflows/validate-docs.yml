@@ -16,57 +16,61 @@ on:
 env:
   FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
 
+permissions:
+  contents: read
+
 jobs:
   validate:
     runs-on: ubuntu-latest
     name: YARD Documentation Validation
+    timeout-minutes: 20
+
+    env:
+      FILE: ${{ inputs.file }}
+      STRICT: ${{ inputs.strict }}
 
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Set up Ruby
-        uses: ruby/setup-ruby@7f797815d8adceb1c412e7abefdd1ab4abc47a5f # v1.335.0
+        uses: ruby/setup-ruby@7eaac3fe3108dfb746bef3a3c1a21344d57923c7 # v1.348.0
         with:
-          ruby-version: '3.2'
-          bundler-cache: false
+          ruby-version: '4.0'
 
       - name: Install YARD
-        run: gem install yard
+        run: gem install yard --version 0.9.46 --no-document
 
       - name: Set up Python
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
-          python-version: '3.11'
+          python-version: '3.14'
 
-      - name: Validate all documented files
-        if: inputs.file == ''
+      - name: Validate documented files
         run: |
-          if [ "${{ inputs.strict }}" == "true" ]; then
-            python scripts/validate_docs.py --dir documented --strict
-          else
-            python scripts/validate_docs.py --dir documented
+          args=(--dir documented)
+          if [ -n "$FILE" ]; then
+            args+=(--file "$FILE")
           fi
-
-      - name: Validate specific file
-        if: inputs.file != ''
-        run: |
-          if [ "${{ inputs.strict }}" == "true" ]; then
-            python scripts/validate_docs.py --dir documented --file "${{ inputs.file }}" --strict
-          else
-            python scripts/validate_docs.py --dir documented --file "${{ inputs.file }}"
+          if [ "$STRICT" == "true" ]; then
+            args+=(--strict)
           fi
+          python scripts/validate_docs.py "${args[@]}"
 
       - name: Summary
         if: always()
         run: |
-          echo "### YARD Validation Complete" >> $GITHUB_STEP_SUMMARY
-          echo "" >> $GITHUB_STEP_SUMMARY
-          if [ "${{ inputs.file }}" != "" ]; then
-            echo "**File:** ${{ inputs.file }}" >> $GITHUB_STEP_SUMMARY
-          else
-            echo "**Scope:** All documented files" >> $GITHUB_STEP_SUMMARY
-          fi
-          echo "**Strict mode:** ${{ inputs.strict }}" >> $GITHUB_STEP_SUMMARY
-          echo "" >> $GITHUB_STEP_SUMMARY
-          echo "Check the logs above for any YARD warnings or errors." >> $GITHUB_STEP_SUMMARY
+          {
+            echo "### YARD Validation Complete"
+            echo ""
+            if [ -n "$FILE" ]; then
+              echo "**File:** $FILE"
+            else
+              echo "**Scope:** All documented files"
+            fi
+            echo "**Strict mode:** $STRICT"
+            echo ""
+            echo "Check the logs above for any YARD warnings or errors."
+          } >> "$GITHUB_STEP_SUMMARY"
