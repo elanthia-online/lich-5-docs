@@ -1,35 +1,185 @@
-
-# Provides the core functionality for the Lich scripting engine.
+# Generated during infomon separation 230305
+# script bindings are convoluted, but don't change them without testing if:
+#    class methods such as Script.start and ExecScript.start become accessible without specifying the class name (which is just a syptom of a problem that will break scripts)
+#    local variables become shared between scripts
+#    local variable 'file' is shared between scripts, even though other local variables aren't
+#    defined methods are instantly inaccessible
+# also, don't put 'untrusted' in the name of the untrusted binding; it shows up in error messages and makes people think the error is caused by not trusting the script
 #
-# @see Lich::Common for common utilities.
+
+require 'weakref'
+require_relative 'script_death'
+require_relative 'script_list_feed'
+require_relative 'script_execution_guard'
+
+# Namespace for the Lich scripting engine and its associated subsystems.
 module Lich
+  # Namespace for common scripting utilities and abstractions shared across Lich 5.
   module Common
-    # Handles script execution and context binding.
-    #
-    # @see Lich::Script for script management.
+    # module Gemstone
     class Scripting
+      # Returns a new binding suitable for restricted script execution in this instance context.
+      #
+      # @return [Binding] a fresh binding with access to the scripting instance
+      # @api private
       def script
         Proc.new {}.binding
       end
     end
 
-    # Creates a new script binding context.
-    # @return [Binding] the binding context for the script.
+    # Returns a new binding suitable for untrusted script execution.
+    #
+    # Used by {TRUSTED_SCRIPT_BINDING} to generate bindings for scripts flagged as trusted.
+    #
+    # @return [Binding] a fresh binding
+    # @api private
     def _script
       Proc.new {}.binding
     end
 
-    # A proc that returns a trusted script binding context.
+    # Proc that generates a binding for trusted scripts by calling {_script}.
     #
-    # @see #_script for creating script bindings.
+    # Trusted scripts execute in a binding with minimal isolation; untrusted scripts
+    # receive a fresh {Scripting} instance binding instead.
+    #
+    # @see Script.initialize line 173
     TRUSTED_SCRIPT_BINDING = proc { _script }
 
-    # Represents a script that can be executed within the Lich engine.
+    # Represents the lifecycle, execution, and runtime state of a single script.
     #
-    # This class manages the execution state, variables, and script flow.
-    # @see Lich::Scripting for script execution details.
+    # Scripts are the primary execution model for Lich 5. They manage workers
+    # (threads), cleanup handlers (at_exit/before_dying), child relationships,
+    # pause/kill state, data buffers (downstream/upstream/unique), and cooperative
+    # execution guards. All scripts run with a registered name and optional custom
+    # (user-provided) status.
+    #
+    # @see SubScript
+    # @see ExecScript
+    # @see WizardScript
     class Script
-      @@elevated_script_start = proc { |args|
+      # Valid contexts when killing a script: :runtime for ordinary stops, :shutdown
+      # when the Lich process is closing.
+      VALID_KILL_CONTEXTS = [:runtime, :shutdown].freeze
+      # Mutex used to lazily initialize per-script child-adoption locks.
+      #
+      # @api private
+      CHILD_MUTEX_INITIALIZER = Mutex.new
+      # Global mutex protecting script parent-child relationship mutations.
+      #
+      # Serializes adoption, cycle detection, and parent unset operations so that
+      # the relationship graph remains consistent during concurrent starts and stops.
+      #
+      # @api private
+      CHILD_RELATIONSHIP_MUTEX = Mutex.new
+      # Mutex used to lazily initialize per-script lifecycle locks.
+      #
+      # @api private
+      LIFECYCLE_MUTEX_INITIALIZER = Mutex.new
+      CHILD_JOIN_TIMEOUT = 1.0
+      LIBRARY_RELOAD_TIMEOUT = 1.0
+      # Unbound instance method for ThreadGroup#add, captured before script modifications.
+      #
+      # @api private
+      RAW_THREAD_GROUP_ADD = ThreadGroup.instance_method(:add)
+      # Unbound instance method for ThreadGroup#list, captured before script modifications.
+      #
+      # @api private
+      RAW_THREAD_GROUP_LIST = ThreadGroup.instance_method(:list)
+      # Unbound instance method for ThreadGroup#enclose, captured before script modifications.
+      #
+      # @api private
+      RAW_THREAD_GROUP_ENCLOSE = ThreadGroup.instance_method(:enclose)
+      # Unbound instance method for ThreadGroup#enclosed?, captured before script modifications.
+      #
+      # @api private
+      RAW_THREAD_GROUP_ENCLOSED = ThreadGroup.instance_method(:enclosed?)
+      JOIN_WAIT_INTERVAL = 0.05
+      CLEANUP_SCRIPT_THREAD_KEY = :lich_cleanup_script
+      # Mutex used to lazily initialize per-script execution guard locks.
+      #
+      # @api private
+      EXECUTION_GUARD_MUTEX_INITIALIZER = Mutex.new
+      EXECUTION_GUARD_POLL_INTERVAL = 0.05
+      # Script instances expose cooperative execution guard scopes/checkpoints.
+      EXECUTION_GUARD_PROTOCOL = 1
+      # Named-script starts accept a policy installed before the worker runs.
+      START_EXECUTION_GUARD_PROTOCOL = 1
+      # Guards can explicitly prohibit native script starts by their workers.
+      SCRIPT_START_RESTRICTION_PROTOCOL = 1
+
+      # Nested lock order:
+      #   startup -> registry -> per-script lifecycle -> child relationship
+      # Child adoption takes the parent's child-list lock before the child's
+      # registry/lifecycle locks. Child launch reservations avoid holding that
+      # lock across startup. Finalization releases the relationship lock before
+      # taking a parent's child-list lock. Library coordination releases its
+      # mutex before starting or joining a script. Registry and lifecycle locks
+      # are never held while invoking script code or cleanup callbacks.
+
+      # Public interface for manipulating a script's worker thread group.
+      #
+      # Extends the ThreadGroup returned by {#thread_group} to intercept thread
+      # registration, enforcement of admission control, and worker group enclosure.
+      module ThreadGroupHandle
+        # Attaches a script to this thread group handle for registration checks.
+        #
+        # @param script [Script] the owning script
+        # @return [ThreadGroupHandle] self
+        # @api private
+        def __attach_script(script)
+          @script = script
+          self
+        end
+        private :__attach_script
+
+        # Registers a thread as a worker of the owning script.
+        #
+        # Rejects registration if the script is stopping, automatically killing the
+        # offered thread rather than propagating the rejection.
+        #
+        # @param thread [Thread] the worker thread to add
+        # @return [ThreadGroupHandle] self
+        # @raise [TypeError] when thread is not a Thread
+        # @raise [ThreadError] when the owning script is stopping
+        # @api private
+        def add(thread)
+          unless thread.is_a?(Thread)
+            raise TypeError, "wrong argument type #{thread.class} (expected VM/thread)"
+          end
+
+          accepted = @script.__send__(:__register_worker, thread)
+          raise ThreadError, 'cannot add a worker to a stopping script' unless accepted
+
+          self
+        end
+
+        # Returns a snapshot of the owning script's current worker threads.
+        #
+        # @return [Array<Thread>] the public thread group list
+        # @api private
+        def list
+          @script.__send__(:__public_worker_threads)
+        end
+
+        # Encloses the owning script's worker group, preventing foreign threads from joining.
+        #
+        # @return [ThreadGroupHandle] self
+        # @api private
+        def enclose
+          @script.__send__(:__enclose_worker_group)
+          self
+        end
+
+        # Reports whether the owning script's worker group is enclosed.
+        #
+        # @return [Boolean] true if the group has been enclosed
+        # @api private
+        def enclosed?
+          @script.__send__(:__worker_group_enclosed?)
+        end
+      end
+
+      @@elevated_script_start = proc { |args, parent = nil|
         if args.empty?
           # fixme: error
           next nil
@@ -67,183 +217,160 @@ module Lich
           script_args = (options[:args] || String.new)
         end
 
+        options ||= {}
+        allow_script_starts = options.fetch(:allow_script_starts, true)
+        unless allow_script_starts.equal?(true) || allow_script_starts.equal?(false)
+          raise ArgumentError, 'allow_script_starts must be true or false'
+        end
+        if !allow_script_starts && options[:execution_guard].nil?
+          raise ArgumentError, 'restricting script starts requires an execution guard'
+        end
+        unless options[:execution_guard].nil?
+          startup_guard = ScriptExecutionGuard.new(options[:execution_guard], :allow_script_starts => allow_script_starts)
+        end
+
         # fixme: look in wizard script directory
-        # Build file list: custom/ root, then custom/ subdirectories, then SCRIPT_DIR root
-        custom_base = File.join(SCRIPT_DIR, "custom")
-        custom_dirs = []
-        if File.directory?(custom_base)
-          custom_dirs << custom_base
-          Dir.children(custom_base).sort.each do |child|
-            child_path = File.join(custom_base, child)
-            custom_dirs << child_path if File.directory?(child_path)
-          end
-        end
-        file_list = custom_dirs.flat_map { |dir|
-          prefix = dir.sub(SCRIPT_DIR, '')
-          Dir.children(dir)
-             .select { |f| f =~ /\.(lic|rb|cmd|wiz)(\.(gz|Z))?$/i }
-             .sort_by { |fn| fn.sub(/\.[^.]+$/, '') }
-             .map { |s| "#{prefix}/#{s}" }
-        } + Dir.children(SCRIPT_DIR).sort_by { |fn| fn.sub(/[.](lic|rb|cmd|wiz)$/, '') }
-        if (file_name = (file_list.find { |val| val =~ /^(?:\/custom\/(?:[^\/]+\/)?)?#{Regexp.escape(script_name)}\.(?:lic|rb|cmd|wiz)(?:\.gz|\.Z)?$/ || val =~ /^(?:\/custom\/(?:[^\/]+\/)?)?#{Regexp.escape(script_name)}\.(?:lic|rb|cmd|wiz)(?:\.gz|\.Z)?$/i } || file_list.find { |val| val =~ /^(?:\/custom\/(?:[^\/]+\/)?)?#{Regexp.escape(script_name)}[^.]+\.(?i:lic|rb|cmd|wiz)(?:\.gz|\.Z)?$/ } || file_list.find { |val| val =~ /^(?:\/custom\/(?:[^\/]+\/)?)?#{Regexp.escape(script_name)}[^.]+\.(?:lic|rb|cmd|wiz)(?:\.gz|\.Z)?$/i }))
-          script_name = file_name.sub(/\..{1,3}$/, '')
-        end
+        # Resolve via the shared resolver so script discovery stays identical
+        # everywhere (custom/ root, custom/<subdir>/, then SCRIPT_DIR root).
+        file_name = __find_script_file(script_name)
         if file_name.nil?
           respond "--- Lich: could not find script '#{script_name}' in directory #{SCRIPT_DIR} or #{SCRIPT_DIR}/custom"
           next nil
         end
-        if (options[:force] != true) and (Script.running + Script.hidden).find { |s| s.name =~ /^#{Regexp.escape(script_name.sub(%r{/custom/([^/]+/)?}, ''))}$/i }
-          respond "--- Lich: #{script_name} is already running (use #{$clean_lich_char}force [scriptname] if desired)."
-          next nil
-        end
+        registry_name = __script_registry_name(file_name)
+        script_name = file_name.sub(/\.(?:lic|rb|cmd|wiz)(?:\.(?:gz|Z))?\z/i, '')
+        startup_reservation = Object.new
         begin
-          if file_name =~ /\.(?:cmd|wiz)(?:\.gz)?$/i
-            trusted = false
-            script_obj = WizardScript.new("#{SCRIPT_DIR}/#{file_name}", script_args)
-          else
-            if script_obj.labels.length > 1
-              trusted = false
-            else
-              trusted = true
-            end
-            script_obj = Script.new(:file => "#{SCRIPT_DIR}/#{file_name}", :args => script_args, :quiet => options[:quiet])
+          startup_status = __begin_start(startup_reservation, registry_name, :force => options[:force] == true)
+          if startup_status == :shutdown
+            respond "--- Lich: cannot start #{registry_name} while shutting down."
+            next nil
+          elsif startup_status == :duplicate
+            respond "--- Lich: #{script_name} is already running (use #{$clean_lich_char}force [scriptname] if desired)."
+            next nil
           end
-          if trusted
-            script_binding = TRUSTED_SCRIPT_BINDING.call
-          else
-            script_binding = Scripting.new.script
-          end
-        rescue
-          respond "--- Lich: error: #{$!}\n\t#{$!.backtrace.join("\n\t")}"
-          next nil
-        end
-        unless script_obj
-          respond "--- Lich: error: failed to start script (#{script_name})"
-          next nil
-        end
-        script_obj.quiet = true if options[:quiet]
-        new_thread = Thread.new {
-          100.times { break if Script.current == script_obj; sleep 0.01 }
 
-          if (script = Script.current)
-            eval('script = Script.current', script_binding, script.name)
-            Thread.current.priority = 1
-            respond("--- Lich: #{script.custom? ? 'custom/' : ''}#{script.name} active.") unless script.quiet
-            if trusted
-              begin
-                eval(script.labels[script.current_label].to_s, script_binding, script.name)
-              rescue SystemExit
-                nil
-              rescue SyntaxError
-                respond "--- Lich: error: #{$!}\n\t#{$!.backtrace[0..1].join("\n\t")}"
-                Lich.log "error: #{$!}\n\t#{$!.backtrace.join("\n\t")}"
-              rescue ScriptError
-                respond "--- Lich: error: #{$!}\n\t#{$!.backtrace[0..1].join("\n\t")}"
-                Lich.log "error: #{$!}\n\t#{$!.backtrace.join("\n\t")}"
-              rescue NoMemoryError
-                respond "--- Lich: error: #{$!}\n\t#{$!.backtrace[0..1].join("\n\t")}"
-                Lich.log "error: #{$!}\n\t#{$!.backtrace.join("\n\t")}"
-              rescue LoadError
-                respond "--- Lich: error: #{$!}\n\t#{$!.backtrace[0..1].join("\n\t")}"
-                Lich.log "error: #{$!}\n\t#{$!.backtrace.join("\n\t")}"
-              rescue SecurityError
-                respond "--- Lich: error: #{$!}\n\t#{$!.backtrace[0..1].join("\n\t")}"
-                Lich.log "error: #{$!}\n\t#{$!.backtrace.join("\n\t")}"
-              rescue ThreadError
-                respond "--- Lich: error: #{$!}\n\t#{$!.backtrace[0..1].join("\n\t")}"
-                Lich.log "error: #{$!}\n\t#{$!.backtrace.join("\n\t")}"
-              rescue SystemStackError
-                respond "--- Lich: error: #{$!}\n\t#{$!.backtrace[0..1].join("\n\t")}"
-                Lich.log "error: #{$!}\n\t#{$!.backtrace.join("\n\t")}"
-              rescue JumpError
-                if $! == JUMP
-                  retry if Script.current.get_next_label != JUMP_ERROR
-                  respond "--- label error: `#{Script.current.jump_label}' was not found, and no `LabelError' label was found!"
-                  respond $!.backtrace.first
-                  Lich.log "label error: `#{Script.current.jump_label}' was not found, and no `LabelError' label was found!\n\t#{$!.backtrace.join("\n\t")}"
-                  Script.current.kill
-                else
-                  respond "--- Lich: error: #{$!}\n\t#{$!.backtrace[0..1].join("\n\t")}"
-                  Lich.log "error: #{$!}\n\t#{$!.backtrace.join("\n\t")}"
-                end
-              rescue StandardError
-                respond "--- Lich: error: #{$!}\n\t#{$!.backtrace[0..1].join("\n\t")}"
-                Lich.log "error: #{$!}\n\t#{$!.backtrace.join("\n\t")}"
-              ensure
-                Script.current.kill
-              end
+          begin
+            if file_name =~ /\.(?:cmd|wiz)(?:\.gz)?$/i
+              trusted = false
+              script_obj = WizardScript.new(File.join(SCRIPT_DIR, file_name), script_args, false)
             else
+              script_obj = Script.new(:file => File.join(SCRIPT_DIR, file_name), :args => script_args, :quiet => options[:quiet], :publish => false)
+              trusted = script_obj.labels.length <= 1
+            end
+            if trusted
+              script_binding = TRUSTED_SCRIPT_BINDING.call
+            else
+              script_binding = Scripting.new.script
+            end
+          rescue
+            respond "--- Lich: error: #{$!}\n\t#{$!.backtrace.join("\n\t")}"
+            next nil
+          end
+          unless script_obj
+            respond "--- Lich: error: failed to start script (#{script_name})"
+            next nil
+          end
+          script_obj.quiet = true if options[:quiet]
+
+          start_gate = Queue.new
+          setup_complete = false
+          launcher_thread = Thread.current
+          gate_release_failed = false
+          begin
+            script_obj.__send__(:__install_startup_execution_guard, startup_guard) if startup_guard
+            new_thread = Thread.new {
               begin
-                while (script = Script.current) and script.current_label
-                  proc { foo = script.labels[script.current_label]; eval(foo, script_binding, script.name, 1) }.call
-                  Script.current.get_next_label
-                end
-              rescue SystemExit
-                nil
-              rescue SyntaxError
-                respond "--- Lich: error: #{$!}\n\t#{$!.backtrace[0..1].join("\n\t")}"
-                Lich.log "error: #{$!}\n\t#{$!.backtrace.join("\n\t")}"
-              rescue ScriptError
-                respond "--- Lich: error: #{$!}\n\t#{$!.backtrace[0..1].join("\n\t")}"
-                Lich.log "error: #{$!}\n\t#{$!.backtrace.join("\n\t")}"
-              rescue NoMemoryError
-                respond "--- Lich: error: #{$!}\n\t#{$!.backtrace[0..1].join("\n\t")}"
-                Lich.log "error: #{$!}\n\t#{$!.backtrace.join("\n\t")}"
-              rescue LoadError
-                respond "--- Lich: error: #{$!}\n\t#{$!.backtrace[0..1].join("\n\t")}"
-                Lich.log "error: #{$!}\n\t#{$!.backtrace.join("\n\t")}"
-              rescue SecurityError
-                respond "--- Lich: error: #{$!}\n\t#{$!.backtrace[0..1].join("\n\t")}"
-                if (name = Script.current.name)
-                  respond "--- Lich: review this script (#{name}) to make sure it isn't malicious, and type #{$clean_lich_char}trust #{name}"
-                end
-                Lich.log "error: #{$!}\n\t#{$!.backtrace.join("\n\t")}"
-              rescue ThreadError
-                respond "--- Lich: error: #{$!}\n\t#{$!.backtrace[0..1].join("\n\t")}"
-                Lich.log "error: #{$!}\n\t#{$!.backtrace.join("\n\t")}"
-              rescue SystemStackError
-                respond "--- Lich: error: #{$!}\n\t#{$!.backtrace[0..1].join("\n\t")}"
-                Lich.log "error: #{$!}\n\t#{$!.backtrace.join("\n\t")}"
-              rescue JumpError
-                if $! == JUMP
-                  retry if Script.current.get_next_label != JUMP_ERROR
-                  respond "--- label error: `#{Script.current.jump_label}' was not found, and no `LabelError' label was found!"
-                  respond $!.backtrace.first
-                  Lich.log "label error: `#{Script.current.jump_label}' was not found, and no `LabelError' label was found!\n\t#{$!.backtrace.join("\n\t")}"
-                  Script.current.kill
+                next unless Script.__send__(:__await_thread_gate, start_gate, launcher_thread, false)
+
+                script = script_obj
+                if Script.current
+                  eval('script = Script.current', script_binding, script.name)
+                  Thread.current.priority = 1
+                  respond("--- Lich: #{script.custom? ? 'custom/' : ''}#{script.name} active.") unless script.quiet || script.exit_error
+                  begin
+                    Script.__send__(
+                      :__execute,
+                      script,
+                      :on_error       => proc { |error| Script.__send__(:__report_script_error, script, error, :untrusted => !trusted) },
+                      :propagate_jump => true
+                    ) do
+                      if trusted
+                        eval(script.labels[script.current_label].to_s, script_binding, script.name)
+                      else
+                        while (script = Script.current) and script.current_label
+                          proc { foo = script.labels[script.current_label]; eval(foo, script_binding, script.name, 1) }.call
+                          Script.current.get_next_label
+                        end
+                      end
+                    end
+                  rescue JumpError => error
+                    if error == JUMP
+                      retry if Script.current.get_next_label != JUMP_ERROR
+                      respond "--- label error: `#{Script.current.jump_label}' was not found, and no `LabelError' label was found!"
+                      respond error.backtrace.first
+                      Lich.log "label error: `#{Script.current.jump_label}' was not found, and no `LabelError' label was found!\n\t#{error.backtrace.join("\n\t")}"
+                      script.__send__(:__record_exit_error, JUMP_ERROR)
+                    else
+                      script.__send__(:__record_exit_error, error)
+                      Script.__send__(:__report_script_error, script, error, :untrusted => !trusted)
+                    end
+                  end
                 else
-                  respond "--- Lich: error: #{$!}\n\t#{$!.backtrace[0..1].join("\n\t")}"
-                  Lich.log "error: #{$!}\n\t#{$!.backtrace.join("\n\t")}"
+                  respond '--- error: out of cheese'
                 end
-              rescue StandardError
-                respond "--- Lich: error: #{$!}\n\t#{$!.backtrace[0..1].join("\n\t")}"
-                Lich.log "error: #{$!}\n\t#{$!.backtrace.join("\n\t")}"
+              rescue ScriptExecutionGuard::Interrupted => error
+                # The initial Script.current pause checkpoint runs before the
+                # ordinary script-body error handler. Preserve its denial as a
+                # failed child result, not an unreported thread exception.
+                script_obj.__send__(:__record_exit_error, error)
+                Script.__send__(:__report_script_error, script_obj, error, :untrusted => !trusted)
               ensure
-                Script.current.kill
+                script_obj.kill if script_obj.running? && !script_obj.stopping?
+              end
+            }
+            script_obj.__send__(:__attach_startup_worker, new_thread)
+            next nil if parent && !parent.__send__(:__adopt_child, script_obj)
+
+            script_obj.__send__(:__publish, true)
+            setup_complete = true
+          ensure
+            Thread.handle_interrupt(Exception => :never) do
+              begin
+                start_gate << setup_complete
+              rescue Exception # rubocop:disable Lint/RescueException
+                gate_release_failed = true
+                raise
+              ensure
+                unless setup_complete && !gate_release_failed
+                  new_thread&.kill
+                  new_thread&.join
+                  parent.unregister_child(script_obj) if parent
+                  script_obj.__send__(:__discard_startup)
+                end
               end
             end
-          else
-            respond '--- error: out of cheese'
           end
-        }
-        script_obj.thread_group.add(new_thread)
-        script_obj
+          script_obj
+        ensure
+          __finish_start(startup_reservation, setup_complete ? script_obj : nil)
+        end
       }
       @@elevated_exists = proc { |script_name|
         if script_name =~ /\\|\//
           nil
         elsif script_name =~ /\.(?:lic|lich|rb|cmd|wiz)(?:\.gz)?$/i
-          File.exist?("#{SCRIPT_DIR}/#{script_name}") || File.exist?("#{SCRIPT_DIR}/custom/#{script_name}")
+          File.exist?(File.join(SCRIPT_DIR, script_name)) || File.exist?(File.join(SCRIPT_DIR, "custom", script_name))
         else
-          File.exist?("#{SCRIPT_DIR}/#{script_name}.lic") || File.exist?("#{SCRIPT_DIR}/custom/#{script_name}.lic") ||
-            File.exist?("#{SCRIPT_DIR}/#{script_name}.lich") || File.exist?("#{SCRIPT_DIR}/custom/#{script_name}.lich") ||
-            File.exist?("#{SCRIPT_DIR}/#{script_name}.rb") || File.exist?("#{SCRIPT_DIR}/custom/#{script_name}.rb") ||
-            File.exist?("#{SCRIPT_DIR}/#{script_name}.cmd") || File.exist?("#{SCRIPT_DIR}/custom/#{script_name}.cmd") ||
-            File.exist?("#{SCRIPT_DIR}/#{script_name}.wiz") || File.exist?("#{SCRIPT_DIR}/custom/#{script_name}.wiz") ||
-            File.exist?("#{SCRIPT_DIR}/#{script_name}.lic.gz") || File.exist?("#{SCRIPT_DIR}/custom/#{script_name}.lic.gz") ||
-            File.exist?("#{SCRIPT_DIR}/#{script_name}.rb.gz") || File.exist?("#{SCRIPT_DIR}/custom/#{script_name}.rb.gz") ||
-            File.exist?("#{SCRIPT_DIR}/#{script_name}.cmd.gz") || File.exist?("#{SCRIPT_DIR}/custom/#{script_name}.cmd.gz") ||
-            File.exist?("#{SCRIPT_DIR}/#{script_name}.wiz.gz") || File.exist?("#{SCRIPT_DIR}/custom/#{script_name}.wiz.gz")
+          File.exist?(File.join(SCRIPT_DIR, "#{script_name}.lic")) || File.exist?(File.join(SCRIPT_DIR, "custom", "#{script_name}.lic")) ||
+            File.exist?(File.join(SCRIPT_DIR, "#{script_name}.lich")) || File.exist?(File.join(SCRIPT_DIR, "custom", "#{script_name}.lich")) ||
+            File.exist?(File.join(SCRIPT_DIR, "#{script_name}.rb")) || File.exist?(File.join(SCRIPT_DIR, "custom", "#{script_name}.rb")) ||
+            File.exist?(File.join(SCRIPT_DIR, "#{script_name}.cmd")) || File.exist?(File.join(SCRIPT_DIR, "custom", "#{script_name}.cmd")) ||
+            File.exist?(File.join(SCRIPT_DIR, "#{script_name}.wiz")) || File.exist?(File.join(SCRIPT_DIR, "custom", "#{script_name}.wiz")) ||
+            File.exist?(File.join(SCRIPT_DIR, "#{script_name}.lic.gz")) || File.exist?(File.join(SCRIPT_DIR, "custom", "#{script_name}.lic.gz")) ||
+            File.exist?(File.join(SCRIPT_DIR, "#{script_name}.rb.gz")) || File.exist?(File.join(SCRIPT_DIR, "custom", "#{script_name}.rb.gz")) ||
+            File.exist?(File.join(SCRIPT_DIR, "#{script_name}.cmd.gz")) || File.exist?(File.join(SCRIPT_DIR, "custom", "#{script_name}.cmd.gz")) ||
+            File.exist?(File.join(SCRIPT_DIR, "#{script_name}.wiz.gz")) || File.exist?(File.join(SCRIPT_DIR, "custom", "#{script_name}.wiz.gz"))
         end
       }
       @@elevated_log = proc { |data|
@@ -252,8 +379,8 @@ module Lich
             nil
           else
             begin
-              Dir.mkdir("#{LICH_DIR}/logs") unless File.exist?("#{LICH_DIR}/logs")
-              File.open("#{LICH_DIR}/logs/#{script.name}.log", 'a') { |f| f.puts data }
+              Dir.mkdir(LOG_DIR) unless File.exist?(LOG_DIR)
+              File.open(File.join(LOG_DIR, "#{script.name}.log"), 'a') { |f| f.puts data }
               true
             rescue
               respond "--- Lich: error: Script.log: #{$!}"
@@ -274,7 +401,7 @@ module Lich
             respond '--- error: Script.db cannot be used by exec scripts'
             nil
           else
-            SQLite3::Database.new("#{DATA_DIR}/#{script.name.gsub(/\/|\\/, '_')}.db3")
+            SQLite3::Database.new(File.join(DATA_DIR, "#{script.name.gsub(/\/|\\/, '_')}.db3"))
           end
         else
           respond '--- error: Script.db called by an unknown script'
@@ -293,12 +420,12 @@ module Lich
             respond '--- error: Script.open_file cannot be used by exec scripts'
             nil
           elsif ext.downcase == 'db3'
-            SQLite3::Database.new("#{DATA_DIR}/#{script.name.gsub(/\/|\\/, '_')}.db3")
+            SQLite3::Database.new(File.join(DATA_DIR, "#{script.name.gsub(/\/|\\/, '_')}.db3"))
             # fixme: block gets elevated... why?
             #         elsif block
             #            File.open("#{DATA_DIR}/#{script.name.gsub(/\/|\\/, '_')}.#{ext.gsub(/\/|\\/, '_')}", mode, &block)
           else
-            File.open("#{DATA_DIR}/#{script.name.gsub(/\/|\\/, '_')}.#{ext.gsub(/\/|\\/, '_')}", mode)
+            File.open(File.join(DATA_DIR, "#{script.name.gsub(/\/|\\/, '_')}.#{ext.gsub(/\/|\\/, '_')}"), mode)
           end
         else
           respond '--- error: Script.open_file called by an unknown script'
@@ -306,33 +433,156 @@ module Lich
         end
       }
       @@running = Array.new
+      @@stopping = Array.new
+      @@startup_mutex = Mutex.new
+      @@startup_condition = ConditionVariable.new
+      @@registry_mutex = Mutex.new
+      @@startup_reservations = {}
+      @@startup_generation = 0
+      @@completed_named_starts = {}
+      @@completed_start_waiters = {}
+      @@shutdown_started = false
+      @@library_mutex = Mutex.new
+      @@loaded_libraries = Set.new
+      @@loaded_library_owners = {}
+      @@loading_libraries = {}
+      @@reloading_libraries = {}
+      @@library_waits = {}
+      @@kill_metrics_mutex = Mutex.new
+      @@kill_metrics = {
+        :minute            => nil,
+        :runtime_stops     => 0,
+        :duration_total_ms => 0.0,
+        :duration_max_ms   => 0.0,
+        :failures          => 0
+      }
 
-      attr_reader :name, :vars, :safe, :file_name, :label_order, :at_exit_procs
-      attr_accessor :quiet, :no_echo, :jump_label, :current_label, :want_downstream, :want_downstream_xml, :want_upstream, :want_script_output, :hidden, :paused, :silent, :no_pause_all, :no_kill_all, :downstream_buffer, :upstream_buffer, :unique_buffer, :die_with, :match_stack_labels, :match_stack_strings, :watchfor, :command_line, :ignore_pause, :killed_externally, :kill_source
+      attr_reader :name, :vars, :safe, :file_name, :label_order, :at_exit_procs, :exit_error
+      attr_accessor :quiet, :no_echo, :jump_label, :current_label, :want_downstream, :want_downstream_xml, :want_upstream, :want_script_output, :paused, :silent, :no_pause_all, :no_kill_all, :downstream_buffer, :upstream_buffer, :unique_buffer, :die_with, :match_stack_labels, :match_stack_strings, :watchfor, :command_line, :ignore_pause, :killed_externally, :kill_source
 
+      attr_reader :hidden
+
+      # Hiding or unhiding (hide_me) moves a script in or out of ;list, so the
+      # script list feed hears about it.
+      def hidden=(value)
+        @hidden = value
+        ScriptListFeed.changed!
+      end
+
+      KILL_METRICS_FEATURE_FLAG = :script_kill_metrics
+      # Sentinel object marking a recovery position in an at-exit/before-dying queue.
+      #
+      # Used by {__run_cleanup_queue} to implement at-most-once semantics when
+      # the cleanup executor is cancelled mid-dispatch.
+      #
+      # @api private
+      CLEANUP_QUEUE_ENTRY_MARKER = Object.new.freeze
+      private_constant :CLEANUP_QUEUE_ENTRY_MARKER
+
+      # Raised when a script jumps to a label that cannot be found.
+      #
+      # Two singleton instances, {JUMP} and {JUMP_ERROR}, distinguish between
+      # a missing label (JUMP, retriable) and a failed LabelError handler (JUMP_ERROR, fatal).
       class JumpError < StandardError; end
+      # Raised when a script library fails to load within the specified timeout.
+      class LibraryJoinTimeout < LoadError; end
+
+      # Raised when a script cannot be started (shutdown in progress,
+      # duplicate name, or launch failure).
+      class StartError < StandardError; end
+
+      # Raised when a supervised script outlives its timeout. The script has
+      # already been torn down (kill_sync) by the time this raises.
+      class TimeoutError < StandardError
+        attr_reader :script
+
+        # Builds a TimeoutError for a script that exceeded its supervision deadline.
+        #
+        # @param script [Script] the script that timed out
+        # @return [void]
+        def initialize(script)
+          @script = script
+          super("script timed out: #{script.name}")
+        end
+      end
+      # Singleton JumpError raised when a script jumps to an undefined label.
+      #
+      # Triggers label-error handler search and allows retry via {#get_next_label}.
       JUMP = JumpError.exception('JUMP')
+      # Singleton JumpError raised when both the target label and the LabelError
+      # handler are undefined.
+      #
+      # Signals fatal label resolution failure.
       JUMP_ERROR = JumpError.exception('JUMP_ERROR')
 
-      # Retrieves the version of the specified script.
-      # @param script_name [String] the name of the script to check.
-      # @param script_version_required [String, nil] the required version to compare against.
-      # @return [Gem::Version, nil] the version of the script or nil if not found.
-      def Script.version(script_name, script_version_required = nil)
-        script_name = script_name.sub(/[.](lic|rb|cmd|wiz)$/, '')
-        file_list = Dir.children(File.join(SCRIPT_DIR, "custom")).sort_by { |fn| fn.sub(/[.](lic|rb|cmd|wiz)$/, '') }.map { |s| s.prepend("/custom/") } + Dir.children(SCRIPT_DIR).sort_by { |fn| fn.sub(/[.](lic|rb|cmd|wiz)$/, '') }
-        if (file_name = (file_list.find { |val| val =~ /^(?:\/custom\/)?#{Regexp.escape(script_name)}\.(?:lic|rb|cmd|wiz)(?:\.gz|\.Z)?$/ || val =~ /^(?:\/custom\/)?#{Regexp.escape(script_name)}\.(?:lic|rb|cmd|wiz)(?:\.gz|\.Z)?$/i } || file_list.find { |val| val =~ /^(?:\/custom\/)?#{Regexp.escape(script_name)}[^.]+\.(?i:lic|rb|cmd|wiz)(?:\.gz|\.Z)?$/ } || file_list.find { |val| val =~ /^(?:\/custom\/)?#{Regexp.escape(script_name)}[^.]+\.(?:lic|rb|cmd|wiz)(?:\.gz|\.Z)?$/i }))
-          script_name = file_name.sub(/\..{1,3}$/, '')
+      # Resolves a script name to the on-disk filename that backs it.
+      #
+      # This is the single resolver shared by {Script.start}, {Script.version},
+      # and {Script.required_lich_version} so they can never diverge in which
+      # files they can see. It searches the +custom/+ root, then each
+      # +custom/<subdir>/+, then +SCRIPT_DIR+, matching (in order of
+      # preference) an exact name match, a case-sensitive prefix match, then a
+      # case-insensitive prefix match. Any supported extension (lic/rb/cmd/wiz),
+      # optionally gzip/compress suffixed, is accepted. A leading
+      # +/custom/...+ marker is retained on the returned value to signal where
+      # the file lives relative to +SCRIPT_DIR+.
+      #
+      # The script name is matched literally; callers that want extensionless
+      # matching (e.g. {Script.version}) strip the extension before calling.
+      #
+      # @param script_name [String] the script name to resolve
+      # @return [String, nil] the resolved filename (possibly +/custom/<subdir>/+-prefixed), or nil when no file matches
+      def Script.__find_script_file(script_name)
+        escaped = Regexp.escape(script_name)
+        custom_base = File.join(SCRIPT_DIR, "custom")
+        custom_dirs = []
+        if File.directory?(custom_base)
+          custom_dirs << custom_base
+          # Dir.glob with a trailing '/' matches directories only (via readdir
+          # d_type), avoiding a File.directory? stat() per entry. Critical on
+          # slower filesystems where each stat() costs ~5-10ms.
+          custom_dirs.concat(Dir.glob(File.join(custom_base, "*/")).map { |p| p.chomp("/") }.sort)
         end
-        if file_name.nil?
-          respond "--- Lich: could not find script '#{script_name}' in directory #{SCRIPT_DIR}"
-          return nil
-        end
+        file_list = custom_dirs.flat_map { |dir|
+          prefix = dir.sub(SCRIPT_DIR, '')
+          Dir.children(dir)
+             .select { |f| f =~ /\.(lic|rb|cmd|wiz)(\.(gz|Z))?$/i }
+             .sort_by { |fn| fn.sub(/\.[^.]+$/, '') }
+             .map { |s| File.join(prefix, s) }
+        } + Dir.children(SCRIPT_DIR).sort_by { |fn| fn.sub(/[.](lic|rb|cmd|wiz)$/, '') }
+        file_list.find { |val| val =~ /^(?:\/custom\/(?:[^\/]+\/)?)?#{escaped}\.(?:lic|rb|cmd|wiz)(?:\.gz|\.Z)?$/i } ||
+          file_list.find { |val| val =~ /^(?:\/custom\/(?:[^\/]+\/)?)?#{escaped}[^.]+\.(?i:lic|rb|cmd|wiz)(?:\.gz|\.Z)?$/ } ||
+          file_list.find { |val| val =~ /^(?:\/custom\/(?:[^\/]+\/)?)?#{escaped}[^.]+\.(?:lic|rb|cmd|wiz)(?:\.gz|\.Z)?$/i }
+      end
+      private_class_method :__find_script_file
 
-        script_version = '0.0.0'
-        script_data = File.open("#{SCRIPT_DIR}/#{file_name}", 'r').read
+      # Extracts the script name used for registry lookups from a resolved filename.
+      #
+      # Strips the leading /custom/<subdir>/ prefix (if present) and the file extension,
+      # leaving the canonical name used by {Script.list}, {Script.running?}, and similar.
+      #
+      # @param file_name [String] a filename as returned by {.__find_script_file}
+      # @return [String] the registry name (basename without extension)
+      # @api private
+      def Script.__script_registry_name(file_name)
+        file_name
+          .sub(%r{\A/custom/(?:[^/]+/)?}, '')
+          .sub(/\.(?:lic|rb|cmd|wiz)(?:\.(?:gz|Z))?\z/i, '')
+      end
+      private_class_method :__script_registry_name
+
+      # Extracts the leading header-comment lines from raw script source.
+      #
+      # A +=begin+/+=end+ block is preferred; absent that, the run of leading
+      # +#+ comment lines (up to the first non-blank, non-comment line) is used.
+      # This is the single source of truth for "the script's header" relied on
+      # by {Script.version} and {Script.required_lich_version}.
+      #
+      # @param script_data [String] the full text of a script file
+      # @return [Array<String>] the header comment lines (empty when none)
+      def Script.__extract_header_comments(script_data)
         if script_data =~ /^=begin\r?\n?(.+?)^=end/m
-          comments = $1.split("\n")
+          $1.split("\n")
         else
           comments = []
           script_data.split("\n").each { |line|
@@ -342,8 +592,67 @@ module Lich
               break
             end
           }
+          comments
         end
-        for line in comments
+      end
+      private_class_method :__extract_header_comments
+
+      # Reads a script file and returns its header comment lines, failing soft.
+      #
+      # Gzip-compressed scripts (.gz) are decompressed first, mirroring how
+      # Script#initialize loads them; reading their bytes as text would
+      # otherwise raise on the binary content. Header parsing must never raise
+      # out of a startup version check, so a missing, unreadable, corrupt, or
+      # non-text file is treated as "no header" (an empty list) rather than
+      # propagating the error.
+      #
+      # @param file_path [String] absolute path to the script file
+      # @return [Array<String>] the header comment lines, or [] when the file cannot be read or parsed
+      def Script.__read_header_comments(file_path)
+        data =
+          if file_path =~ /\.gz$/i
+            Zlib::GzipReader.open(file_path) { |f| f.read }
+          else
+            File.read(file_path)
+          end
+        __extract_header_comments(data)
+      rescue SystemCallError, IOError, Zlib::Error, ArgumentError
+        []
+      end
+      private_class_method :__read_header_comments
+
+      # Resolves a script name to its header comment lines, or nil when not found.
+      #
+      # Centralizes the name -> file -> read sequence shared by {Script.version}
+      # and {Script.required_lich_version}. Reading is fail-soft via
+      # {Script.__read_header_comments}; a name that resolves to no file returns
+      # nil, distinct from a found-but-headerless script, which returns [].
+      #
+      # @param script_name [String] the script name (with or without extension)
+      # @return [Array<String>, nil] the header comment lines, or nil when no file matches
+      def Script.__header_lines_for(script_name)
+        file_name = __find_script_file(script_name.sub(/[.](lic|rb|cmd|wiz)$/, ''))
+        file_name && __read_header_comments(File.join(SCRIPT_DIR, file_name))
+      end
+      private_class_method :__header_lines_for
+
+      # Reads a script's declared +version:+ header.
+      #
+      # @param script_name [String] the script name (with or without extension)
+      # @param script_version_required [String, nil] when given, a version to compare against
+      # @return [Boolean] when +script_version_required+ is given, true if the script's version is *older* than required
+      # @return [Gem::Version] when no required version is given, the script's parsed version (defaults to 0.0.0)
+      # @return [nil] when the script file cannot be found
+      def Script.version(script_name, script_version_required = nil)
+        script_name = script_name.sub(/[.](lic|rb|cmd|wiz)$/, '')
+        lines = __header_lines_for(script_name)
+        if lines.nil?
+          respond "--- Lich: could not find script '#{script_name}' in directory #{SCRIPT_DIR}"
+          return nil
+        end
+
+        script_version = '0.0.0'
+        lines.each do |line|
           if line =~ /^[\s\t#]*version:[\s\t]*([\w,\s\.\d]+)/i
             script_version = $1.sub(/\s\(.*?\)/, '').strip
           end
@@ -355,55 +664,1243 @@ module Lich
         end
       end
 
-      # Returns a list of currently running scripts.
-      # @return [Array<Script>] an array of running script instances.
-      def Script.list
-        @@running.dup
+      # Reads the minimum Lich version a script declares it needs.
+      #
+      # Scripts advertise their floor with a +required: Lich <op> X.Y.Z+ line in
+      # their header comments. All three operator forms found in the wild are
+      # treated as the same "minimum version" floor:
+      #
+      #   required: Lich >= 5.15.0   # explicit minimum
+      #   required: Lich > 5.0.1     # bare '>' (treated as a minimum, not strict)
+      #   required: Lich 4.3.12      # no operator (older style)
+      #
+      # Only the dotted-numeric run is captured, so a stray suffix (e.g.
+      # +5.0x+) yields +5.0+ rather than an unparseable string. This is the
+      # single, canonical reader for the declaration, replacing the ad-hoc
+      # +Script.list.find { ... }.inspect[...]+ idiom scripts have copy-pasted
+      # (which only ever recognized the +>=+ form).
+      #
+      # When inspecting the calling script (the +script_name+ default), the
+      # header is read straight from the running script's own +file_name+. This
+      # avoids a lossy name->file round-trip: a running script stores only its
+      # basename in +@name+, so a +custom/<subdir>/+ script could not otherwise
+      # locate its own header - which would make the version guard fail open.
+      #
+      # @param script_name [String, nil] the script to inspect; when nil (the default), the currently running script is read directly
+      # @return [String, nil] the declared minimum version (e.g. "5.15.0"), or nil when the script declares none or cannot be found
+      def Script.required_lich_version(script_name = nil)
+        lines =
+          if script_name
+            __header_lines_for(script_name)
+          elsif (file_path = Script.current&.file_name)
+            __read_header_comments(file_path)
+          end
+        lines && __required_lich_from_lines(lines)
       end
 
-      # Returns the currently running script.
-      # @return [Script, nil] the current script instance or nil if none is running.
-      def Script.current
-        if (script = @@running.find { |s| s.has_thread?(Thread.current) })
-          sleep 0.2 while script.paused? and not script.ignore_pause
-          script
-        else
-          nil
+      # Reads the minimum Lich version declared in raw script source.
+      #
+      # Same parsing as {Script.required_lich_version}, but for content that is
+      # not (yet) on disk, e.g. a script the updater has just downloaded.
+      # Unparseable source fails open (nil), like every other header read.
+      #
+      # @param source [String] the full text of a script
+      # @return [String, nil] the declared minimum version, or nil when none is declared
+      def Script.required_lich_version_in(source)
+        __required_lich_from_lines(__extract_header_comments(source.to_s))
+      rescue ArgumentError
+        nil
+      end
+
+      # Picks the +required:+ (or +requires:+) +Lich X.Y.Z+ floor out of header lines (last match wins).
+      #
+      # @param lines [Array<String>] header comment lines
+      # @return [String, nil] the declared minimum version, or nil when none is declared
+      def Script.__required_lich_from_lines(lines)
+        required = nil
+        lines.each do |line|
+          required = $1.strip if line =~ /^[\s\t#]*require[sd]:[\s\t]*Lich[\s\t]*(?:>=?[\s\t]*)?([\d.]+)/i
         end
+        required
+      end
+      private_class_method :__required_lich_from_lines
+
+      # Safely parses a version string into a Gem::Version.
+      #
+      # Header data is author-supplied and may be malformed; a bad value must
+      # never raise out of a version check and crash a script at startup.
+      #
+      # @param value [String, nil] the version string to parse
+      # @return [Gem::Version, nil] the parsed version, or nil when the value is blank or unparseable
+      def Script.__to_gem_version(value)
+        value = value.to_s.strip
+        return nil if value.empty?
+        Gem::Version.new(value)
+      rescue ArgumentError
+        nil
+      end
+      private_class_method :__to_gem_version
+
+      # Tests whether the running Lich satisfies a minimum version.
+      #
+      # A missing, blank, or unparseable minimum is treated as "no requirement"
+      # and passes, so a malformed +required:+ header can never block a script.
+      #
+      # A prerelease build counts as the release it leads up to (5.23.0-beta.1
+      # satisfies 5.23.0), so beta testers can run scripts bumped for that release.
+      #
+      # @param minimum [String, nil] the minimum version to require; defaults to the calling script's declared +required:+ floor
+      # @return [Boolean] true if +LICH_VERSION+ is at least +minimum+, or if no usable minimum is declared/given
+      def Script.lich_version_satisfied?(minimum = required_lich_version)
+        required = __to_gem_version(minimum)
+        return true if required.nil?
+        Gem::Version.new(LICH_VERSION).release >= required
       end
 
-      # Starts a new elevated script with the given arguments.
-      # @param args [Array] the arguments to pass to the script.
-      # @return [Script] the newly started script instance.
-      def Script.start(*args)
-        @@elevated_script_start.call(args)
+      # Enforces a script's minimum Lich version, terminating it if unmet.
+      #
+      # When the running Lich is too old, emits a frontend-aware notice (via
+      # {Lich::Messaging}, which routes correctly for xml/gsl/plain clients) and
+      # then stops the calling script. Intended as the one-liner scripts call at
+      # startup: +Script.require_lich_version!+.
+      #
+      # @param minimum [String, nil] the minimum version to require; defaults to the calling script's declared +required:+ floor
+      # @return [Boolean] true when the version is satisfied; otherwise false (after the script has been told to exit)
+      def Script.require_lich_version!(minimum = required_lich_version)
+        return true if lich_version_satisfied?(minimum)
+        current = Script.current
+        __warn_lich_too_old(current&.name || 'script', minimum)
+        current&.exit
+        false
       end
 
-      # Runs the specified elevated script with the given arguments.
-      # @param args [Array] the arguments to pass to the script.
+      # Emits the standard "your Lich is too old" notice.
+      #
+      # Output is routed through {Lich::Messaging} so it renders correctly on
+      # every frontend (it resolves xml/gsl/plain via Frontend's capability
+      # checks rather than poking +$frontend+ directly).
+      #
+      # @param script_name [String] the script reporting the requirement
+      # @param minimum [String] the minimum Lich version the script needs
       # @return [void]
+      def Script.__warn_lich_too_old(script_name, minimum)
+        Lich::Messaging.msg('bold', '########################################')
+        Lich::Messaging.msg('warn', "Script: #{script_name} now requires a newer version of Lich (#{minimum}+) to run.")
+        Lich::Messaging.msg('warn', 'Please update to a newer version.')
+        Lich::Messaging.msg('warn', "Currently running Lich version: #{LICH_VERSION}")
+        Lich::Messaging.msg('warn', 'For help updating visit: https://gswiki.play.net/Lich_(software)/Installation')
+        Lich::Messaging.msg('bold', '########################################')
+      end
+      private_class_method :__warn_lich_too_old
+
+      # Executes a script body, capturing terminal errors and exit status.
+      #
+      # Records successful completion, SystemExit codes, and all recoverable exceptions
+      # to the script's exit state. When propagate_jump is true, JumpError is re-raised;
+      # otherwise it is captured and passed to the on_error callback.
+      #
+      # @param script [Script] the executing script
+      # @param on_error [Proc] callback invoked for recoverable exceptions, never for success
+      # @param propagate_jump [Boolean] true to re-raise JumpError instead of capturing it
+      # @return [void]
+      # @yield the script body
+      # @api private
+      def Script.__execute(script, on_error:, propagate_jump: false)
+        yield
+        script.__send__(:__record_successful_exit)
+      rescue SystemExit => error
+        if error.success?
+          script.__send__(:__record_successful_exit)
+        else
+          script.__send__(:__record_exit_error, error)
+        end
+      rescue JumpError => error
+        raise if propagate_jump
+
+        script.__send__(:__record_exit_error, error)
+        on_error.call(error)
+      rescue ScriptError, NoMemoryError, SecurityError, SystemStackError, StandardError => error
+        script.__send__(:__record_exit_error, error)
+        on_error.call(error)
+      end
+      private_class_method :__execute
+
+      # Emits a standard error message and log entry for a script execution failure.
+      #
+      # When a SecurityError occurs in an untrusted script, also suggests reviewing
+      # and trusting the script. Reports the error to the game frontend via {respond}
+      # and to the application log.
+      #
+      # @param script [Script] the failing script
+      # @param error [Exception] the exception that was raised
+      # @param untrusted [Boolean] true if the script is not on the trusted list
+      # @return [void]
+      # @api private
+      def Script.__report_script_error(script, error, untrusted:)
+        respond "--- Lich: error: #{error}\n\t#{error.backtrace[0..1].join("\n\t")}"
+        if untrusted && error.is_a?(SecurityError)
+          respond "--- Lich: review this script (#{script.name}) to make sure it isn't malicious, and type #{$clean_lich_char}trust #{script.name}"
+        end
+        Lich.log "error: #{error}\n\t#{error.backtrace.join("\n\t")}"
+      end
+      private_class_method :__report_script_error
+
+      # Emits a standard error message and log entry for an anonymous script failure.
+      #
+      # Similar to {.__report_script_error} but for {SubScript} instances, which have
+      # no name to report.
+      #
+      # @param error [Exception] the exception that was raised
+      # @return [void]
+      # @api private
+      def Script.__report_subscript_error(error)
+        respond "--- Lich error: #{error}"
+        respond error.backtrace.first
+        Lich.log "Exception: #{error}\n\t#{error.backtrace.join("\n\t")}"
+      end
+      private_class_method :__report_subscript_error
+
+      # Emits a standard error message and log entry for an exec script failure.
+      #
+      # Categorizes the error (SyntaxError, LoadError, SecurityError, etc.) and reports
+      # the class name alongside the message. SecurityError backtraces are truncated.
+      #
+      # @param error [Exception] the exception that was raised
+      # @return [void]
+      # @api private
+      def Script.__report_exec_error(error)
+        label =
+          case error
+          when SyntaxError then 'SyntaxError'
+          when LoadError then 'LoadError'
+          when ScriptError then 'ScriptError'
+          when NoMemoryError then 'NoMemoryError'
+          when SecurityError then 'SecurityError'
+          when ThreadError then 'ThreadError'
+          when SystemStackError then 'SystemStackError'
+          else 'Lich error'
+          end
+        log_label = label == 'Lich error' ? 'Exception' : label
+        respond "--- #{label}: #{error}"
+        respond(error.is_a?(SecurityError) ? error.backtrace[0..1] : error.backtrace.first)
+        Lich.log "#{log_label}: #{error}\n\t#{error.backtrace.join("\n\t")}"
+      end
+      private_class_method :__report_exec_error
+
+      # Synchronizes access to the global script registry (@@running and @@stopping).
+      #
+      # All reads and mutations of the script list must be wrapped in this lock.
+      #
+      # @return [Object] the block's result
+      # @yield the critical section
+      # @api private
+      def Script.__registry_synchronize(&block)
+        @@registry_mutex.synchronize(&block)
+      end
+      private_class_method :__registry_synchronize
+
+      # Returns a snapshot of all currently running scripts.
+      #
+      # The returned array is a copy, safe for iteration without holding the registry lock.
+      #
+      # @return [Array<Script>] a frozen snapshot of running scripts
+      # @api private
+      def Script.__running_snapshot
+        __registry_synchronize { @@running.dup }
+      end
+      private_class_method :__running_snapshot
+
+      # Finds the script that owns a given thread group.
+      #
+      # Used during cleanup thread adoption to determine which script's context
+      # a worker thread originates from.
+      #
+      # @param group [ThreadGroup] the thread group to look up
+      # @return [Script, nil] the owning script, or nil if no match
+      # @api private
+      def Script.__script_owning_thread_group(group)
+        __registry_synchronize do
+          __prune_completed_stops_locked
+          (@@running + @@stopping).uniq.find do |script|
+            script.__send__(:__owns_public_thread_group?, group)
+          end
+        end
+      end
+      private_class_method :__script_owning_thread_group
+
+      # Returns a snapshot of all running and stopping scripts.
+      #
+      # Used during Lich process shutdown to identify all scripts participating
+      # in teardown, including those mid-cleanup.
+      #
+      # @return [Array<Script>] a frozen snapshot of all running and stopping scripts
+      # @api private
+      def Script.__shutdown_snapshot
+        __registry_synchronize do
+          __prune_completed_stops_locked
+          (@@running + @@stopping).uniq
+        end
+      end
+      private_class_method :__shutdown_snapshot
+
+      # Removes scripts from the @@stopping list whose cleanup is complete.
+      #
+      # Must be called while holding {.__registry_synchronize}.
+      #
+      # @return [void]
+      # @api private
+      def Script.__prune_completed_stops_locked
+        @@stopping.reject! { |script| script.__send__(:__cleanup_complete?) }
+      end
+      private_class_method :__prune_completed_stops_locked
+
+      # Removes a script from the @@stopping list if its cleanup has finished.
+      #
+      # @param script [Script] the script to remove
+      # @return [void]
+      # @api private
+      def Script.__discard_completed_stop(script)
+        __registry_synchronize do
+          @@stopping.delete(script) if script.__send__(:__cleanup_complete?)
+        end
+      end
+      private_class_method :__discard_completed_stop
+
+      # Returns a snapshot of all running scripts.
+      #
+      # @return [Array<Script>] the current scripts
+      # @example
+      #   Script.list.map(&:name) #=> ["bot", "libot", "minibt"]
+      def Script.list
+        __running_snapshot
+      end
+
+      # Returns a snapshot of all running and stopping scripts.
+      #
+      # @return [Array<Script>] scripts currently active or in teardown
+      # @api private
+      def Script.shutdown_scripts
+        __shutdown_snapshot
+      end
+
+      # Advances teardown that lost its cleanup executor, then returns the
+      # scripts still participating in shutdown.
+      def Script.progress_shutdown
+        scripts = __shutdown_snapshot
+        scripts.each { |script| script.__send__(:__refresh_deferred_stop) }
+        __shutdown_snapshot
+      end
+
+      # Waits for all pending script starts to finish, then returns all scripts currently in execution or teardown.
+      #
+      # Blocks until the registry is clear of startup reservations, then returns a stable snapshot
+      # of running and stopping scripts. Called by the Lich process to drain active scripts before exit.
+      #
+      # @return [Array<Script>] all running and stopping scripts
+      # @api private
+      def Script.begin_shutdown
+        @@startup_mutex.synchronize do
+          @@shutdown_started = true
+          until @@startup_reservations.empty?
+            __reap_abandoned_startups_locked
+            break if @@startup_reservations.empty?
+
+            @@startup_condition.wait(@@startup_mutex, JOIN_WAIT_INTERVAL)
+          end
+        end
+        shutdown_scripts
+      end
+
+      # Reserves a script startup slot, checking for shutdown state and duplicate names.
+      #
+      # Returns immediately when shutdown has begun, checks for a running or starting script with
+      # the same name when force is false (unless the name is nil), and allocates a generation
+      # number for tracking library completions. The reservation is tracked until __finish_start
+      # releases it.
+      #
+      # @param reservation [Object] opaque object that tracks this startup attempt
+      # @param name [String, nil] normalized script name for duplicate detection, or nil
+      # @param force [Boolean] when false, reject if a script with this name is active/starting
+      # @return [Symbol] :admitted when the startup is allowed, :shutdown when in progress,
+      #   or :duplicate when a script with the same name exists and force is false
+      # @api private
+      def Script.__begin_start(reservation, name = nil, force: true)
+        __resolve_current&.__send__(:__check_script_start_allowed!)
+        normalized_name = name&.downcase
+        @@startup_mutex.synchronize do
+          __reap_abandoned_startups_locked
+          return :shutdown if @@shutdown_started
+          if normalized_name && !force
+            active = __active_named_script(normalized_name)
+            starting = __startup_in_progress_locked?(normalized_name)
+            return :duplicate if active || starting
+          end
+
+          @@startup_generation += 1
+          @@startup_reservations[reservation] = [
+            normalized_name,
+            Thread.current,
+            @@startup_generation,
+            nil
+          ]
+          :admitted
+        end
+      end
+      private_class_method :__begin_start
+
+      # Coordinates library startup, waiting for earlier startups and returns cached completions.
+      #
+      # Reserves the startup slot, waits for any in-progress startup of this library with an
+      # interruptible deadline, and returns the completed or running script if one already exists.
+      # Used by loadlib to serialize duplicate requests and cache successful loads.
+      #
+      # @param reservation [Object] opaque object that tracks this startup attempt
+      # @param name [String] normalized library script name
+      # @param deadline [Float, nil] monotonic deadline from Process.clock_gettime, or nil to wait indefinitely
+      # @return [Array] two-element array: [status_symbol, script_or_nil]. status_symbol is :admitted,
+      #   :shutdown, or :duplicate; script_or_nil is the existing or completed script on :duplicate,
+      #   or nil on :admitted/:shutdown
+      # @raise [LibraryJoinTimeout] when the deadline expires while waiting for an in-progress startup
+      # @api private
+      def Script.__begin_library_start(reservation, name, deadline: nil)
+        __resolve_current&.__send__(:__check_script_start_allowed!)
+        normalized_name = name.downcase
+        @@startup_mutex.synchronize do
+          __reap_abandoned_startups_locked
+          __completed_start_waiter_expected_locked?(normalized_name)
+          return [:shutdown, nil] if @@shutdown_started
+
+          unless __startup_in_progress_locked?(normalized_name)
+            completed = __completed_start_value(@@completed_named_starts[normalized_name])
+            active = __active_named_script(normalized_name)
+            candidate = completed || active
+            @@startup_reservations[reservation] = [normalized_name, Thread.current, nil, candidate]
+            return [candidate ? :duplicate : :admitted, candidate]
+          end
+
+          waiter_token = [Object.new, Thread.current]
+          Thread.handle_interrupt(Exception => :never) do
+            begin
+              waiters = @@completed_start_waiters[normalized_name]
+              unless waiters.is_a?(Set)
+                waiters = Set.new
+                @@completed_start_waiters[normalized_name] = waiters
+              end
+              waiters.add(waiter_token)
+              Thread.handle_interrupt(Exception => :immediate) do
+                while __startup_in_progress_locked?(normalized_name)
+                  __reap_abandoned_startups_locked
+                  break unless __startup_in_progress_locked?(normalized_name)
+
+                  remaining = __remaining_library_timeout(deadline)
+                  if remaining && remaining <= 0
+                    raise LibraryJoinTimeout, "script library wait timed out: #{normalized_name}"
+                  end
+                  wait_for = remaining ? [JOIN_WAIT_INTERVAL, remaining].min : JOIN_WAIT_INTERVAL
+                  @@startup_condition.wait(@@startup_mutex, wait_for)
+                end
+              end
+              completed = __completed_start_value(@@completed_named_starts[normalized_name])
+              active = __active_named_script(normalized_name)
+              candidate = completed || active
+              @@startup_reservations[reservation] = [normalized_name, Thread.current, nil, candidate]
+              [candidate ? :duplicate : :admitted, candidate]
+            ensure
+              waiters = @@completed_start_waiters[normalized_name]
+              if waiters.is_a?(Set)
+                waiters.delete(waiter_token)
+                if waiters.empty?
+                  @@completed_start_waiters.delete(normalized_name)
+                  @@completed_named_starts.delete(normalized_name)
+                end
+              end
+            end
+          end
+        end
+      end
+      private_class_method :__begin_library_start
+
+      # Looks up a script by name in the running or stopping registries.
+      #
+      # Searches the running registry first, then the stopping registry for scripts whose cleanup
+      # is not yet complete. Case-insensitive comparison via casecmp?.
+      #
+      # @param name [String] normalized script name (lowercase)
+      # @return [Script, nil] the matching script, or nil if no running or stopping script matches
+      # @api private
+      def Script.__active_named_script(name)
+        __registry_synchronize do
+          running = @@running.find { |script| script.name.casecmp?(name) }
+          running || @@stopping.find do |script|
+            script.name.casecmp?(name) && !script.__send__(:__cleanup_complete?)
+          end
+        end
+      end
+      private_class_method :__active_named_script
+
+      # Releases a startup reservation and optionally records the completed script.
+      #
+      # Removes the reservation, and if the started script is a library, optionally records it as
+      # completed with its generation number for later retrieval via __peek_completed_start or
+      # __begin_library_start. Broadcasts waiting threads.
+      #
+      # @param reservation [Object] opaque startup object allocated by __begin_start
+      # @param script [Script, nil] the successfully started script, or nil if startup failed
+      # @param preserve_completed [Boolean] when true and script is a library, retain the completed entry for waiters
+      # @return [void]
+      # @api private
+      def Script.__finish_start(reservation, script = nil, preserve_completed: false)
+        @@startup_mutex.synchronize do
+          entry = @@startup_reservations.delete(reservation)
+          name = entry&.first
+          generation = entry&.[](2)
+          if name&.start_with?('lib')
+            current_generation = __completed_start_generation(@@completed_named_starts[name])
+            if !preserve_completed && generation && generation >= current_generation
+              @@completed_named_starts.delete(name)
+              handoff_expected = __completed_start_waiter_expected_locked?(name) ||
+                                 __library_handoff_reserved_locked?(name)
+              if script && handoff_expected
+                @@completed_named_starts[name] = [generation, script]
+              end
+            end
+          end
+          @@startup_condition.broadcast
+        end
+      end
+      private_class_method :__finish_start
+
+      # Retrieves a completed or running script from a startup reservation.
+      #
+      # Used during the script startup process to access a script that was handed off from a
+      # prior startup via __begin_library_start and stored in the reservation's candidate slot.
+      #
+      # @param reservation [Object] opaque startup object
+      # @return [Script, nil] the reserved script candidate, or nil if none was stored
+      # @api private
+      def Script.__reserved_start_candidate(reservation)
+        @@startup_mutex.synchronize do
+          entry = @@startup_reservations[reservation]
+          entry&.[](3)
+        end
+      end
+      private_class_method :__reserved_start_candidate
+
+      # Wraps registry publication with shutdown-state checking.
+      #
+      # Prevents non-admitted scripts from being added to the registry during shutdown.
+      # Used to ensure that only scripts completing their startup handshake register while
+      # the process is exiting.
+      #
+      # @param admitted [Boolean] true when the caller has completed startup setup
+      # @yieldparam block executes with registry lock held
+      # @raise [ThreadError] when shutdown has started and admitted is false
+      # @return [void]
+      # @api private
+      def Script.__publish_to_registry(admitted:)
+        @@startup_mutex.synchronize do
+          raise ThreadError, 'cannot publish a script while shutting down' if @@shutdown_started && !admitted
+
+          yield
+        end
+      end
+      private_class_method :__publish_to_registry
+
+      # Removes a script from the completed-start cache when it matches the stored completion.
+      #
+      # Used by loadlib to prevent stale cached scripts from being reused across multiple
+      # start attempts. Only removes if the cached entry is the exact same object.
+      #
+      # @param name [String] normalized script name (lowercase)
+      # @param script [Script] the script to discard if it matches the cached completion
+      # @return [void]
+      # @api private
+      def Script.__discard_completed_start(name, script)
+        normalized_name = name.downcase
+        @@startup_mutex.synchronize do
+          completed = __completed_start_value(@@completed_named_starts[normalized_name])
+          @@completed_named_starts.delete(normalized_name) if completed.equal?(script)
+        end
+      end
+      private_class_method :__discard_completed_start
+
+      # Extracts the script from a completed-start cache entry.
+      #
+      # Handles entries that may be stored as [generation, script], wrapped in a WeakRef,
+      # or bare scripts. Dereferences WeakRef and returns nil if the reference has been
+      # garbage-collected.
+      #
+      # @param entry [Array, WeakRef, Script, nil] a cache entry from @@completed_named_starts
+      # @return [Script, nil] the script, or nil if none is present or the WeakRef is dead
+      # @api private
+      def Script.__completed_start_value(entry)
+        entry = entry[1] if entry.is_a?(Array) && entry.first.is_a?(Integer)
+        entry.is_a?(WeakRef) ? entry.__getobj__ : entry
+      rescue WeakRef::RefError
+        nil
+      end
+      private_class_method :__completed_start_value
+
+      # Extracts the generation number from a completed-start cache entry.
+      #
+      # Returns the first element of an entry stored as [generation, script], or 0 if the
+      # entry is not in that format.
+      #
+      # @param entry [Array, Script, nil] a cache entry from @@completed_named_starts
+      # @return [Integer] the generation number, or 0 if not stored in generation format
+      # @api private
+      def Script.__completed_start_generation(entry)
+        return entry.first if entry.is_a?(Array) && entry.first.is_a?(Integer)
+
+        0
+      end
+      private_class_method :__completed_start_generation
+
+      # Checks whether any thread is waiting for a library to complete, pruning dead waiters.
+      #
+      # Cleans up stale waiter entries whose threads are no longer alive. Returns false if no
+      # live waiters remain, triggering deletion of both the waiters and completed-start entries.
+      #
+      # @param name [String] normalized script name (lowercase)
+      # @return [Boolean] true if one or more live waiters remain, false otherwise
+      # @api private
+      def Script.__completed_start_waiter_expected_locked?(name)
+        waiters = @@completed_start_waiters[name]
+        return (waiters || 0).to_i.positive? unless waiters.is_a?(Set)
+
+        waiters.delete_if do |token|
+          token.is_a?(Array) && token.last.is_a?(Thread) && !token.last.alive?
+        end
+        if waiters.empty?
+          @@completed_start_waiters.delete(name)
+          @@completed_named_starts.delete(name)
+          false
+        else
+          true
+        end
+      end
+      private_class_method :__completed_start_waiter_expected_locked?
+
+      # Retrieves a cached completed library script without removing it.
+      #
+      # Used by loadlib after a library startup to find a script that may have been started
+      # by a parallel caller. The entry is extracted via __completed_start_value.
+      #
+      # @param name [String] normalized script name (lowercase)
+      # @return [Script, nil] the cached completion, or nil if none is recorded
+      # @api private
+      def Script.__peek_completed_start(name)
+        @@startup_mutex.synchronize do
+          __completed_start_value(@@completed_named_starts[name.downcase])
+        end
+      end
+      private_class_method :__peek_completed_start
+
+      # Removes startup reservations whose owner threads are no longer alive.
+      #
+      # Called with startup_mutex held. Broadcasts waiting threads if any reservations are removed.
+      #
+      # @return [void]
+      # @api private
+      def Script.__reap_abandoned_startups_locked
+        previous_size = @@startup_reservations.size
+        @@startup_reservations.delete_if { |_reservation, (_name, owner)| !owner.alive? }
+        @@startup_condition.broadcast if @@startup_reservations.size < previous_size
+      end
+      private_class_method :__reap_abandoned_startups_locked
+
+      # Checks whether a script startup is currently underway for a given name.
+      #
+      # Returns true if any entry in @@startup_reservations has a matching name, indicating
+      # that a startup thread is in progress or pending. Called with startup_mutex held.
+      #
+      # @param name [String] normalized script name (lowercase)
+      # @return [Boolean] true if a startup reservation exists for this name
+      # @api private
+      def Script.__startup_in_progress_locked?(name)
+        @@startup_reservations.any? { |_reservation, (reserved_name, _owner)| reserved_name == name }
+      end
+      private_class_method :__startup_in_progress_locked?
+
+      # Checks whether the current thread has a library handoff reservation pending.
+      #
+      # A handoff reservation is a startup reservation with a nil generation number, used
+      # when a library caller waits for another caller to start the library. Called with
+      # startup_mutex held.
+      #
+      # @param name [String] normalized script name (lowercase)
+      # @return [Boolean] true if the current thread has a handoff reservation for this name
+      # @api private
+      def Script.__library_handoff_reserved_locked?(name)
+        @@startup_reservations.any? do |_reservation, (reserved_name, owner, generation)|
+          reserved_name == name && owner == Thread.current && generation.nil?
+        end
+      end
+      private_class_method :__library_handoff_reserved_locked?
+
+      # Calculates remaining time until a monotonic deadline.
+      #
+      # Returns the ceiling of remaining seconds, or nil if no deadline is set. Used by
+      # library coordination to enforce timeouts on startup and join operations.
+      #
+      # @param deadline [Float, nil] monotonic deadline from Process.clock_gettime, or nil
+      # @return [Float, nil] remaining seconds (clipped to 0 or higher), or nil if deadline is nil
+      # @api private
+      def Script.__remaining_library_timeout(deadline)
+        return nil unless deadline
+
+        [deadline - Process.clock_gettime(Process::CLOCK_MONOTONIC), 0].max
+      end
+      private_class_method :__remaining_library_timeout
+
+      # Blocks until a startup gate receives its signal, with owner thread monitoring.
+      #
+      # Polls the gate with a non-blocking pop and sleeps between attempts. If the owner thread
+      # dies while waiting, makes one final pop attempt and returns the abandoned_value if that
+      # succeeds, returning the abandoned_value otherwise.
+      #
+      # @param gate [Queue] the queue used as a startup gate
+      # @param owner [Thread] the thread that will signal the gate
+      # @param abandoned_value [Boolean] the value to return if the owner dies and the queue is empty
+      # @return [Boolean, Object] the value from the gate, or abandoned_value if the owner dies
+      # @api private
+      def Script.__await_thread_gate(gate, owner, abandoned_value)
+        loop do
+          return gate.pop(true)
+        rescue ThreadError
+          unless owner.alive?
+            begin
+              return gate.pop(true)
+            rescue ThreadError
+              return abandoned_value
+            end
+          end
+
+          sleep JOIN_WAIT_INTERVAL
+        end
+      end
+      private_class_method :__await_thread_gate
+
+      # Starts an anonymous child script owned by the current script.
+      #
+      # @yield required block executed by the new script
+      # @return [SubScript] the started anonymous script
+      # @raise [ArgumentError] when no block is given
+      # @raise [ThreadError] when shutdown or parent teardown rejects startup
+      def Script.subscript(&block)
+        subscript = SubScript.start(:parent => Script.current, :quiet => true, &block)
+        return subscript if subscript
+
+        raise ThreadError, 'subscript startup rejected during shutdown or parent teardown'
+      end
+
+      # Starts a named script and registers it as a child of the current script.
+      # Outside a script worker, this behaves like {Script.start}.
+      #
+      # @param args [Array] {.start} arguments, including optional
+      #   +execution_guard: Proc+ in the existing options hash
+      # @return [Script, nil] the started script, or nil when startup fails
+      def Script.start_child(*args)
+        parent = Script.current
+        return Script.start(*args) unless parent
+
+        parent.__send__(:__launch_child) { @@elevated_script_start.call(args, parent) }
+      end
+
+      # Starts a child script and waits for it to finish.
+      #
+      # The returned script has always terminated: inspect
+      # {#completed_successfully?} / {#exit_error} to distinguish success from
+      # a crash. Startup refusal and timeout raise instead of overloading the
+      # return value, and a timed-out child is torn down before the raise, so
+      # no unsupervised child ever survives this call.
+      #
+      # @param args [Array] arguments forwarded to {.start_child}
+      # @param timeout [Numeric, nil] maximum seconds to wait, or nil to wait indefinitely
+      # @param execution_guard [Proc, nil] optional lifetime policy, as in {.start}
+      # @param allow_script_starts [Boolean, nil] override the policy's script-start
+      #   permission; nil retains the options hash value (default true)
+      # @return [Script] the terminated child
+      # @raise [ArgumentError] when the timeout is negative, before the child starts
+      # @raise [StartError] when the child cannot be started
+      # @raise [TimeoutError] when the child outlives the timeout, after its teardown
+      def Script.run_child(*args, timeout: nil, execution_guard: nil, allow_script_starts: nil)
+        raise ArgumentError, 'timeout must be non-negative' if timeout && timeout.negative?
+
+        overrides = {}
+        overrides[:execution_guard] = execution_guard unless execution_guard.nil?
+        overrides[:allow_script_starts] = allow_script_starts unless allow_script_starts.nil?
+        unless overrides.empty?
+          args = args.dup
+          if args.last.is_a?(Hash)
+            args[-1] = args.last.merge(overrides)
+          else
+            args << overrides
+          end
+        end
+        child = Script.start_child(*args)
+        unless child
+          name = args.first.is_a?(Hash) ? args.first[:name] : args.first
+          raise StartError, "script failed to start: #{name}"
+        end
+        return child if child.join(timeout)
+
+        child.kill_sync
+        raise TimeoutError.new(child)
+      end
+
+      # Marks the current script as hidden and protected from kill-all and
+      # pause-all commands.
+      #
+      # @return [Script, false] the current script, or false outside a script
+      def Script.daemon_me
+        return false unless (script = Script.current)
+
+        script.hidden = true
+        script.no_kill_all = true
+        script.no_pause_all = true
+        script
+      end
+
+      # Resolves the script bound to the current thread, without waiting out
+      # any pause. Used by Script.current and by other checkpoints that need
+      # to know "who's calling" before gating on that caller's pause state.
+      #
+      # @return [Script, nil] the script bound to Thread.current, or nil
+      # @api private
+      def Script.__resolve_current
+        script = Thread.current.thread_variable_get(CLEANUP_SCRIPT_THREAD_KEY)
+        script ||= __running_snapshot.find { |candidate| candidate.has_thread?(Thread.current) }
+        script
+      end
+      private_class_method :__resolve_current
+
+      # Resolves the calling script for core seams that must not add a pause
+      # checkpoint, including raw writes made while holding a caller's lock.
+      #
+      # @return [Script, nil] the script bound to Thread.current, or nil
+      # @api private
+      def Script.current_without_pause
+        __resolve_current
+      end
+
+      # Returns the script bound to the calling thread.
+      #
+      # Blocks the calling thread while that script is paused (unless it has
+      # opted out via +ignore_pause+) before returning, so callers cannot
+      # observe or act past a pause. This includes indirect callers such as
+      # {.running?}, {.start}, and {.run} that use it (or the equivalent
+      # {#wait_while_paused!} checkpoint) internally.
+      #
+      # @return [Script, nil] the calling script, or nil when called with no
+      #   script bound to the current thread (e.g. from the core/CLI)
+      def Script.current
+        script = __resolve_current
+        script&.wait_while_paused!
+        script
+      end
+
+      # Native helpers use this sleep checkpoint so opted-in scripts can unwind
+      # a long roundtime/retry wait. Ordinary scripts keep the original sleep
+      # behavior; resolving the caller here does not add a pause checkpoint.
+      #
+      # @param seconds [Numeric] requested duration
+      # @return [Numeric] sleep result
+      # @raise [ArgumentError] if the duration is invalid for the active sleep mode
+      # @raise [ScriptExecutionGuard::Interrupted] if the caller's policy cancels
+      def Script.execution_sleep(seconds)
+        script = __resolve_current
+        script ? script.execution_sleep(seconds) : Kernel.sleep(seconds)
+      end
+
+      # Starts a script, blocking first if the calling script is paused.
+      #
+      # @param args [Array] arguments forwarded to the underlying script
+      #   start machinery (script name, params, flags -- see callers for the
+      #   accepted shapes)
+      # @option args [Proc, nil] :execution_guard optional observation-only
+      #   policy installed before execution, retained through teardown callbacks,
+      #   and removed after all owned workers stop. No child inheritance.
+      # @option args [Boolean] :allow_script_starts (true) false forbids new
+      #   native script launches from this guarded script, including during cleanup
+      # @return [Script, nil] the started script, or nil on failure
+      # @note Blocks the calling thread while it is itself paused (unless
+      #   exempt via +ignore_pause+) before starting anything; a no-op wait
+      #   when called with no script bound to the current thread.
+      def Script.start(*args)
+        __resolve_current&.wait_while_paused!
+        @@elevated_script_start.call(args, nil)
+      end
+
+      # Starts a script and blocks the calling thread until it finishes.
+      #
+      # @param args [Array] arguments forwarded to {.start}
+      # @return [Script, nil] the started script's own return value from
+      #   {Script#join}, or nil if it failed to start
+      # @note Blocks the calling thread while it is itself paused (unless
+      #   exempt via +ignore_pause+) before starting anything, the same as
+      #   {.start}.
       def Script.run(*args)
-        if (s = @@elevated_script_start.call(args))
-          sleep 0.1 while @@running.include?(s)
+        __resolve_current&.wait_while_paused!
+        if (s = @@elevated_script_start.call(args, nil))
+          s.join
         end
       end
 
-      # Checks if a script with the given name is currently running.
-      # @param name [String] the name of the script to check.
-      # @return [Boolean] true if the script is running, false otherwise.
-      def Script.running?(name)
-        @@running.any? { |i| (i.name =~ /^#{name}$/i) }
+      # Loads a script library once and waits for its execution to finish.
+      #
+      # @param library [String, Symbol] library name, with or without the lib prefix
+      # @param timeout [Numeric, nil] maximum time spent waiting on startup
+      #   coordination and script completion, or nil to wait indefinitely;
+      #   synchronous script construction is not preempted
+      # @return [true]
+      # @raise [ArgumentError] when the library name is empty
+      # @raise [LoadError] when the library cannot be found or started
+      def Script.loadlib(library, timeout: nil)
+        raise ArgumentError, 'timeout must be non-negative' if timeout && timeout.negative?
+
+        deadline = Process.clock_gettime(Process::CLOCK_MONOTONIC) + timeout if timeout
+        library_name = library.to_s.downcase
+        library_name = "lib#{library_name}" unless library_name.start_with?('lib')
+        raise ArgumentError, 'library name cannot be empty' if library_name == 'lib'
+        resolved_file = __find_script_file(library_name)
+        raise LoadError, "script library not found: #{library_name}" unless resolved_file
+
+        library_name = __script_registry_name(resolved_file).downcase
+
+        loading = @@library_mutex.synchronize { @@loading_libraries[library_name] }
+        if loading
+          begin
+            __join_library(library_name, loading, __remaining_library_timeout(deadline))
+            return __commit_library_completion(library_name, loading)
+          rescue LibraryJoinTimeout
+            raise
+          rescue LoadError => e
+            raise if e.message.start_with?('cyclic script library dependency:')
+
+            @@library_mutex.synchronize do
+              if @@loading_libraries[library_name].equal?(loading)
+                @@loading_libraries.delete(library_name)
+                @@loaded_libraries.delete(library_name)
+                @@loaded_library_owners.delete(library_name)
+              end
+            end
+          end
+        end
+
+        startup_reservation = Object.new
+        prepared = begin
+          startup_status, completed_start = __begin_library_start(
+            startup_reservation,
+            library_name,
+            :deadline => deadline
+          )
+          raise LoadError, "cannot load script library during shutdown: #{library_name}" if startup_status == :shutdown
+
+          running = __running_snapshot.find { |candidate| candidate.name.casecmp?(library_name) }
+          script, already_loaded, owns_loading, start_required = @@library_mutex.synchronize do
+            if (loading = @@loading_libraries[library_name])
+              [loading, false, false, false]
+            elsif (candidate = completed_start || running)
+              @@loading_libraries[library_name] = candidate
+              [candidate, false, true, false]
+            elsif @@loaded_libraries.include?(library_name)
+              [nil, true, false, false]
+            else
+              [nil, false, true, true]
+            end
+          end
+
+          if start_required
+            remaining = __remaining_library_timeout(deadline)
+            if remaining && remaining <= 0
+              raise LibraryJoinTimeout, "script library wait timed out: #{library_name}"
+            end
+            script = Script.start(library_name, { :force => true })
+            raise LoadError, "failed to start script library: #{library_name}" unless script
+
+            @@library_mutex.synchronize { @@loading_libraries[library_name] = script }
+          end
+          __discard_completed_start(library_name, script) if script
+
+          [script, already_loaded, owns_loading]
+        ensure
+          begin
+            reserved_candidate = __reserved_start_candidate(startup_reservation)
+            if reserved_candidate
+              script ||= reserved_candidate
+              @@library_mutex.synchronize do
+                @@loading_libraries[library_name] ||= reserved_candidate
+              end
+            end
+            __finish_start(startup_reservation, nil, :preserve_completed => start_required == true)
+          ensure
+            if start_required
+              script ||= __peek_completed_start(library_name)
+              if script
+                @@library_mutex.synchronize { @@loading_libraries[library_name] ||= script }
+              end
+            end
+            published_script = script || @@library_mutex.synchronize { @@loading_libraries[library_name] }
+            __discard_completed_start(library_name, published_script) if published_script
+          end
+        end
+        script, already_loaded, owns_loading = prepared
+        return true if already_loaded
+
+        begin
+          __join_library(library_name, script, __remaining_library_timeout(deadline))
+        rescue LibraryJoinTimeout
+          raise
+        rescue ScriptError, StandardError
+          if owns_loading
+            @@library_mutex.synchronize do
+              @@loading_libraries.delete(library_name) if @@loading_libraries[library_name].equal?(script)
+            end
+          end
+          raise
+        end
+
+        __commit_library_completion(library_name, script)
       end
 
-      # Pauses the currently running script or the script with the given name.
-      # @param name [String, nil] the name of the script to pause; if nil, pauses the current script.
-      # @return [Boolean] true if the script was paused, false otherwise.
+      # Runs each loaded script library again using a stable registry snapshot.
+      #
+      # @param timeout [Numeric, nil] maximum seconds to wait for each library
+      # @return [Boolean] whether every library completed successfully
+      def Script.reloadlibs(timeout: LIBRARY_RELOAD_TIMEOUT)
+        current_library = Script.current&.name&.downcase
+        successful = true
+        libraries = @@library_mutex.synchronize do
+          @@loaded_libraries | Set.new(@@reloading_libraries.keys)
+        end
+        libraries.each do |library|
+          next if library == current_library
+
+          reload_token = Object.new
+          @@library_mutex.synchronize do
+            @@reloading_libraries[library] ||= Set.new
+            @@reloading_libraries[library].add(reload_token)
+            if @@loaded_libraries.delete?(library)
+              loaded_owner = @@loaded_library_owners[library]
+              loading_script = @@loading_libraries[library]
+              if loaded_owner && loading_script&.object_id == loaded_owner
+                @@loading_libraries.delete(library)
+              end
+              @@loaded_library_owners.delete(library)
+            end
+          end
+          Script.loadlib(library, :timeout => timeout)
+          @@library_mutex.synchronize do
+            if @@loaded_libraries.include?(library)
+              @@reloading_libraries.delete(library)
+            else
+              reloaders = @@reloading_libraries[library]
+              reloaders&.delete(reload_token)
+              @@reloading_libraries.delete(library) if reloaders && reloaders.empty?
+            end
+          end
+        rescue LoadError => e
+          successful = false
+          @@library_mutex.synchronize do
+            reloaders = @@reloading_libraries[library]
+            reloaders&.delete(reload_token)
+            @@reloading_libraries.delete(library) if reloaders && reloaders.empty?
+          end
+          Lich.log("error: failed to reload script library #{library}: #{e.message}")
+        end
+        successful
+      end
+
+      # Returns a snapshot of loaded script library names.
+      #
+      # @return [Set<String>]
+      def Script.libs
+        @@library_mutex.synchronize { @@loaded_libraries.dup }
+      end
+
+      # Waits for a library script to complete, tracking the caller's dependency.
+      #
+      # Registers the calling script as dependent on the library script (unless no caller),
+      # waits for the script to finish with the given timeout, and cleans up the dependency
+      # tracking in an ensure block. Raises if a cyclic library dependency is detected.
+      #
+      # @param library_name [String] the library's normalized name, used only in error messages
+      # @param script [Script] the library script to join
+      # @param timeout [Numeric, nil] maximum seconds to wait, or nil to wait indefinitely
+      # @return [void]
+      # @raise [LoadError] when a cyclic dependency is detected
+      # @raise [Script::LibraryJoinTimeout] when the timeout expires
+      # @api private
+      def Script.__join_library(library_name, script, timeout = nil)
+        caller_script = Script.current
+        dependency_token = [Object.new, Thread.current]
+        Thread.handle_interrupt(Exception => :never) do
+          begin
+            @@library_mutex.synchronize do
+              if caller_script
+                if __library_dependency_reaches?(script, caller_script)
+                  raise LoadError, "cyclic script library dependency: #{library_name}"
+                end
+                dependencies = @@library_waits[caller_script]
+                dependencies = {} unless dependencies.is_a?(Hash)
+                @@library_waits[caller_script] = dependencies
+                if dependencies.key?(script)
+                  dependencies[script].add(dependency_token)
+                else
+                  dependencies[script] = Set[dependency_token]
+                end
+              end
+            end
+
+            joined = Thread.handle_interrupt(Exception => :immediate) do
+              script.join(timeout)
+            end
+            raise LibraryJoinTimeout, "script library wait timed out: #{library_name}" unless joined
+          ensure
+            if caller_script
+              @@library_mutex.synchronize do
+                dependencies = @@library_waits[caller_script]
+                if dependencies.is_a?(Hash)
+                  tokens = dependencies[script]
+                  tokens&.delete(dependency_token)
+                  dependencies.delete(script) if tokens && tokens.empty?
+                  @@library_waits.delete(caller_script) if dependencies.empty?
+                elsif dependencies.equal?(script)
+                  @@library_waits.delete(caller_script)
+                end
+              end
+            end
+          end
+        end
+      end
+      private_class_method :__join_library
+
+      # Records a library's load state and validates its completion.
+      #
+      # Marks the library as loaded on success, or clears it on failure. Validates that
+      # the script completed successfully, raising LoadError if not. Used after a library
+      # script finishes to finalize its registration.
+      #
+      # @param library_name [String] normalized library name (lowercase)
+      # @param script [Script] the finished library script
+      # @return [true] always returns true on successful validation
+      # @raise [LoadError] when the script's exit_error is set or it did not complete successfully
+      # @api private
+      def Script.__commit_library_completion(library_name, script)
+        error = script.exit_error
+        completed = script.completed_successfully?
+        @@library_mutex.synchronize do
+          if @@loading_libraries[library_name].equal?(script)
+            if error || !completed
+              @@loaded_libraries.delete(library_name)
+              @@loaded_library_owners.delete(library_name)
+            else
+              @@loaded_library_owners[library_name] = script.object_id
+              @@loaded_libraries.add(library_name)
+            end
+            @@loading_libraries.delete(library_name)
+          end
+        end
+        __validate_library_completion(library_name, script)
+        true
+      end
+      private_class_method :__commit_library_completion
+
+      # Validates that a library script completed without error.
+      #
+      # Raises LoadError with details if the script has an exit_error or did not finish successfully.
+      #
+      # @param library_name [String] normalized library name, used in error messages
+      # @param script [Script] the finished library script
+      # @return [void]
+      # @raise [LoadError] when exit_error is set or completed_successfully? is false
+      # @api private
+      def Script.__validate_library_completion(library_name, script)
+        error = script.exit_error
+        raise LoadError, "script library failed: #{library_name}: #{error.message}" if error
+        raise LoadError, "script library did not complete: #{library_name}" unless script.completed_successfully?
+      end
+      private_class_method :__validate_library_completion
+
+      # Detects cyclic library dependencies by traversing the dependency graph.
+      #
+      # Performs a depth-first search from start toward target, tracking visited scripts to
+      # detect cycles. Prunes dead waiter threads from the graph on the initial call (empty visited).
+      #
+      # @param start [Script] the script to begin searching from
+      # @param target [Script] the script to search for
+      # @param visited [Set<Script>] scripts already checked in this traversal (default: empty)
+      # @return [Boolean] true if target is reachable from start, false otherwise
+      # @api private
+      def Script.__library_dependency_reaches?(start, target, visited = Set.new)
+        __prune_library_waits_locked(target) if visited.empty?
+        return true if start.equal?(target)
+        return false unless start
+        return false if visited.include?(start)
+
+        visited.add(start)
+        dependencies = @@library_waits[start]
+        dependencies = dependencies.is_a?(Hash) ? dependencies.keys : Array(dependencies)
+        dependencies.any? { |dependency| __library_dependency_reaches?(dependency, target, visited) }
+      end
+      private_class_method :__library_dependency_reaches?
+
+      # Removes dead waiter threads and empty entries from the library dependency graph.
+      #
+      # Cleans up stale tokens whose threads are no longer alive, and deletes dependency entries
+      # for scripts that have no live waiters. The preserve script (if given) is kept even if
+      # empty. Called with library_mutex held.
+      #
+      # @param preserve [Script, nil] script to retain even if its dependency list becomes empty
+      # @return [void]
+      # @api private
+      def Script.__prune_library_waits_locked(preserve = nil)
+        @@library_waits.delete_if do |caller, dependencies|
+          next false unless dependencies.is_a?(Hash)
+
+          dependencies.delete_if do |_target, tokens|
+            tokens.delete_if do |token|
+              token.is_a?(Array) && token.last.is_a?(Thread) && !token.last.alive?
+            end
+            tokens.empty?
+          end
+          dependencies.empty? && !caller.equal?(preserve)
+        end
+      end
+      private_class_method :__prune_library_waits_locked
+
+      # Checks whether a script by that name is currently running.
+      #
+      # @param name [String] script name (case-insensitive)
+      # @return [Boolean] true if a running script matches
+      # @note Blocks the calling thread while it is itself paused (unless
+      #   exempt via +ignore_pause+) before checking; a no-op wait when
+      #   called with no script bound to the current thread. A paused caller
+      #   can therefore block here indefinitely -- this is not a plain,
+      #   always-immediate predicate.
+      def Script.running?(name)
+        __resolve_current&.wait_while_paused!
+        __running_snapshot.any? { |i| (i.name =~ /^#{name}$/i) }
+      end
+
+      # Pauses a running script by name, or the current script if no name is given.
+      #
+      # Sets the script's @paused flag and notifies via ScriptListFeed. When called with no
+      # arguments, pauses Script.current and returns it; when given a name, searches running
+      # scripts by exact match first, then case-insensitive match.
+      #
+      # @param name [String, nil] script name (exact, then case-insensitive), or nil for Script.current
+      # @return [Script, Boolean] the paused script when name is nil or found, true when found by name, false otherwise
+      # @example
+      #   Script.pause("myfighter") #=> true
       def Script.pause(name = nil)
         if name.nil?
           Script.current.pause
           Script.current
         else
-          if (s = (@@running.find { |i| (i.name == name) and not i.paused? }) || (@@running.find { |i| (i.name =~ /^#{name}$/i) and not i.paused? }))
+          running = __running_snapshot
+          if (s = (running.find { |i| (i.name == name) and not i.paused? }) || (running.find { |i| (i.name =~ /^#{name}$/i) and not i.paused? }))
             s.pause
             true
           else
@@ -412,11 +1909,18 @@ module Lich
         end
       end
 
-      # Unpauses the script with the given name.
-      # @param name [String] the name of the script to unpause.
-      # @return [Boolean] true if the script was unpaused, false otherwise.
+      # Unpauses a paused script by name.
+      #
+      # Clears the @paused flag and notifies via ScriptListFeed. Searches running scripts by exact
+      # match first, then case-insensitive match.
+      #
+      # @param name [String] script name (exact, then case-insensitive)
+      # @return [Boolean] true when a matching paused script was found and unpaused, false otherwise
+      # @example
+      #   Script.unpause("myfighter") #=> true
       def Script.unpause(name)
-        if (s = (@@running.find { |i| (i.name == name) and i.paused? }) || (@@running.find { |i| (i.name =~ /^#{name}$/i) and i.paused? }))
+        running = __running_snapshot
+        if (s = (running.find { |i| (i.name == name) and i.paused? }) || (running.find { |i| (i.name =~ /^#{name}$/i) and i.paused? }))
           s.unpause
           true
         else
@@ -424,98 +1928,234 @@ module Lich
         end
       end
 
-      # Kills the script with the given name.
-      # @param name [String] the name of the script to kill.
-      # @return [Boolean] true if the script was killed, false otherwise.
-      def Script.kill(name)
-        if (s = (@@running.find { |i| i.name == name }) || (@@running.find { |i| i.name =~ /^#{name}$/i }))
+      # Stops a running script by name.
+      #
+      # Used for ordinary runtime stops and, with +context: :shutdown+, by
+      # shutdown teardown and +die_with+ propagation. The context is forwarded to
+      # {Script#kill} so shutdown kills stay inline (avoiding a cleanup thread per
+      # script) rather than reintroducing the thread burst inline teardown removes.
+      #
+      # @param name [String] script name (exact match, then case-insensitive)
+      # @param context [Symbol] kill context forwarded to {Script#kill}
+      #   (:runtime or :shutdown)
+      # @return [Boolean] true when a matching running script was found and stopped
+      # @note Blocks the calling thread while it is itself paused (unless
+      #   exempt via +ignore_pause+) before taking effect on the named
+      #   script; a no-op wait when called with no script bound to the
+      #   current thread (e.g. from the core/CLI).
+      def Script.kill(name, context: :runtime)
+        unless VALID_KILL_CONTEXTS.include?(context)
+          raise ArgumentError, "invalid script kill context: #{context.inspect}"
+        end
+
+        __resolve_current&.wait_while_paused!
+
+        running = __running_snapshot
+        if (s = (running.find { |i| i.name == name }) || (running.find { |i| i.name =~ /^#{name}$/i }))
           s.killed_externally = true
           s.kill_source = caller[0..2]
-          s.kill
+          s.kill(context: context)
           true
         else
           false
         end
       end
 
+      # Requests teardown for scripts eligible for kill-all.
+      #
+      # @param force [Boolean] include hidden and kill-all-protected scripts
+      # @param context [Symbol] lifecycle context forwarded to {Script#kill}
+      # @return [Integer] number of scripts selected
+      # @note Blocks the calling thread while it is itself paused (unless
+      #   exempt via +ignore_pause+) before selecting scripts to kill; a
+      #   no-op wait when called with no script bound to the current thread.
+      def Script.kill_all(force: false, context: :runtime)
+        unless VALID_KILL_CONTEXTS.include?(context)
+          raise ArgumentError, "invalid script kill context: #{context.inspect}"
+        end
+
+        __resolve_current&.wait_while_paused!
+
+        scripts = force ? Script.list : Script.running.reject(&:no_kill_all)
+        scripts.each { |script| script.kill(context: context) }
+        scripts.length
+      end
+
+      # Checks whether a running script is paused.
+      #
+      # Searches running scripts by exact match first, then case-insensitive match.
+      #
+      # @param name [String] script name (exact, then case-insensitive)
+      # @return [Boolean, nil] true if paused, false if not paused, nil if no script matches
+      # @example
+      #   Script.paused?("myfighter") #=> true
       def Script.paused?(name)
-        if (s = (@@running.find { |i| i.name == name }) || (@@running.find { |i| i.name =~ /^#{name}$/i }))
+        running = __running_snapshot
+        if (s = (running.find { |i| i.name == name }) || (running.find { |i| i.name =~ /^#{name}$/i }))
           s.paused?
         else
           nil
         end
       end
 
-      # Checks if a script with the given name exists.
-      # @param script_name [String] the name of the script to check.
-      # @return [Boolean] true if the script exists, false otherwise.
+      # Checks whether a script file exists on disk.
+      #
+      # Uses the elevated_exists proc to check for the script in SCRIPT_DIR, custom/, and
+      # custom subdirectories with any supported extension (lic/rb/cmd/wiz, optionally gzipped).
+      #
+      # @param script_name [String] script name, with or without extension and path separators
+      # @return [Boolean, nil] true if a matching file exists, false if the name contains path separators, nil otherwise
+      # @example
+      #   Script.exists?("automapper") #=> true
       def Script.exists?(script_name)
         @@elevated_exists.call(script_name)
       end
 
+      # Distributes an XML line to scripts that want XML output.
+      #
+      # Pushes the line to the downstream_buffer of each running script with want_downstream_xml
+      # set to true. Called by the XML feed when a tagged line arrives.
+      #
+      # @param line [String] XML-tagged line from the game feed
+      # @return [void]
+      # @api private
       def Script.new_downstream_xml(line)
-        for script in @@running
+        for script in __running_snapshot
           script.downstream_buffer.push(line.chomp) if script.want_downstream_xml
         end
       end
 
+      # Distributes an upstream (player command) line to scripts that want it.
+      #
+      # Pushes the line to the upstream_buffer of each running script with want_upstream
+      # set to true. Called by the input handler when a player command is detected.
+      #
+      # @param line [String] the upstream command line from the player
+      # @return [void]
+      # @api private
       def Script.new_upstream(line)
-        for script in @@running
+        for script in __running_snapshot
           script.upstream_buffer.push(line.chomp) if script.want_upstream
         end
       end
 
+      # Distributes a game output line to running scripts and triggers their watchfor patterns.
+      #
+      # Pushes the line to the downstream_buffer of each running script with want_downstream
+      # set to true, then evaluates each script's watchfor Hash against the line. Matching
+      # patterns spawn a new worker thread running the action Proc asynchronously.
+      #
+      # @param line [String] a line from the game feed
+      # @return [void]
+      # @api private
       def Script.new_downstream(line)
-        @@running.each { |script|
+        __running_snapshot.each { |script|
           script.downstream_buffer.push(line.chomp) if script.want_downstream
           unless script.watchfor.empty?
             script.watchfor.each_pair { |trigger, action|
               if line =~ trigger
-                new_thread = Thread.new {
-                  sleep 0.011 until Script.current
-                  begin
-                    action.call
-                  rescue
-                    echo "watchfor error: #{$!}"
+                start_gate = Queue.new
+                worker_registered = false
+                gate_release_failed = false
+                launcher_thread = Thread.current
+                begin
+                  new_thread = Thread.new {
+                    next unless Script.__send__(:__await_thread_gate, start_gate, launcher_thread, false)
+
+                    sleep 0.011 until Script.current
+                    begin
+                      action.call
+                    rescue
+                      echo "watchfor error: #{$!}"
+                    end
+                  }
+                  worker_registered = script.__send__(:__register_worker, new_thread)
+                ensure
+                  Thread.handle_interrupt(Exception => :never) do
+                    begin
+                      start_gate << worker_registered
+                    rescue Exception # rubocop:disable Lint/RescueException
+                      gate_release_failed = true
+                      raise
+                    ensure
+                      unless worker_registered && !gate_release_failed
+                        new_thread&.kill
+                        new_thread&.join
+                      end
+                    end
                   end
-                }
-                script.thread_group.add(new_thread)
+                end
               end
             }
           end
         }
       end
 
+      # Distributes output from other scripts to scripts that want it.
+      #
+      # Pushes the line to the downstream_buffer of each running script with want_script_output
+      # set to true. Called when a script explicitly outputs for other scripts to intercept.
+      #
+      # @param line [String] script output line
+      # @return [void]
+      # @api private
       def Script.new_script_output(line)
-        for script in @@running
+        for script in __running_snapshot
           script.downstream_buffer.push(line.chomp) if script.want_script_output
         end
       end
 
-      # Logs data related to the current script.
-      # @param data [String] the data to log.
-      # @return [Boolean] true if logging was successful, false otherwise.
+      # Writes data to a script's log file.
+      #
+      # Calls the elevated_log proc, which creates the log directory if needed and appends
+      # to the script's .log file. Only available from scripts with valid names (no path separators).
+      #
+      # @param data [String] text to append to the log
+      # @return [Boolean] true on success, false if the calling script cannot be identified or has an invalid name
+      # @example
+      #   Script.log("Starting attack sequence")
       def Script.log(data)
         @@elevated_log.call(data)
       end
 
-      # Accesses the database associated with the current script.
-      # @return [SQLite3::Database, nil] the database instance or nil if not available.
+      # Returns a SQLite3 database connection for the calling script's private data store.
+      #
+      # Creates or opens a .db3 file in DATA_DIR named after the script. Not available to
+      # the 'lich' script or ExecScript instances. Connections are not reused; each call opens a new connection.
+      #
+      # @return [SQLite3::Database, nil] a database connection, or nil if the script cannot be identified
+      # @example
+      #   db = Script.db
+      #   db.execute("CREATE TABLE IF NOT EXISTS mydata(id INTEGER PRIMARY KEY, value TEXT)")
       def Script.db
         @@elevated_db.call
       end
 
-      # Opens a file associated with the current script.
-      # @param ext [String] the file extension to use.
-      # @param mode [String] the mode in which to open the file (default is 'r').
-      # @return [File, nil] the opened file or nil if an error occurred.
+      # Opens a file in the calling script's data directory.
+      #
+      # Creates or opens a file in DATA_DIR with an extension. For 'db3' extensions, returns a
+      # SQLite3 database connection (block is ignored). Not available to the 'lich' or 'entry' scripts,
+      # or to ExecScript instances. File paths use underscores for path separators in script names.
+      #
+      # @param ext [String] file extension (e.g., 'txt', 'yml', 'db3')
+      # @param mode [String] file open mode ('r', 'w', 'a', etc.); default 'r'
+      # @return [File, SQLite3::Database, nil] an open file or database, or nil if the script cannot be identified
+      # @example
+      #   file = Script.open_file("txt", "a")
+      #   file.puts "logged data"
+      #   file.close
       def Script.open_file(ext, mode = 'r', &block)
         @@elevated_open_file.call(ext, mode, block)
       end
 
-      # Registers a block to be executed when the script exits.
-      # @yield the block to execute on exit.
-      # @return [Boolean] true if the block was registered successfully.
+      # Registers a block to run when the calling script exits.
+      #
+      # The block is called after all workers stop and before the script is fully removed from
+      # the registry. Called from outside a script context, this logs an error and returns false.
+      #
+      # @return [Boolean] true on success, false if the calling script cannot be identified
+      # @example
+      #   Script.at_exit { Settings["position"] = XMLData.room_id }
       def Script.at_exit(&block)
         if (script = Script.current)
           script.at_exit(&block)
@@ -525,8 +2165,12 @@ module Lich
         end
       end
 
-      # Clears all exit procedures registered for the current script.
-      # @return [Boolean] true if the procedures were cleared.
+      # Clears all at_exit handlers registered for the calling script.
+      #
+      # Removes all Procs queued via Script.at_exit before the script exits.
+      #
+      # @return [Boolean] true on success, false if the calling script cannot be identified
+      # @api private
       def Script.clear_exit_procs
         if (script = Script.current)
           script.clear_exit_procs
@@ -536,8 +2180,12 @@ module Lich
         end
       end
 
-      # Forces the current script to exit immediately.
-      # @return [Boolean] true if the script exited successfully.
+      # Exits the calling script immediately, skipping at_exit handlers.
+      #
+      # Clears the at_exit_procs queue and calls kill on the script's main thread.
+      #
+      # @return [Boolean] the script name on success, false if the calling script cannot be identified
+      # @api private
       def Script.exit!
         if (script = Script.current)
           script.exit!
@@ -547,35 +2195,69 @@ module Lich
         end
       end
 
+      # moved from lich.rbw 2024
       def Script.self
         Script.current
       end
 
+      # Returns a list of all non-hidden running scripts.
+      #
+      # Equivalent to Script.list but excludes scripts with hidden=true (daemons and system scripts).
+      #
+      # @return [Array<Script>] non-hidden running scripts
+      # @example
+      #   Script.running.map(&:name) #=> ["mapper", "go2", "autofisher"]
       def Script.running
         list = Array.new
-        for script in @@running
+        for script in __running_snapshot
           list.push(script) unless script.hidden
         end
         return list
       end
 
+      # Alias for Script.running.
+      #
+      # @return [Array<Script>] non-hidden running scripts
+      # @see .running
       def Script.index
         Script.running
       end
 
+      # Returns a list of all hidden running scripts.
+      #
+      # Scripts that have been marked as hidden via Script.daemon_me or child adoption
+      # (which inherit the parent's hidden state).
+      #
+      # @return [Array<Script>] hidden running scripts
+      # @example
+      #   Script.hidden.map(&:name) #=> ["ui_script", "chat_relay"]
       def Script.hidden
         list = Array.new
-        for script in @@running
+        for script in __running_snapshot
           list.push(script) if script.hidden
         end
         return list
       end
 
+      # Distributes a game output line to running scripts (alias for new_downstream).
+      #
+      # @param line [String] a line from the game feed
+      # @return [void]
+      # @api private
       def Script.namescript_incoming(line)
         Script.new_downstream(line)
       end
 
       if (RUBY_VERSION =~ /^2\.[012]\./)
+        # Marks a script as trusted in the database, allowing it to run unrestricted.
+        #
+        # Only callable from outside script evaluation contexts; a script may not trust
+        # other scripts. This method is a no-op when running on Ruby 2.3+.
+        #
+        # @param script_name [String] the script name to trust
+        # @return [Boolean] true when the script was successfully trusted, false when
+        #   called from within a script evaluation context (eval/run)
+        # @api private
         def Script.trust(script_name)
           # fixme: case sensitive blah blah
           if not caller.any? { |c| c =~ /eval|run/ }
@@ -592,6 +2274,14 @@ module Lich
           end
         end
 
+        # Removes a script from the trusted list in the database.
+        #
+        # This method is a no-op when running on Ruby 2.3+.
+        #
+        # @param script_name [String] the script name to distrust
+        # @return [Boolean] true when the script was removed, false when it was not found
+        #   in the trusted list
+        # @api private
         def Script.distrust(script_name)
           begin
             there = Lich.db.get_first_value('SELECT name FROM trusted_scripts WHERE name=?;', [script_name.encode('UTF-8')])
@@ -612,6 +2302,12 @@ module Lich
           end
         end
 
+        # Returns the list of trusted script names from the database.
+        #
+        # This method returns an empty array when running on Ruby 2.3+.
+        #
+        # @return [Array<String>] the names of all trusted scripts
+        # @api private
         def Script.list_trusted
           list = Array.new
           begin
@@ -623,19 +2319,120 @@ module Lich
           list
         end
       else
+        # No-op stub for Ruby 2.3+ (trust database is not supported).
+        #
+        # @return [Boolean] always true
+        # @api private
         def Script.trust(_script_name)
           true
         end
 
+        # No-op stub for Ruby 2.3+ (trust database is not supported).
+        #
+        # @return [Boolean] always false
+        # @api private
         def Script.distrust(_script_name)
           false
         end
 
+        # No-op stub for Ruby 2.3+ (trust database is not supported).
+        #
+        # @return [Array] always an empty array
+        # @api private
         def Script.list_trusted
           []
         end
       end
 
+      class << self
+        private
+
+        # Returns whether script-kill aggregate metrics should be collected.
+        #
+        # The feature flag defaults off. Keeping the check behind this helper
+        # gives later runtime-facade work one narrow place to replace the flag
+        # lookup with a cached runtime mode or diagnostics service.
+        #
+        # @return [Boolean]
+        def __script_kill_metrics_enabled?
+          return false unless defined?(Lich::Common::FeatureFlags)
+
+          Lich::Common::FeatureFlags.enabled?(KILL_METRICS_FEATURE_FLAG)
+        rescue StandardError => e
+          Lich.log("warning: script kill metrics flag check failed: #{e.class}: #{e.message}") if defined?(Lich) && Lich.respond_to?(:log)
+          false
+        end
+
+        # Records one non-shutdown script kill and logs the completed previous
+        # minute when the current event rolls into a new minute bucket.
+        #
+        # This intentionally stores process-local, aggregate-only telemetry.
+        # It does not persist script names, emit per-kill logs, or count process
+        # shutdown stops. The goal is low-noise lifecycle diagnostics for
+        # release validation, not user-visible runtime reporting.
+        #
+        # @param duration_ms [Float] elapsed kill processing time in milliseconds
+        # @param failed [Boolean] whether the kill cleanup path raised
+        # @return [void]
+        # @api private
+        def __record_kill_metric(duration_ms:, failed:)
+          current_minute = Time.now.to_i / 60
+          summary = nil
+
+          @@kill_metrics_mutex.synchronize {
+            if @@kill_metrics[:minute] && @@kill_metrics[:minute] != current_minute
+              summary = @@kill_metrics.dup
+              __reset_kill_metrics_bucket
+            end
+
+            @@kill_metrics[:minute] = current_minute
+            @@kill_metrics[:runtime_stops] += 1
+            @@kill_metrics[:duration_total_ms] += duration_ms
+            @@kill_metrics[:duration_max_ms] = [@@kill_metrics[:duration_max_ms], duration_ms].max
+            @@kill_metrics[:failures] += 1 if failed
+          }
+
+          __log_kill_metric_summary(summary) if summary
+        end
+
+        # Clears the current script-kill metric bucket while preserving the
+        # mutex and hash identity used by tests and future runtime adapters.
+        #
+        # @return [void]
+        # @api private
+        def __reset_kill_metrics_bucket
+          @@kill_metrics[:runtime_stops] = 0
+          @@kill_metrics[:duration_total_ms] = 0.0
+          @@kill_metrics[:duration_max_ms] = 0.0
+          @@kill_metrics[:failures] = 0
+        end
+
+        # Emits a compact aggregate summary for a completed minute bucket.
+        #
+        # Callers only reach this method when the kill metrics feature flag is
+        # enabled and a minute rollover has occurred. The message is deliberately
+        # aggregate-only to avoid noisy per-script diagnostics in normal play.
+        #
+        # @param summary [Hash] completed metric bucket
+        # @return [void]
+        # @api private
+        def __log_kill_metric_summary(summary)
+          return unless summary[:runtime_stops].positive?
+
+          avg_ms = summary[:duration_total_ms] / summary[:runtime_stops]
+          Lich.log(
+            "debug: script kill metrics runtime_stops_last_minute=#{summary[:runtime_stops]} " \
+            "avg_ms=#{format('%.2f', avg_ms)} max_ms=#{format('%.2f', summary[:duration_max_ms])} " \
+            "failures=#{summary[:failures]}"
+          )
+        end
+      end
+
+      # Builds a script body and its lifecycle state. Body-read failures retain
+      # their original exception so execution cannot succeed or cache a library;
+      # the empty body still follows normal startup and teardown.
+      #
+      # @param args [Hash] script file, arguments, quiet and publication options
       def initialize(args)
         @file_name = args[:file]
         @name = /.*[\/\\]+([^\.]+)\./.match(@file_name).captures.first
@@ -683,22 +2480,18 @@ module Lich
         @killer_mutex = Mutex.new
         @killed_externally = false
         @kill_source = nil
+        @kill_requested = false
+        @cleanup_started = false
+        @completed_successfully = false
         @ignore_pause = false
-        data = nil
-        if @file_name =~ /\.gz$/i
-          begin
-            Zlib::GzipReader.open(@file_name) { |f| data = f.readlines.collect { |line| line.chomp } }
-          rescue
-            respond "--- Lich: error reading script file (#{@file_name}): #{$!}"
-            # return nil
-          end
-        else
-          begin
-            File.open(@file_name) { |f| data = f.readlines.collect { |line| line.chomp } }
-          rescue
-            respond "--- Lich: error reading script file (#{@file_name}): #{$!}"
-            # return nil
-          end
+        data = []
+        reader = @file_name =~ /\.gz$/i ? Zlib::GzipReader : File
+        begin
+          reader.open(@file_name) { |f| data = f.readlines.collect { |line| line.chomp } }
+        rescue StandardError => error
+          data = []
+          __record_exit_error(error)
+          respond "--- Lich: error reading script file (#{@file_name}): #{error}"
         end
         @quiet = true if data[0] =~ /^[\t\s]*#?[\t\s]*(?:quiet|hush)$/i
         @current_label = '~start'
@@ -716,45 +2509,1281 @@ module Lich
         data = nil
         @current_label = @label_order[0]
         @thread_group = ThreadGroup.new
-        @@running.push(self)
+        __publish if args.fetch(:publish, true)
         # return self
       end
 
-      def kill
+      # Stops this script and runs its before_dying/at_exit handlers.
+      #
+      # Runtime kills can optionally feed aggregate lifecycle metrics. Shutdown
+      # kills still run normal script cleanup, but are ignored by those metrics
+      # because process exit can stop many scripts for reasons unrelated to
+      # ordinary script churn.
+      #
+      # Runtime kills run cleanup in a dedicated thread so the caller is not
+      # blocked. The process shutdown drain runs cleanup inline: spawning one
+      # cleanup thread per script in long sessions can push the process past the
+      # OS thread ceiling ("can't alloc thread"). Shutdown requested from a
+      # normal script worker remains asynchronous so callback descendants belong
+      # to the target script rather than the caller.
+      #
+      # @param context [Symbol] :runtime for ordinary script stops, :shutdown
+      #   when the owning Lich process is closing
+      # @return [String] script name
+      def kill(context: :runtime, async: nil)
+        unless VALID_KILL_CONTEXTS.include?(context)
+          raise ArgumentError, "invalid script kill context: #{context.inspect}"
+        end
+
+        if async.nil?
+          shutdown_cleanup = Thread.current.thread_variable_get(CLEANUP_SCRIPT_THREAD_KEY)
+          async = context != :shutdown || (!Thread.current.group.equal?(ThreadGroup::Default) && !shutdown_cleanup)
+        end
+        launch_token = Object.new
+        cleanup_thread = nil
+        cleanup_released = false
+        cleanup_owned = false
+        gate_release_failed = false
+        start_gate = Queue.new if async
+        launch_owner = Thread.current
         source = @kill_source || caller[0..2]
-        Thread.new {
-          @killer_mutex.synchronize {
-            if @@running.include?(self)
-              begin
-                @thread_group.list.dup.each { |t|
-                  unless t == Thread.current
-                    t.kill rescue nil
-                  end
-                }
-                @thread_group.add(Thread.current)
-                @die_with.each { |script_name| Script.kill(script_name) }
-                @paused = false
-                @at_exit_procs.each { |p| report_errors { p.call } }
-                @die_with = @at_exit_procs = @downstream_buffer = @upstream_buffer = @match_stack_labels = @match_stack_strings = nil
-                @@running.delete(self)
-                unless @quiet
-                  if @killed_externally
-                    respond("--- Lich: #{@custom ? 'custom/' : ''}#{@name} was killed. (#{source.first})")
-                  else
-                    respond("--- Lich: #{@custom ? 'custom/' : ''}#{@name} has exited.")
-                  end
+        Thread.handle_interrupt(Exception => :never) do
+          begin
+            start_cleanup = Script.__send__(:__registry_synchronize) do
+              lifecycle_mutex.synchronize do
+                next false unless @@running.include?(self)
+                if @cleanup_started
+                  cleanup_active = @cleanup_launch_pending ||
+                                   (@cleanup_thread&.alive? && @cleanup_thread != Thread.current)
+                  next false if cleanup_active
                 end
-                GC.start
-              rescue
-                respond "--- Lich: error: #{$!}"
-                Lich.log "error: #{$!}\n\t#{$!.backtrace.join("\n\t")}"
+
+                @kill_requested = true
+                @cleanup_started = launch_token
+                @cleanup_launch_pending = true
+                @@stopping << self unless @@stopping.include?(self)
+                true
               end
             end
-          }
-        }
+            return @name unless start_cleanup
+
+            if async
+              cleanup_thread = Thread.new {
+                Script.__send__(:__await_thread_gate, start_gate, launch_owner, true)
+                __run_kill_cleanup(source: source, context: context, record_metrics: true)
+              }
+              ThreadGroup::Default.add(cleanup_thread)
+              __attach_cleanup_worker(cleanup_thread)
+              __claim_cleanup_thread(cleanup_thread)
+              cleanup_owned = true
+              raise ThreadError, 'cleanup thread stopped before ownership transfer' unless cleanup_thread.alive?
+
+              start_gate << true
+              cleanup_released = true
+            else
+              lifecycle_mutex.synchronize { @cleanup_thread = Thread.current }
+              cleanup_owned = true
+              __run_kill_cleanup_interruptibly(source: source, context: context, record_metrics: false)
+            end
+          rescue ThreadError => e
+            raise unless @cleanup_started.equal?(launch_token)
+
+            cleanup_thread&.kill
+            __log_kill_thread_fallback(e)
+            __run_kill_cleanup_interruptibly(source: source, context: context, record_metrics: false)
+          ensure
+            begin
+              if async && @cleanup_started.equal?(launch_token) && !cleanup_released
+                begin
+                  start_gate << true
+                rescue Exception # rubocop:disable Lint/RescueException
+                  gate_release_failed = true
+                  raise
+                ensure
+                  unless !gate_release_failed && cleanup_owned && cleanup_thread&.alive?
+                    cleanup_thread&.kill
+                    __run_kill_cleanup_interruptibly(source: source, context: context, record_metrics: false)
+                  end
+                end
+              end
+            ensure
+              if @cleanup_started.equal?(launch_token)
+                executor_abandoned = __finish_cleanup_launch
+                kill(:context => context, :async => true) if running? && executor_abandoned
+              end
+            end
+          end
+        end
+
         @name
       end
 
+      # Reports whether this script remains in the running registry.
+      #
+      # @return [Boolean]
+      def running?
+        Script.__send__(:__registry_synchronize) { @@running.include?(self) }
+      end
+
+      # Reports whether teardown has been requested.
+      #
+      # @return [Boolean]
+      def stopping?
+        @kill_requested == true
+      end
+
+      # Reports whether this script ran to completion without an error.
+      #
+      # A successful exit requires both that the script finished (did not stop early)
+      # and that no unhandled exception was recorded.
+      #
+      # @return [Boolean] true when the script ran to completion without error
+      def completed_successfully?
+        lifecycle_mutex.synchronize { @completed_successfully == true && !@exit_error }
+      end
+
+      # Waits for complete script teardown.
+      #
+      # A script worker cannot join its own script because that worker must
+      # return before the script can complete.
+      #
+      # Without a timeout, this method waits indefinitely.
+      #
+      # @param timeout [Numeric, nil] maximum seconds to wait, or nil to wait indefinitely
+      # @return [Script, nil] this script, or nil when the timeout expires
+      # @raise [ThreadError] when called by one of this script's workers
+      def join(timeout = nil)
+        raise ArgumentError, 'timeout must be non-negative' if timeout && timeout.negative?
+        if running? && has_thread?(Thread.current)
+          raise ThreadError, 'cannot join the current script from one of its workers'
+        end
+
+        deadline = Process.clock_gettime(Process::CLOCK_MONOTONIC) + timeout if timeout
+        loop do
+          running, cleanup_complete, current_worker = Script.__send__(:__registry_synchronize) do
+            lifecycle_mutex.synchronize do
+              [
+                @@running.include?(self),
+                @cleanup_complete == true,
+                Array(@stopping_threads).include?(Thread.current)
+              ]
+            end
+          end
+          return self if !running && (cleanup_complete || current_worker)
+
+          now = Process.clock_gettime(Process::CLOCK_MONOTONIC)
+          remaining = deadline - now if deadline
+          return nil if remaining && remaining <= 0
+
+          wait_for = remaining ? [remaining, JOIN_WAIT_INTERVAL].min : JOIN_WAIT_INTERVAL
+          lifecycle_mutex.synchronize do
+            @stopped_condition ||= ConditionVariable.new
+            @stopped_condition.wait(lifecycle_mutex, wait_for)
+          end
+        end
+      end
+
+      # Requests teardown and waits for completion.
+      #
+      # @param context [Symbol] lifecycle context forwarded to {#kill}
+      # @param timeout [Numeric, nil] maximum seconds to wait
+      # @return [Script, nil] this script, or nil when the timeout expires
+      def kill_sync(context: :runtime, timeout: nil)
+        if running?
+          timeout ? kill(context: context, :async => true) : kill(context: context)
+        end
+        join(timeout)
+      end
+
+      # Adopts a script as a child of this script.
+      #
+      # @param script [Script] script to adopt
+      # @return [Script, nil] the child, or nil when child admission is closed
+      def register_child(script)
+        return nil unless script
+
+        accepted = child_scripts_mutex.synchronize do
+          __register_child_locked(script)
+        end
+        unless accepted
+          script.kill_sync(context: :runtime, timeout: CHILD_JOIN_TIMEOUT) if script.running?
+          return nil
+        end
+
+        script
+      end
+
+      # Removes a script from this script's children.
+      #
+      # @param script [Script] child to remove
+      # @return [Script] the removed child
+      def unregister_child(script)
+        child_scripts_mutex.synchronize { __unregister_child_locked(script) }
+        script
+      end
+
+      # Returns a snapshot of this script's children.
+      #
+      # @return [Array<Script>]
+      def child_scripts
+        child_scripts_mutex.synchronize { Array(@child_scripts).dup }
+      end
+
+      # Runs the script cleanup body used by {#kill}.
+      #
+      # The normal lifecycle path runs this body in a separate cleanup thread,
+      # preserving existing return/timing behavior. If Ruby cannot allocate that
+      # thread, {#kill} calls this method inline as a degraded fallback so the
+      # script is still removed from the registry and at-exit handlers still get
+      # a chance to run.
+      #
+      # Inline fallback cleanup does not record runtime metrics. Thread
+      # allocation failure is usually exit pressure or resource exhaustion, not
+      # ordinary script churn, and should not pollute the runtime stop bucket.
+      #
+      # @param source [Array<String>] caller lines used for external-kill logging
+      # @param context [Symbol] kill context, such as :runtime or :shutdown
+      # @param record_metrics [Boolean] whether this cleanup can feed runtime metrics
+      # @return [void]
+      # @api private
+      def __run_kill_cleanup_interruptibly(**kwargs)
+        Thread.handle_interrupt(Exception => :immediate) do
+          __run_kill_cleanup(**kwargs)
+        end
+      end
+      private :__run_kill_cleanup_interruptibly
+
+      # Performs the actual teardown sequence when a script is killed.
+      #
+      # Runs at-exit handlers, stops children, kills remaining workers, and removes
+      # the script from the registry. When a cleanup thread cannot be allocated
+      # (resource exhaustion), this method is called inline as a fallback. Runtime
+      # kills may record aggregate lifecycle metrics; shutdown kills do not.
+      #
+      # This method is guarded against re-entrancy: when a die_with cycle (A dies with B,
+      # B dies with A) calls back to this instance on the same thread while cleanup is
+      # in progress, the re-entrant request returns early to prevent double-cleanup.
+      #
+      # @param source [Array<String>] caller stack lines to report when the kill was external
+      # @param context [Symbol] :runtime for ordinary stops, :shutdown during process exit
+      # @param record_metrics [Boolean] whether to feed this stop into aggregate kill metrics
+      # @return [void]
+      # @api private
+      def __run_kill_cleanup(source:, context:, record_metrics:)
+        # Re-entrancy guard. A die_with cycle (A die_with B and B die_with A, or
+        # a self-reference) reached on the inline cleanup path routes Script.kill
+        # back to this same instance on the same thread while the outer call
+        # still holds @killer_mutex. Re-entering @killer_mutex.synchronize there
+        # raises "deadlock; recursive locking" because it is a plain,
+        # non-reentrant Mutex. The outer call is already mid-teardown and will
+        # finish this script, so the re-entrant request has nothing to do.
+        # (Note: we do not swap in a reentrant Monitor -- that would *run* the
+        # cleanup body twice over already-nilled state, not skip it.)
+        return if @killer_mutex.owned?
+
+        previous_cleanup_script = Thread.current.thread_variable_get(CLEANUP_SCRIPT_THREAD_KEY)
+        previous_thread_group = Thread.current.group
+        cleanup_thread_group = __cleanup_worker_group
+        previous_group_owner = nil
+        moved_to_cleanup_group = false
+        cleanup_group_error = nil
+        move_allowed = previous_thread_group.equal?(ThreadGroup::Default) ||
+                       previous_thread_group.equal?(cleanup_thread_group)
+        if previous_cleanup_script
+          previous_group_owner = previous_cleanup_script
+          move_allowed = previous_group_owner.__send__(:__borrow_worker, Thread.current)
+        elsif !move_allowed
+          previous_group_owner = Script.__send__(:__script_owning_thread_group, previous_thread_group)
+          move_allowed = previous_group_owner&.__send__(:__borrow_worker, Thread.current)
+        end
+        unless move_allowed
+          cleanup_group_error = ThreadError.new(
+            "cannot establish cleanup ownership for #{@name}: source thread group is not managed"
+          )
+        end
+        if move_allowed
+          begin
+            RAW_THREAD_GROUP_ADD.bind_call(cleanup_thread_group, Thread.current)
+            moved_to_cleanup_group = true
+          rescue ThreadError => error
+            previous_group_owner&.__send__(:__return_borrowed_worker, Thread.current)
+            cleanup_group_error = ThreadError.new(
+              "cannot establish cleanup ownership for #{@name}: #{error.message}"
+            )
+          end
+        end
+        Thread.current.thread_variable_set(CLEANUP_SCRIPT_THREAD_KEY, self)
+        begin
+          @killer_mutex.synchronize do
+            lifecycle_mutex.synchronize { @cleanup_thread = Thread.current }
+            if running?
+              instrument_kill = record_metrics && (context != :shutdown) && Script.__send__(:__script_kill_metrics_enabled?)
+              started_at = Process.clock_gettime(Process::CLOCK_MONOTONIC) if instrument_kill
+              failed = false
+              cleanup_body_complete = false
+              begin
+                __close_child_launch_admission
+                stopping_threads = lifecycle_mutex.synchronize do
+                  @stopping_threads = __raw_worker_threads.reject { |thread| thread == Thread.current }
+                end
+                stopping_threads.each { |thread| thread.kill rescue nil }
+                children = __wait_for_child_launches
+                __stop_children(children, context)
+                raise cleanup_group_error if cleanup_group_error
+
+                # Clear pause state before die_with propagation: this cleanup
+                # thread identifies as `self` (CLEANUP_SCRIPT_THREAD_KEY), so
+                # Script.kill's calling-script pause checkpoint would
+                # otherwise wait on a paused script's own teardown to unpause
+                # it -- which never happens, deadlocking cleanup and leaving
+                # die_with dependents unstopped.
+                @paused = false
+                @die_with ||= []
+                __run_cleanup_queue(@die_with) do |script_name|
+                  failed = true unless __run_cleanup_callback do
+                    Script.kill(script_name, context: context)
+                  end
+                end
+                @at_exit_procs ||= []
+                __run_cleanup_queue(@at_exit_procs) do |callback|
+                  failed = true unless __run_cleanup_callback { callback.call }
+                end
+                # ScriptDeath handlers are individually isolated by the
+                # registry and are safe to retry after executor cancellation.
+                ScriptDeath.run(self)
+                cleanup_body_complete = true
+              rescue SystemExit, ScriptError, NoMemoryError, SecurityError, SystemStackError, StandardError => error
+                failed = true
+                __record_exit_error(error)
+                __report_cleanup_error(error)
+                cleanup_body_complete = true
+              ensure
+                begin
+                  if instrument_kill && cleanup_body_complete
+                    finished_at = Process.clock_gettime(Process::CLOCK_MONOTONIC)
+                    Script.__send__(
+                      :__record_kill_metric,
+                      :duration_ms => (finished_at - started_at) * 1000.0,
+                      :failed      => failed
+                    )
+                  end
+                ensure
+                  __complete_stop(source, context) if cleanup_body_complete
+                end
+              end
+            end
+          end
+        ensure
+          Thread.current.thread_variable_set(CLEANUP_SCRIPT_THREAD_KEY, previous_cleanup_script)
+          if moved_to_cleanup_group
+            begin
+              RAW_THREAD_GROUP_ADD.bind_call(previous_thread_group, Thread.current)
+              previous_group_owner&.__send__(:__return_borrowed_worker, Thread.current)
+            rescue ThreadError
+              begin
+                borrowed_group = ThreadGroup.new
+                previous_group_owner&.__send__(:__adopt_borrowed_group, borrowed_group)
+                RAW_THREAD_GROUP_ADD.bind_call(borrowed_group, Thread.current)
+                previous_group_owner&.__send__(:__return_borrowed_worker, Thread.current)
+              rescue ThreadError
+                nil
+              end
+            end
+          end
+          lifecycle_mutex.synchronize do
+            @cleanup_thread = nil if @cleanup_thread == Thread.current
+            @stopped_condition&.broadcast
+          end
+        end
+      end
+      private :__run_kill_cleanup
+
+      # Runs each entry in a cleanup queue (at-exit handlers or die_with scripts).
+      #
+      # Entries are marked off as they are dispatched so that if a cleanup executor
+      # (such as an execution guard checkpoint) is cancelled inside a callback, the
+      # entry remains at-most-once: it will not run again when recovery restores the
+      # queue position.
+      #
+      # @param queue [Array] the queue of callbacks or script names to process
+      # @yieldparam entry [Object] each queue entry (Proc for at_exit, String for die_with)
+      # @return [void]
+      # @api private
+      def __run_cleanup_queue(queue)
+        __restore_cleanup_queue_claim
+        loop do
+          queued_entry = queue.first
+          break unless queued_entry
+
+          entry =
+            if queued_entry.is_a?(Array) && queued_entry.first.equal?(CLEANUP_QUEUE_ENTRY_MARKER)
+              queued_entry.last
+            else
+              queued_entry
+            end
+
+          claim = {
+            :queue            => queue,
+            :entry            => entry,
+            :queued_entry     => queued_entry,
+            :marker           => Object.new,
+            :marker_installed => false,
+            :dispatched       => false,
+            :restored_entry   => [CLEANUP_QUEUE_ENTRY_MARKER, entry]
+          }
+          @cleanup_queue_claim = claim
+          begin
+            queue[0] = claim[:marker]
+            claim[:marker_installed] = true
+            queue.shift
+            # Once dispatch is claimed, the entry remains at-most-once even if
+            # the cleanup executor is cancelled inside the callback.
+            claim[:dispatched] = true
+            yield entry
+          ensure
+            __restore_cleanup_queue_claim
+          end
+        end
+      ensure
+        __restore_cleanup_queue_claim
+      end
+      private :__run_cleanup_queue
+
+      # Restores the cleanup queue position after a cancelled callback.
+      #
+      # When an execution guard cancellation or other exception interrupts cleanup,
+      # this method returns unprocessed entries to the front of the queue so they
+      # can be retried after recovery. Once an entry is marked as dispatched,
+      # restoration does not re-queue it.
+      #
+      # @return [void]
+      # @api private
+      def __restore_cleanup_queue_claim
+        Thread.handle_interrupt(Exception => :never) do
+          claim = @cleanup_queue_claim
+          return unless claim
+
+          unless claim[:dispatched]
+            marker_index = claim[:queue].find_index { |entry| entry.equal?(claim[:marker]) }
+            restored = claim[:restored_entry]
+            restored_index = claim[:queue].find_index { |entry| entry.equal?(restored) }
+            queued_index = claim[:queue].find_index { |entry| entry.equal?(claim[:queued_entry]) }
+            if marker_index
+              claim[:queue][marker_index] = restored
+            elsif claim[:marker_installed]
+              claim[:queue].unshift(restored) unless restored_index
+            elsif !queued_index && !claim[:queue].first.equal?(claim[:entry]) && !restored_index
+              claim[:queue].unshift(restored)
+            end
+          end
+          @cleanup_queue_claim = nil if @cleanup_queue_claim.equal?(claim)
+        end
+      end
+      private :__restore_cleanup_queue_claim
+
+      # Runs a single cleanup callback with error isolation.
+      #
+      # Catches exceptions and records them without propagating; the callback failure
+      # is logged but other cleanup continues.
+      #
+      # @return [Boolean] true if the callback completed without error, false if an
+      #   exception was caught
+      # @api private
+      def __run_cleanup_callback
+        yield
+        true
+      rescue SystemExit, ScriptError, NoMemoryError, SecurityError, SystemStackError, StandardError => error
+        __record_exit_error(error)
+        __report_cleanup_error(error)
+        false
+      end
+      private :__run_cleanup_callback
+
+      # Reports an error that occurred during script cleanup.
+      #
+      # Sends the error to both the terminal and the Lich log.
+      #
+      # @param error [StandardError, SystemExit, ScriptError, NoMemoryError, SecurityError, SystemStackError] the exception to report
+      # @return [void]
+      # @api private
+      def __report_cleanup_error(error)
+        respond "--- Lich: error: #{error}"
+        Lich.log "error: #{error}\n\t#{error.backtrace.join("\n\t")}"
+      end
+      private :__report_cleanup_error
+
+      # Coordinates a child script launch by tracking the launcher thread.
+      #
+      # Prevents child launches when the parent has begun shutdown. The launcher
+      # thread is tracked so cleanup can wait for in-flight launches to complete
+      # before tearing down the parent.
+      #
+      # @return [Object, nil] the result of the block when launch is admitted, nil
+      #   when child shutdown has begun
+      # @api private
+      def __launch_child
+        launch_token = Object.new
+        Thread.handle_interrupt(Exception => :never) do
+          begin
+            child_scripts_mutex.synchronize do
+              return nil if @child_shutdown_started
+
+              @child_launches ||= {}
+              @child_launches[launch_token] = Thread.current
+            end
+            Thread.handle_interrupt(Exception => :immediate) { yield }
+          ensure
+            child_scripts_mutex.synchronize do
+              @child_launches&.delete(launch_token)
+              @child_launch_condition&.broadcast
+            end
+          end
+        end
+      end
+      private :__launch_child
+
+      # Registers a script as a child while both parent and child are running.
+      #
+      # Rejects the adoption if the parent's child-admission gate has closed.
+      #
+      # @param script [Script] the script to register as a child
+      # @return [Script, nil] the script when adopted, nil when admission is closed
+      # @api private
+      def __register_child_locked(script)
+        return nil if @child_shutdown_started
+
+        script.__send__(:__while_running) do
+          __adopt_child_locked(script)
+        end
+      end
+      private :__register_child_locked
+
+      # Adopts a script as a child of this script.
+      #
+      # Updates the child's parent reference, inherits hidden/kill-all/pause-all flags
+      # from the parent, and adds it to the child list. Checks for circular relationships.
+      #
+      # @param script [Script] the script to adopt
+      # @return [Script, nil] the script when adopted, nil when adoption fails
+      # @raise [ArgumentError] when the script is already a child of a different parent,
+      #   would create a cycle, or is the parent itself
+      # @api private
+      def __adopt_child(script)
+        child_scripts_mutex.synchronize { __adopt_child_locked(script) }
+      end
+      private :__adopt_child
+
+      # Adopts a script as a child while holding the child-scripts lock.
+      #
+      # This is the core adoption logic: verifies the child relationship is valid
+      # (no cycles, not already owned), updates the child's parent, and inherits
+      # the parent's hidden, no_kill_all, and no_pause_all settings.
+      #
+      # @param script [Script] the script to adopt
+      # @return [Script, nil] the script when adopted, nil when child shutdown has begun
+      # @raise [ArgumentError] when the script is itself, already owned by another parent,
+      #   or would create a circular parent-child chain
+      # @api private
+      def __adopt_child_locked(script)
+        return nil if @child_shutdown_started
+
+        CHILD_RELATIONSHIP_MUTEX.synchronize do
+          raise ArgumentError, 'script cannot be its own child' if script.equal?(self)
+
+          ancestor = self
+          while ancestor
+            raise ArgumentError, 'script child relationship would create a cycle' if ancestor.equal?(script)
+
+            ancestor = ancestor.__send__(:__parent_script)
+          end
+          current_parent = script.__send__(:__parent_script)
+          if current_parent && !current_parent.equal?(self)
+            raise ArgumentError, "script already belongs to parent #{current_parent.name}"
+          end
+
+          script.__send__(:__set_parent_script, self)
+          script.hidden = true if hidden
+          script.no_kill_all = true if no_kill_all
+          script.no_pause_all = true if no_pause_all
+          @child_scripts ||= []
+          @child_scripts << script unless @child_scripts.include?(script)
+        end
+        script
+      end
+      private :__adopt_child_locked
+
+      # Removes a script from this script's children.
+      #
+      # Clears the child's parent reference if this script is its parent.
+      #
+      # @param script [Script] the child to remove
+      # @return [void]
+      # @api private
+      def __unregister_child_locked(script)
+        CHILD_RELATIONSHIP_MUTEX.synchronize do
+          @child_scripts&.delete(script)
+          script.__send__(:__set_parent_script, nil) if script.__send__(:__parent_script).equal?(self)
+        end
+      end
+      private :__unregister_child_locked
+
+      # Prevents new child scripts from being launched.
+      #
+      # Called at the start of this script's cleanup to gate any in-flight child
+      # launches from succeeding.
+      #
+      # @return [void]
+      # @api private
+      def __close_child_launch_admission
+        child_scripts_mutex.synchronize do
+          @child_shutdown_started = true
+        end
+      end
+      private :__close_child_launch_admission
+
+      # Waits for all in-flight child launches to complete.
+      #
+      # Reaps dead launcher threads and polls until the launch queue is empty,
+      # then returns a snapshot of all current children.
+      #
+      # @return [Array<Script>] the current child scripts
+      # @api private
+      def __wait_for_child_launches
+        child_scripts_mutex.synchronize do
+          if @child_launches
+            @child_launches.delete_if { |_token, owner| !owner.alive? }
+            @child_launch_condition ||= ConditionVariable.new
+            until @child_launches.empty?
+              @child_launch_condition.wait(child_scripts_mutex, JOIN_WAIT_INTERVAL)
+              @child_launches.delete_if { |_token, owner| !owner.alive? }
+            end
+          end
+          Array(@child_scripts).dup
+        end
+      end
+      private :__wait_for_child_launches
+
+      # Requests teardown for all children and waits for them to stop.
+      #
+      # During shutdown (context: :shutdown), this is a no-op because the global
+      # shutdown drain already owns every script. At runtime, each child is killed
+      # asynchronously with a timeout; children that do not stop in time are logged
+      # but cleanup continues.
+      #
+      # @param children [Array<Script>] the children to stop
+      # @param context [Symbol] :runtime or :shutdown
+      # @return [void]
+      # @api private
+      def __stop_children(children, context)
+        return if children.empty?
+        # The process-wide shutdown drain already owns every running script.
+        # Recursing here would allocate one cleanup thread per child.
+        return if context == :shutdown
+
+        children.each do |child|
+          child.kill(context: context, async: true) if child.running?
+        rescue StandardError => e
+          Lich.log("error: failed to stop child script #{child.name}: #{e}") if defined?(Lich) && Lich.respond_to?(:log)
+        end
+
+        deadline = Process.clock_gettime(Process::CLOCK_MONOTONIC) + CHILD_JOIN_TIMEOUT
+        children.each do |child|
+          remaining = deadline - Process.clock_gettime(Process::CLOCK_MONOTONIC)
+          break if remaining <= 0
+
+          next if child.join(remaining)
+
+          Lich.log("warning: child script #{child.name} did not stop within #{CHILD_JOIN_TIMEOUT}s") if defined?(Lich) && Lich.respond_to?(:log)
+        end
+      end
+      private :__stop_children
+
+      # Lazily initializes and returns this script's child-scripts lock.
+      #
+      # @return [Mutex] the per-script child-list lock
+      # @api private
+      def child_scripts_mutex
+        return @child_scripts_mutex if @child_scripts_mutex
+
+        CHILD_MUTEX_INITIALIZER.synchronize { @child_scripts_mutex ||= Mutex.new }
+      end
+      private :child_scripts_mutex
+
+      # Lazily initializes and returns this script's lifecycle lock.
+      #
+      # Protects instance state changes during startup, running, and shutdown.
+      #
+      # @return [Mutex] the per-script lifecycle lock
+      # @api private
+      def lifecycle_mutex
+        return @lifecycle_mutex if @lifecycle_mutex
+
+        LIFECYCLE_MUTEX_INITIALIZER.synchronize { @lifecycle_mutex ||= Mutex.new }
+      end
+      private :lifecycle_mutex
+
+      # Returns the parent script if this script is a child.
+      #
+      # @return [Script, nil] the parent script, or nil if this script is independent
+      # @api private
+      def __parent_script
+        @parent_script
+      end
+      private :__parent_script
+
+      # Updates this script's parent reference.
+      #
+      # @param parent [Script, nil] the new parent, or nil to clear
+      # @return [Script, nil] the parent argument
+      # @api private
+      def __set_parent_script(parent)
+        @parent_script = parent
+      end
+      private :__set_parent_script
+
+      # Records the first exception that occurred in this script's execution.
+      #
+      # Only the first error is retained; subsequent calls while @exit_error is
+      # already set are ignored.
+      #
+      # @param error [Exception] the exception to record
+      # @return [void]
+      # @api private
+      def __record_exit_error(error)
+        lifecycle_mutex.synchronize { @exit_error ||= error }
+      end
+      private :__record_exit_error
+
+      # Records that this script completed successfully without error.
+      #
+      # Runs the installed execution guard's final checkpoint; if the guard denies,
+      # that cancellation is recorded as an exit error instead.
+      #
+      # @return [void]
+      # @raise [ScriptExecutionGuard::Interrupted] if the guard's checkpoint denies
+      # @api private
+      def __record_successful_exit
+        guard = execution_guard_mutex.synchronize { @startup_execution_guard }
+        guard&.checkpoint!
+        lifecycle_mutex.synchronize { @completed_successfully = true unless @exit_error }
+      rescue ScriptExecutionGuard::Interrupted => error
+        __record_exit_error(error)
+      end
+      private :__record_successful_exit
+
+      # Reports whether this script's cleanup and finalization are finished.
+      #
+      # @return [Boolean] true when cleanup is complete
+      # @api private
+      def __cleanup_complete?
+        lifecycle_mutex.synchronize { @cleanup_complete == true }
+      end
+      private :__cleanup_complete?
+
+      # Registers a new worker thread with this script.
+      #
+      # Rejects registration if the script is not running or has begun shutdown.
+      # If rejected, the thread is killed and reaped. Any admission rejection is
+      # tracked so the script can wait for all in-flight registrations to settle
+      # before marking worker admission closed.
+      #
+      # @param thread [Thread] the worker thread to register
+      # @return [Boolean] true when the thread was accepted and added to the worker group
+      # @api private
+      def __register_worker(thread)
+        registration = Object.new
+        tracked_rejection = false
+        accepted = false
+        accepted = Script.__send__(:__registry_synchronize) do
+          lifecycle_mutex.synchronize do
+            if @@running.include?(self) && !@kill_requested
+              __raw_add_worker(thread)
+              true
+            else
+              unless thread == Thread.current
+                @stopping_threads = (Array(@stopping_threads) + [thread]).uniq
+                unless @worker_admission_closed
+                  @worker_registrations ||= Set.new
+                  @worker_registrations.add(registration)
+                  tracked_rejection = true
+                end
+              end
+              false
+            end
+          end
+        end
+        accepted
+      ensure
+        begin
+          unless accepted || thread == Thread.current
+            begin
+              thread.kill
+              thread.join unless thread == Thread.current
+            rescue StandardError
+              nil
+            end
+          end
+        ensure
+          if tracked_rejection
+            lifecycle_mutex.synchronize do
+              @worker_registrations&.delete(registration)
+              @stopped_condition&.broadcast
+            end
+          end
+        end
+      end
+      private :__register_worker
+
+      # Adds a worker thread to this script's public worker group.
+      #
+      # @param thread [Thread] the thread to add
+      # @return [void]
+      # @api private
+      def __raw_add_worker(thread)
+        RAW_THREAD_GROUP_ADD.bind_call(@thread_group, thread)
+      end
+      private :__raw_add_worker
+
+      # Returns all workers across the public, cleanup, and borrowed thread groups.
+      #
+      # This includes both regular workers and cleanup threads, with duplicates removed.
+      #
+      # @return [Array<Thread>] all worker threads
+      # @api private
+      def __raw_worker_threads
+        groups = [@thread_group, @cleanup_thread_group, *Array(@borrowed_thread_groups)].compact
+        group_threads = groups.flat_map { |group| RAW_THREAD_GROUP_LIST.bind_call(group) }
+        (group_threads + Array(@borrowed_workers)).uniq
+      end
+      private :__raw_worker_threads
+
+      # Returns the list of publicly visible worker threads (the main thread group).
+      #
+      # @return [Array<Thread>] the script's public worker threads
+      # @api private
+      def __public_worker_threads
+        RAW_THREAD_GROUP_LIST.bind_call(@thread_group).dup
+      end
+      private :__public_worker_threads
+
+      # Reports whether this script owns the given thread group.
+      #
+      # @param group [ThreadGroup] the group to check
+      # @return [Boolean] true when the group is this script's main thread group
+      # @api private
+      def __owns_public_thread_group?(group)
+        @thread_group.equal?(group)
+      end
+      private :__owns_public_thread_group?
+
+      # Temporarily allows a cleanup thread from another script to execute in this script's context.
+      #
+      # Used to allow cleanup to run in a borrowed thread when normal thread allocation fails.
+      # Rejects the borrow if cleanup is already complete.
+      #
+      # @param thread [Thread] the cleanup thread to borrow
+      # @return [Boolean] true when the borrow was accepted
+      # @api private
+      def __borrow_worker(thread)
+        lifecycle_mutex.synchronize do
+          return false if @cleanup_complete
+
+          @borrowed_workers ||= Set.new
+          @borrowed_workers.add(thread)
+          true
+        end
+      end
+      private :__borrow_worker
+
+      # Marks a borrowed cleanup thread as no longer active in this script.
+      #
+      # @param thread [Thread] the thread being returned
+      # @return [void]
+      # @api private
+      def __return_borrowed_worker(thread)
+        lifecycle_mutex.synchronize do
+          @borrowed_workers&.delete(thread)
+          @stopped_condition&.broadcast
+        end
+      end
+      private :__return_borrowed_worker
+
+      # Temporarily adopts a thread group created by fallback cleanup.
+      #
+      # Used when a borrowed cleanup thread cannot return to its original group
+      # and a new interim group must be created.
+      #
+      # @param group [ThreadGroup] the group to adopt
+      # @return [void]
+      # @api private
+      def __adopt_borrowed_group(group)
+        lifecycle_mutex.synchronize do
+          @borrowed_thread_groups ||= Set.new
+          @borrowed_thread_groups.add(group)
+          @stopped_condition&.broadcast
+        end
+      end
+      private :__adopt_borrowed_group
+
+      # Adds the initial script worker thread to the script's worker group.
+      #
+      # @param thread [Thread] the script's main worker thread
+      # @return [Thread] the thread argument
+      # @api private
+      def __attach_startup_worker(thread)
+        __raw_add_worker(thread)
+        thread
+      end
+      private :__attach_startup_worker
+
+      # Records which thread is performing cleanup for this script.
+      #
+      # @param thread [Thread] the cleanup thread
+      # @return [Thread] the thread argument
+      # @api private
+      def __claim_cleanup_thread(thread)
+        lifecycle_mutex.synchronize { @cleanup_thread = thread }
+        thread
+      end
+      private :__claim_cleanup_thread
+
+      # Marks cleanup thread launch as complete and reports whether it succeeded.
+      #
+      # Returns true if cleanup was successfully launched (thread alive) or was not
+      # needed (no active cleanup thread), signalling that the caller should not retry.
+      # Returns false if cleanup allocation failed and should be retried inline.
+      #
+      # @return [Boolean] true when no retry is needed, false when inline cleanup fallback is required
+      # @api private
+      def __finish_cleanup_launch
+        lifecycle_mutex.synchronize do
+          @cleanup_launch_pending = false
+          !@cleanup_thread || !@cleanup_thread.alive? || @cleanup_thread == Thread.current
+        end
+      end
+      private :__finish_cleanup_launch
+
+      # Lazily initializes and returns this script's cleanup thread group.
+      #
+      # @return [ThreadGroup] the cleanup-only thread group
+      # @api private
+      def __cleanup_worker_group
+        lifecycle_mutex.synchronize { @cleanup_thread_group ||= ThreadGroup.new }
+      end
+      private :__cleanup_worker_group
+
+      # Adds a cleanup thread to this script's cleanup worker group.
+      #
+      # @param thread [Thread] the cleanup thread to add
+      # @return [Thread] the thread argument
+      # @api private
+      def __attach_cleanup_worker(thread)
+        RAW_THREAD_GROUP_ADD.bind_call(__cleanup_worker_group, thread)
+        thread
+      end
+      private :__attach_cleanup_worker
+
+      # Returns all threads actively associated with this script across all thread groups.
+      #
+      # @return [Array<Thread>] the script's worker threads
+      # @api private
+      def __worker_threads
+        __raw_worker_threads
+      end
+      private :__worker_threads
+
+      # Prevents any additional threads from being added to this script's public thread group.
+      #
+      # @return [Script] self
+      # @api private
+      def __enclose_worker_group
+        lifecycle_mutex.synchronize { RAW_THREAD_GROUP_ENCLOSE.bind_call(@thread_group) }
+        self
+      end
+      private :__enclose_worker_group
+
+      # Reports whether this script's public thread group has been enclosed.
+      #
+      # @return [Boolean] true if the thread group is enclosed
+      # @api private
+      def __worker_group_enclosed?
+        lifecycle_mutex.synchronize { RAW_THREAD_GROUP_ENCLOSED.bind_call(@thread_group) }
+      end
+      private :__worker_group_enclosed?
+
+      # Returns a managed handle to this script's public thread group.
+      #
+      # The returned handle extends the standard ThreadGroup interface so callers
+      # can safely add threads without directly manipulating the internal group.
+      #
+      # @return [ThreadGroup] the managed public thread group for this script
+      # @api private
+      def __managed_thread_group
+        lifecycle_mutex.synchronize do
+          @thread_group_handle ||= @thread_group.extend(ThreadGroupHandle).__send__(:__attach_script, self)
+        end
+      end
+      private :__managed_thread_group
+
+      # Registers this script in the running registry and signals list feed changes.
+      #
+      # @param admitted [Boolean] whether the script has completed initial startup setup
+      # @return [Script] self
+      # @api private
+      def __publish(admitted = false)
+        Script.__send__(:__publish_to_registry, :admitted => admitted) do
+          Script.__send__(:__registry_synchronize) do
+            Script.__send__(:__prune_completed_stops_locked)
+            @@running.push(self) unless @@running.include?(self)
+          end
+        end
+        ScriptListFeed.changed!
+        self
+      end
+      private :__publish
+
+      # Registers this auto-named script in the running registry with a unique generated name.
+      #
+      # Generates a name by appending an auto-incrementing suffix to the given prefix
+      # (e.g., 'subscript1', 'subscript2') and signals list feed changes.
+      #
+      # @param prefix [String] the base name prefix for the generated script name
+      # @param admitted [Boolean] whether the script has completed initial startup setup
+      # @return [Script] self
+      # @api private
+      def __publish_generated(prefix, admitted)
+        Script.__send__(:__publish_to_registry, :admitted => admitted) do
+          Script.__send__(:__registry_synchronize) do
+            Script.__send__(:__prune_completed_stops_locked)
+            num = '1'
+            num.succ! while @@running.any? { |script| script.name == "#{prefix}#{num}" }
+            @name = "#{prefix}#{num}"
+            @@running.push(self)
+          end
+        end
+        ScriptListFeed.changed!
+        self
+      end
+      private :__publish_generated
+
+      # Executes a block while holding the registry and lifecycle locks, only if the script is running and not stopping.
+      #
+      # Returns nil immediately if the script is not running or teardown has been requested.
+      #
+      # @return [Object, nil] the block's result, or nil if the script is not running
+      # @api private
+      def __while_running
+        Script.__send__(:__registry_synchronize) do
+          lifecycle_mutex.synchronize do
+            return nil unless @@running.include?(self) && !stopping?
+
+            yield
+          end
+        end
+      end
+      private :__while_running
+
+      # Rolls back a failed startup, removing the script from the registry without running cleanup handlers.
+      #
+      # Used when startup fails before the script can fully initialize. Closes any startup
+      # execution guard, removes the script from running/stopping registries, and unregisters
+      # it from its parent if one exists.
+      #
+      # @return [Script] self
+      # @api private
+      def __discard_startup
+        __close_startup_execution_guard
+        parent = nil
+        Script.__send__(:__registry_synchronize) do
+          lifecycle_mutex.synchronize do
+            @@running.delete(self)
+            @@stopping.delete(self)
+            @worker_admission_closed = true
+            @cleanup_complete = true
+            CHILD_RELATIONSHIP_MUTEX.synchronize do
+              parent = @parent_script
+              @parent_script = nil
+            end
+            @stopped_condition&.broadcast
+          end
+        end
+        ScriptListFeed.changed!
+        parent&.unregister_child(self)
+        self
+      end
+      private :__discard_startup
+
+      # Completes the final stages of script teardown after handlers have run.
+      #
+      # Clears buffers and match state, emits the exit message (unless quiet), removes the
+      # script from the running registry, kills any stray workers, and waits for them to exit.
+      # Triggers finalization once all workers have stopped.
+      #
+      # @param source [Array<String>] caller stack lines for external-kill logging
+      # @param context [Symbol] kill context (:runtime or :shutdown)
+      # @return [void]
+      # @api private
+      def __complete_stop(source, context)
+        begin
+          @watchfor = {}
+          @downstream_buffer = LimitedArray.new
+          @upstream_buffer = LimitedArray.new
+          @match_stack_labels = @match_stack_strings = nil
+          unless @quiet
+            if @killed_externally
+              respond("--- Lich: #{@custom ? 'custom/' : ''}#{@name} was killed. (#{source.first})")
+            else
+              respond("--- Lich: #{@custom ? 'custom/' : ''}#{@name} has exited.")
+            end
+          end
+        ensure
+          late_workers = nil
+          Script.__send__(:__registry_synchronize) do
+            lifecycle_mutex.synchronize do
+              late_workers = __raw_worker_threads.reject { |thread| thread == Thread.current }
+              @stopping_threads = (Array(@stopping_threads) + late_workers).uniq
+              @@running.delete(self)
+              @stopped_condition&.broadcast
+            end
+          end
+          ScriptListFeed.changed!
+          late_workers.each { |thread| thread.kill rescue nil }
+          workers_stopped = __wait_for_worker_shutdown(:wait => context != :shutdown)
+          __finalize_stop if workers_stopped
+        end
+      end
+      private :__complete_stop
+
+      # Blocks until all this script's worker threads have exited, with optional waiting.
+      #
+      # When wait is true, repeatedly kills stray workers and waits for them to rejoin.
+      # When wait is false, kills visible workers once and returns false if any remain alive.
+      # Returns true only when all workers are confirmed stopped and no pending registrations remain.
+      #
+      # @param wait [Boolean] whether to wait indefinitely for workers to exit
+      # @return [Boolean] true when all workers have stopped, false if any remain and wait is false
+      # @api private
+      def __wait_for_worker_shutdown(wait:)
+        loop do
+          workers = lifecycle_mutex.synchronize do
+            current_workers = __raw_worker_threads
+            @stopping_threads = (Array(@stopping_threads) + current_workers).uniq
+            @stopping_threads.reject { |thread| thread == Thread.current || thread == @cleanup_thread || !thread.alive? }
+          end
+          if workers.empty?
+            done = lifecycle_mutex.synchronize do
+              if !@worker_registrations || @worker_registrations.empty?
+                @worker_admission_closed = true
+                true
+              elsif !wait
+                false
+              else
+                @stopped_condition ||= ConditionVariable.new
+                @stopped_condition.wait(lifecycle_mutex)
+                nil
+              end
+            end
+            return true if done
+            return false if done == false
+
+            next
+          end
+
+          workers.each { |thread| thread.kill rescue nil }
+          return false unless wait
+
+          workers.each do |thread|
+            thread.join
+          rescue StandardError => e
+            __record_exit_error(e)
+            Lich.log("error: worker shutdown failed for #{@name}: #{e.class}: #{e.message}") if defined?(Lich) && Lich.respond_to?(:log)
+          end
+        end
+      end
+      private :__wait_for_worker_shutdown
+
+      # Advances cleanup that lost its executor thread, running finalization if complete.
+      #
+      # Detects when a cleanup thread was abandoned before completion and runs the cleanup body
+      # inline on the current thread. Triggers finalization if worker shutdown finishes.
+      #
+      # @param context [Symbol] kill context, default :shutdown
+      # @return [void]
+      # @api private
+      def __refresh_deferred_stop(context: :shutdown)
+        abandoned_cleanup = Script.__send__(:__registry_synchronize) do
+          lifecycle_mutex.synchronize do
+            if @cleanup_started && !@cleanup_launch_pending && @@running.include?(self) &&
+               (!@cleanup_thread || !@cleanup_thread.alive?)
+              true
+            end
+          end
+        end
+        if abandoned_cleanup
+          __run_kill_cleanup(
+            :source         => @kill_source || ['abandoned cleanup recovery'],
+            :context        => context,
+            :record_metrics => false
+          )
+        end
+
+        should_refresh = Script.__send__(:__registry_synchronize) do
+          lifecycle_mutex.synchronize do
+            cleanup_active_elsewhere = @cleanup_thread&.alive? && @cleanup_thread != Thread.current
+            @cleanup_started && !@cleanup_complete && !@@running.include?(self) && !cleanup_active_elsewhere
+          end
+        end
+        __finalize_stop if should_refresh && __wait_for_worker_shutdown(:wait => false)
+      end
+      private :__refresh_deferred_stop
+
+      # Performs final cleanup after all workers have stopped.
+      #
+      # Unregisters the script from its parent, closes any startup execution guard, clears
+      # die_with and at_exit handler lists, and removes the script from the stopping registry.
+      # Runs once and only once per script lifecycle.
+      #
+      # @return [void]
+      # @api private
+      def __finalize_stop
+        finalization_mutex = lifecycle_mutex.synchronize { @finalization_mutex ||= Mutex.new }
+        finalization_mutex.synchronize do
+          return if lifecycle_mutex.synchronize { @cleanup_complete }
+
+          parent = nil
+          CHILD_RELATIONSHIP_MUTEX.synchronize { parent = @parent_script }
+          parent&.unregister_child(self)
+          CHILD_RELATIONSHIP_MUTEX.synchronize { @parent_script = nil }
+          __close_startup_execution_guard
+          lifecycle_mutex.synchronize do
+            @die_with = @at_exit_procs = nil
+            @cleanup_complete = true
+            @stopped_condition&.broadcast
+          end
+          Script.__send__(:__discard_completed_stop, self)
+        end
+      end
+      private :__finalize_stop
+
+      # Logs when {#kill} cannot allocate its normal cleanup thread.
+      #
+      # @param error [ThreadError] allocation failure from `Thread.new`
+      # @return [void]
+      # @api private
+      def __log_kill_thread_fallback(error)
+        return unless defined?(Lich) && Lich.respond_to?(:log)
+
+        Lich.log("warning: Script#kill cleanup thread unavailable for #{@name}: #{error.class}: #{error.message}; running cleanup inline")
+      end
+      private :__log_kill_thread_fallback
+
+      # Registers a block to run when this script exits.
+      #
+      # Blocks are called during cleanup after die_with handlers and before ScriptDeath handlers.
+      # Multiple blocks are run in the order they were registered.
+      #
+      # @return [Boolean] true if the block was registered, false if called without a block
+      # @api private
       def at_exit(&block)
         if block
           @at_exit_procs.push(block)
@@ -765,58 +3794,278 @@ module Lich
         end
       end
 
+      # Clears all registered at_exit handlers for this script.
+      #
+      # @return [Boolean] true
+      # @api private
       def clear_exit_procs
         @at_exit_procs.clear
         true
       end
 
+      # Requests normal teardown of this script, running all cleanup handlers.
+      #
+      # Equivalent to {#kill} with default parameters.
+      #
+      # @return [String] the script name
+      # @api private
       def exit
         kill
       end
 
+      # Requests immediate teardown of this script, skipping all at_exit handlers.
+      #
+      # Clears the at_exit handler list before calling {#kill}.
+      #
+      # @return [String] the script name
+      # @api private
       def exit!
         @at_exit_procs.clear
         kill
       end
 
+      # Blocks access to script instance variables from script code.
+      #
+      # @return [nil]
+      # @api private
       def instance_variable_get(*_a); nil; end
 
-      def instance_eval(*_a);         nil; end
+      # Blocks metaprogramming access to script internals.
+      #
+      # @return [nil]
+      # @api private
+      def instance_eval(*_a); nil; end
 
+      # Returns the hash of label names to their script bodies.
+      #
+      # @return [Hash<String, String>] label name => code block mapping
+      # @api private
       def labels
         @labels
       end
 
+      # Returns the managed public thread group for this script.
+      #
+      # @return [ThreadGroup] the script's public thread group
+      # @api private
       def thread_group
-        @thread_group
+        __managed_thread_group
       end
 
+      # Reports whether the given thread belongs to this script's worker pool.
+      #
+      # @param t [Thread] thread to check
+      # @return [Boolean] true if the thread is a worker of this script
+      # @api private
       def has_thread?(t)
-        @thread_group.list.include?(t)
+        __raw_worker_threads.include?(t)
       end
 
+      # Pauses this script, blocking all pause checkpoints until resumed.
+      #
+      # Emits a user-facing notice and updates the script list feed. Calling pause on an
+      # already-paused script is a no-op.
+      #
+      # @return [void]
+      # @api private
       def pause
         if @paused == true
           respond "--- Lich: #{@name} is already paused."
         else
           respond "--- Lich: #{@name} paused."
           @paused = true
+          ScriptListFeed.changed!
         end
       end
 
+      # Resumes a paused script, allowing pause checkpoints to proceed.
+      #
+      # Emits a user-facing notice and updates the script list feed. Calling unpause on a
+      # script that is not paused is a no-op.
+      #
+      # @return [void]
+      # @api private
       def unpause
         if @paused == true
           respond "--- Lich: #{@name} unpaused."
           @paused = false
+          ScriptListFeed.changed!
         else
           respond "--- Lich: #{@name} is not paused."
         end
       end
 
+      # Reports whether this script is currently paused.
+      #
+      # @return [Boolean] true if the script is paused
+      # @api private
       def paused?
         @paused
       end
 
+      # Blocks the calling thread until this script is no longer paused (or
+      # is exempt via ignore_pause). Extracted so every pause checkpoint --
+      # Script.current and any other blocking/mutating call site -- shares
+      # one implementation instead of inlining the sleep loop.
+      #
+      # @return [void]
+      # @raise [ScriptExecutionGuard::Interrupted] if an installed policy cancels
+      def wait_while_paused!
+        unless execution_guard_active?
+          sleep 0.2 while paused? and not ignore_pause
+          return
+        end
+        # Guard callbacks may read Script.current. Do not recursively enter the
+        # pause loop while collecting those observations; sends still pass the
+        # guard at the socket and recursive sends are rejected there.
+        guard = execution_guard_mutex.synchronize { @execution_guard }
+        return if guard&.checking?
+
+        loop do
+          check_execution_guard!
+          break unless paused? && !ignore_pause
+
+          Kernel.sleep(EXECUTION_GUARD_POLL_INTERVAL)
+        end
+      end
+
+      # Attach a named script's launch policy before releasing its worker gate.
+      # @param guard [ScriptExecutionGuard] already validated policy
+      # @return [void]
+      # @api private
+      def __install_startup_execution_guard(guard)
+        execution_guard_mutex.synchronize do
+          raise ArgumentError, 'script already has an execution guard' if @execution_guard
+
+          @execution_guard = @startup_execution_guard = guard
+        end
+      end
+      private :__install_startup_execution_guard
+
+      # Dispose the launch policy only after cleanup and worker termination (or
+      # rejected startup), never when the body merely returns or is interrupted.
+      # @return [void]
+      # @api private
+      def __close_startup_execution_guard
+        interruption = execution_guard_mutex.synchronize do
+          guard = @startup_execution_guard
+          return unless guard
+
+          existing_interruption = guard.interruption
+          guard.close!
+          @execution_guard = nil if @execution_guard.equal?(guard)
+          @startup_execution_guard = nil
+          existing_interruption
+        end
+        __record_exit_error(interruption) if interruption
+      end
+      private :__close_startup_execution_guard
+
+      # Called at native startup admission before reserving a name or creating
+      # workers. Read the actual caller, not a requested child's parent option.
+      # @return [true] when no active policy prohibits script launches
+      # @raise [ScriptExecutionGuard::Interrupted] when explicitly prohibited
+      # @api private
+      def __check_script_start_allowed!
+        guard = execution_guard_mutex.synchronize { @execution_guard }
+        guard ? guard.check_script_start! : true
+      end
+      private :__check_script_start_allowed!
+
+      # Install an opt-in execution policy for this script for the duration of
+      # the block. The policy receives nil at cooperative checkpoints, or the
+      # immutable raw command (including the client prefix) before a socket write.
+      # Only literal true permits continuation. A denial stays cancelled even if
+      # a helper rescues the interruption; leaving the scope checks it again.
+      #
+      # The scope applies to this script's worker threads, not child scripts.
+      # Owners must join their workers before leaving it. This is cooperative
+      # control, not a sandbox for arbitrary Ruby or a way to undo sent commands.
+      #
+      # @param callback [Proc] observation-only policy, never a command sender
+      # @param allow_script_starts [Boolean] false prohibits native script launches
+      #   by this script while the scope is installed; default true is unchanged
+      # @yieldparam guard [ScriptExecutionGuard] cancellation handle
+      # @return [Object] the block's result when the guard permits completion
+      # @raise [ArgumentError] if callback is not a Proc, the block is missing,
+      #   or another guard is already installed
+      # @raise [ScriptExecutionGuard::Interrupted] if the policy cancels execution
+      def with_execution_guard(callback, allow_script_starts: true)
+        raise ArgumentError, 'execution guard requires a block' unless block_given?
+
+        guard = ScriptExecutionGuard.new(callback, :allow_script_starts => allow_script_starts)
+        execution_guard_mutex.synchronize do
+          raise ArgumentError, 'script already has an execution guard' if @execution_guard
+
+          @execution_guard = guard
+        end
+        begin
+          guard.checkpoint!
+          result = yield guard
+          guard.checkpoint!
+          result
+        ensure
+          guard.close!
+          execution_guard_mutex.synchronize { @execution_guard = nil if @execution_guard.equal?(guard) }
+        end
+      end
+
+      # Check for an installed policy without evaluating or renewing it.
+      # @return [Boolean] whether this script currently has a scoped policy
+      def execution_guard_active?
+        execution_guard_mutex.synchronize { !@execution_guard.nil? }
+      end
+
+      # Evaluate the installed policy, preserving any previous cancellation.
+      # @param command [String, nil] exact wire command, or nil for a checkpoint
+      # @return [true] if no guard is installed or its policy permits continuation
+      # @raise [ScriptExecutionGuard::Interrupted] if the installed policy denies
+      def check_execution_guard!(command: nil)
+        guard = execution_guard_mutex.synchronize { @execution_guard }
+        guard ? guard.checkpoint!(command: command) : true
+      end
+
+      # Sleep cooperatively while a policy is installed. Native helpers use this
+      # instead of one long sleep so cancellation can unwind their ensure blocks.
+      #
+      # @param seconds [Numeric] finite nonnegative duration in seconds
+      # @return [Numeric] requested duration; ordinary scripts retain Kernel.sleep
+      # @raise [ArgumentError] if the duration is invalid for the active sleep mode
+      # @raise [ScriptExecutionGuard::Interrupted] if the installed policy cancels
+      def execution_sleep(seconds)
+        return Kernel.sleep(seconds) unless execution_guard_active?
+
+        unless seconds.is_a?(Numeric) && seconds.finite? && seconds >= 0
+          raise ArgumentError, 'guarded sleep requires a finite nonnegative duration'
+        end
+        deadline = Process.clock_gettime(Process::CLOCK_MONOTONIC) + seconds
+        loop do
+          check_execution_guard!
+          remaining = deadline - Process.clock_gettime(Process::CLOCK_MONOTONIC)
+          break if remaining <= 0
+
+          Kernel.sleep([remaining, EXECUTION_GUARD_POLL_INTERVAL].min)
+        end
+        seconds
+      end
+
+      # Obtain this script's lazily initialized policy lock.
+      # @return [Mutex] the per-script execution guard lock
+      # @api private
+      def execution_guard_mutex
+        @execution_guard_mutex || EXECUTION_GUARD_MUTEX_INITIALIZER.synchronize { @execution_guard_mutex ||= Mutex.new }
+      end
+      private :execution_guard_mutex
+
+      # Advances to the next label in script execution order, or jumps to a named label.
+      #
+      # When no jump is pending, returns the next label in declaration order. When a jump is
+      # pending (via @jump_label), searches for the label case-sensitively, then case-insensitively,
+      # then falls back to 'LabelError' if the label exists. Returns JUMP_ERROR if the label
+      # cannot be found and no LabelError label exists.
+      #
+      # @return [String, Symbol, nil] the next label name, or JUMP_ERROR sentinel on failure
+      # @api private
       def get_next_label
         if !@jump_label
           @current_label = @label_order[@label_order.index(@current_label) + 1]
@@ -836,48 +4085,104 @@ module Lich
         end
       end
 
+      # Clears buffered downstream data snapshot.
+      #
+      # @return [void]
+      # @api private
       def clear
-        to_return = @downstream_buffer.dup
-        @downstream_buffer.clear
-        to_return
+        @downstream_buffer.clear_snapshot
       end
 
+      # Returns the script name.
+      #
+      # @return [String] the script's name
+      # @api private
       def to_s
         @name
       end
 
-      def gets
+      # Read downstream data, observing an installed guard while waiting.
+      # @param timeout [Numeric, nil] maximum wait in seconds; nil waits indefinitely
+      # @return [String, nil, false] a line, nil on timeout, or false when no
+      #   downstream stream is enabled
+      # @raise [ScriptExecutionGuard::Interrupted] if the installed policy cancels
+      def gets(timeout = nil)
         # fixme: no xml gets
         if @want_downstream or @want_downstream_xml or @want_script_output
-          sleep 0.05 while @downstream_buffer.empty?
-          @downstream_buffer.shift
-        else
-          echo 'this script is set as unique but is waiting for game data...'
-          sleep 2
-          false
-        end
-      end
+          if execution_guard_active?
+            deadline = Process.clock_gettime(Process::CLOCK_MONOTONIC) + timeout.to_f if timeout
+            loop do
+              check_execution_guard!
+              remaining = deadline && deadline - Process.clock_gettime(Process::CLOCK_MONOTONIC)
 
-      def gets?
-        if @want_downstream or @want_downstream_xml or @want_script_output
-          if @downstream_buffer.empty?
-            nil
+              # Like LimitedArray#wait_shift, an expired timeout still permits
+              # reading an already-buffered line. Zero only prevents waiting.
+              interval = remaining ? [[remaining, 0].max, EXECUTION_GUARD_POLL_INTERVAL].min : EXECUTION_GUARD_POLL_INTERVAL
+              line = @downstream_buffer.wait_shift(interval)
+              unless line.nil?
+                check_execution_guard!
+                return line
+              end
+              if deadline && Process.clock_gettime(Process::CLOCK_MONOTONIC) >= deadline
+                check_execution_guard!
+                return nil
+              end
+            end
           else
-            @downstream_buffer.shift
+            @downstream_buffer.wait_shift(timeout)
           end
         else
           echo 'this script is set as unique but is waiting for game data...'
-          sleep 2
+          execution_sleep 2
           false
         end
       end
 
+      # Read buffered downstream data without waiting for another line.
+      # @return [String, nil, false] a line, nil when empty, or false when no
+      #   downstream stream is enabled
+      # @raise [ScriptExecutionGuard::Interrupted] if the installed policy cancels
+      def gets?
+        check_execution_guard!
+        if @want_downstream or @want_downstream_xml or @want_script_output
+          line = @downstream_buffer.try_shift
+          check_execution_guard!
+          line
+        else
+          echo 'this script is set as unique but is waiting for game data...'
+          execution_sleep 2
+          false
+        end
+      end
+
+      # Wait for upstream data with cooperative cancellation when guarded.
+      # @return [String, nil] the shifted line, or nil if another reader consumed it
+      # @raise [ScriptExecutionGuard::Interrupted] if the installed policy cancels
       def upstream_gets
+        if execution_guard_active?
+          check_execution_guard!
+          execution_sleep(EXECUTION_GUARD_POLL_INTERVAL) while @upstream_buffer.empty?
+          check_execution_guard!
+          line = @upstream_buffer.shift
+          check_execution_guard!
+          return line
+        end
+
         sleep 0.05 while @upstream_buffer.empty?
         @upstream_buffer.shift
       end
 
+      # Read upstream data without waiting for another line.
+      # @return [String, nil] the shifted line, or nil when none is available
+      # @raise [ScriptExecutionGuard::Interrupted] if the installed policy cancels
       def upstream_gets?
+        if execution_guard_active?
+          check_execution_guard!
+          line = @upstream_buffer.empty? ? nil : @upstream_buffer.shift
+          check_execution_guard!
+          return line
+        end
+
         if @upstream_buffer.empty?
           nil
         else
@@ -885,12 +4190,34 @@ module Lich
         end
       end
 
+      # Wait for private script data with cooperative cancellation when guarded.
+      # @return [String, nil] the shifted line, or nil if another reader consumed it
+      # @raise [ScriptExecutionGuard::Interrupted] if the installed policy cancels
       def unique_gets
+        if execution_guard_active?
+          check_execution_guard!
+          execution_sleep(EXECUTION_GUARD_POLL_INTERVAL) while @unique_buffer.empty?
+          check_execution_guard!
+          line = @unique_buffer.shift
+          check_execution_guard!
+          return line
+        end
+
         sleep 0.05 while @unique_buffer.empty?
         @unique_buffer.shift
       end
 
+      # Read private script data without waiting for another line.
+      # @return [String, nil] the shifted line, or nil when none is available
+      # @raise [ScriptExecutionGuard::Interrupted] if the installed policy cancels
       def unique_gets?
+        if execution_guard_active?
+          check_execution_guard!
+          line = @unique_buffer.empty? ? nil : @unique_buffer.shift
+          check_execution_guard!
+          return line
+        end
+
         if @unique_buffer.empty?
           nil
         else
@@ -898,109 +4225,259 @@ module Lich
         end
       end
 
+      # Reports whether this script is running in safe mode.
+      #
+      # @return [Boolean] true if the script is in safe mode
+      # @api private
       def safe?
         @safe
       end
 
+      # Toggles whether this script receives upstream (user input) data.
+      #
+      # @return [Boolean] the new upstream flag state
+      # @api private
       def feedme_upstream
         @want_upstream = !@want_upstream
       end
 
+      # Records a matched label and string on the match stack for debugging.
+      #
+      # @param label [String] the label that matched
+      # @param string [String] the matched game output line
+      # @return [void]
+      # @api private
       def match_stack_add(label, string)
         @match_stack_labels.push(label)
         @match_stack_strings.push(string)
       end
 
+      # Clears the match stack.
+      #
+      # @return [void]
+      # @api private
       def match_stack_clear
         @match_stack_labels.clear
         @match_stack_strings.clear
       end
 
+      # Reports whether this script lives in the custom/ directory.
+      #
+      # @return [Boolean] true if the script is custom
+      # @api private
       def custom?
         @custom
       end
     end
 
-    # Represents an executable script that can be run within the Lich engine.
+    # Anonymous script backed by a Ruby block.
     #
-    # This class handles the execution of command scripts.
-    class ExecScript < Script
-      @@name_exec_mutex = Mutex.new
-      attr_reader :cmd_data
+    # Subscripts are transient, owned by their parent script, and use a generated name
+    # (subscript1, subscript2, ...). The block executes in the script's main thread.
+    class SubScript < Script
+      # Starts an anonymous script backed by a Ruby block.
+      #
+      # @param parent [Script, nil] owning script
+      # @param quiet [Boolean] suppress lifecycle messages
+      # @yield block executed by the new script
+      # @return [SubScript, false] the new script, or false when startup
+      #   admission is closed or the parent refuses adoption
+      def SubScript.start(parent: Script.current, quiet: true, &block)
+        raise ArgumentError, 'a block is required' unless block
 
-      # Starts a new executable script with the given command data.
-      # @param cmd_data [String] the command data to execute.
-      # @param options [Hash] options for script execution.
-      # @return [ExecScript] the newly started executable script instance.
-      def ExecScript.start(cmd_data, options = {})
-        options = { :quiet => true } if options == true
-        unless (new_script = ExecScript.new(cmd_data, options))
-          respond '--- Lich: failed to start exec script'
-          return false
-        end
-        new_thread = Thread.new {
-          100.times { break if Script.current == new_script; sleep 0.01 }
+        startup_reservation = Object.new
+        begin
+          startup_status = Script.__send__(:__begin_start, startup_reservation)
+          return false if startup_status == :shutdown
 
-          if (script = Script.current)
-            Thread.current.priority = 1
-            respond("--- Lich: #{script.name} active.") unless script.quiet
+          starter = proc do
+            new_script = SubScript.new(:quiet => quiet, :publish => false)
+            start_gate = Queue.new
+            setup_complete = false
+            launcher_thread = Thread.current
+            gate_release_failed = false
             begin
-              script_binding = TRUSTED_SCRIPT_BINDING.call
-              eval('script = Script.current', script_binding, script.name.to_s)
-              eval(cmd_data, script_binding, script.name.to_s)
-              Script.current.kill
-            rescue SystemExit
-              Script.current.kill
-            rescue SyntaxError
-              respond "--- SyntaxError: #{$!}"
-              respond $!.backtrace.first
-              Lich.log "SyntaxError: #{$!}\n\t#{$!.backtrace.join("\n\t")}"
-              Script.current.kill
-            rescue ScriptError
-              respond "--- ScriptError: #{$!}"
-              respond $!.backtrace.first
-              Lich.log "ScriptError: #{$!}\n\t#{$!.backtrace.join("\n\t")}"
-              Script.current.kill
-            rescue NoMemoryError
-              respond "--- NoMemoryError: #{$!}"
-              respond $!.backtrace.first
-              Lich.log "NoMemoryError: #{$!}\n\t#{$!.backtrace.join("\n\t")}"
-              Script.current.kill
-            rescue LoadError
-              respond("--- LoadError: #{$!}")
-              respond "--- LoadError: #{$!}"
-              respond $!.backtrace.first
-              Lich.log "LoadError: #{$!}\n\t#{$!.backtrace.join("\n\t")}"
-              Script.current.kill
-            rescue SecurityError
-              respond "--- SecurityError: #{$!}"
-              respond $!.backtrace[0..1]
-              Lich.log "SecurityError: #{$!}\n\t#{$!.backtrace.join("\n\t")}"
-              Script.current.kill
-            rescue ThreadError
-              respond "--- ThreadError: #{$!}"
-              respond $!.backtrace.first
-              Lich.log "ThreadError: #{$!}\n\t#{$!.backtrace.join("\n\t")}"
-              Script.current.kill
-            rescue SystemStackError
-              respond "--- SystemStackError: #{$!}"
-              respond $!.backtrace.first
-              Lich.log "SystemStackError: #{$!}\n\t#{$!.backtrace.join("\n\t")}"
-              Script.current.kill
-            rescue StandardError
-              respond "--- Lich error: #{$!}"
-              respond $!.backtrace.first
-              Lich.log "Exception: #{$!}\n\t#{$!.backtrace.join("\n\t")}"
-              Script.current.kill
+              new_thread = Thread.new {
+                begin
+                  next unless Script.__send__(:__await_thread_gate, start_gate, launcher_thread, false)
+
+                  script = new_script
+                  if Script.current
+                    Thread.current.priority = 1
+                    respond("--- Lich: #{script.name} active.") unless script.quiet
+                    Script.__send__(
+                      :__execute,
+                      script,
+                      :on_error => proc { |error| Script.__send__(:__report_subscript_error, error) },
+                      &block
+                    )
+                  else
+                    respond '--- Lich: failed to start subscript'
+                  end
+                ensure
+                  new_script.kill if new_script.running? && !new_script.stopping?
+                end
+              }
+              new_script.__send__(:__attach_startup_worker, new_thread)
+              next false if parent && !parent.__send__(:__adopt_child, new_script)
+
+              new_script.__send__(:__publish, true)
+              setup_complete = true
+            ensure
+              Thread.handle_interrupt(Exception => :never) do
+                begin
+                  start_gate << setup_complete
+                rescue Exception # rubocop:disable Lint/RescueException
+                  gate_release_failed = true
+                  raise
+                ensure
+                  unless setup_complete && !gate_release_failed
+                    new_thread&.kill
+                    new_thread&.join
+                    parent.unregister_child(new_script) if parent
+                    new_script.__send__(:__discard_startup)
+                  end
+                end
+              end
             end
-          else
-            respond 'start_exec_script screwed up...'
+            new_script
           end
-        }
-        new_script.thread_group.add(new_thread)
-        new_script
+
+          if parent
+            parent.__send__(:__launch_child, &starter) || false
+          else
+            starter.call
+          end
+        ensure
+          Script.__send__(:__finish_start, startup_reservation)
+        end
       end
 
+      # SubScript has no source file or eval string, so it initializes only the
+      # runtime state shared by ordinary scripts.
+      # rubocop:disable Lint/MissingSuper
+      def initialize(quiet: true, publish: true)
+        @custom = false
+        @vars = []
+        @downstream_buffer = LimitedArray.new
+        @downstream_buffer.max_size = 400
+        @killer_mutex = Mutex.new
+        @want_downstream = true
+        @want_downstream_xml = false
+        @want_script_output = false
+        @upstream_buffer = LimitedArray.new
+        @want_upstream = false
+        @unique_buffer = LimitedArray.new
+        @at_exit_procs = []
+        @watchfor = {}
+        @hidden = false
+        @paused = false
+        @silent = false
+        @quiet = quiet
+        @safe = false
+        @no_echo = false
+        @thread_group = ThreadGroup.new
+        @die_with = []
+        @no_pause_all = false
+        @no_kill_all = false
+        @match_stack_labels = []
+        @match_stack_strings = []
+        @killed_externally = false
+        @kill_source = nil
+        @kill_requested = false
+        @cleanup_started = false
+        @completed_successfully = false
+        @ignore_pause = false
+        __publish if publish
+      end
+
+      # Registers this subscript in the running registry with an auto-generated name.
+      #
+      # @param admitted [Boolean] whether startup is complete
+      # @return [Script] self
+      # @api private
+      def __publish(admitted = false)
+        __publish_generated('subscript', admitted)
+      end
+      private :__publish
+      # rubocop:enable Lint/MissingSuper
+    end
+
+    # Script that executes a string of Ruby code without a backing file.
+    #
+    # Exec scripts have a generated name (exec, exec2, ...) and no labels or goto support.
+    class ExecScript < Script
+      attr_reader :cmd_data
+
+      # Starts an exec script that runs the given Ruby code string.
+      #
+      # @param cmd_data [String] the Ruby code to execute
+      # @param options [Hash] startup options (quiet: true/false, name: prefix, publish: true/false)
+      # @return [ExecScript, false] the started script, or false if startup is rejected
+      # @api private
+      def ExecScript.start(cmd_data, options = {})
+        options = { :quiet => true } if options == true
+        startup_reservation = Object.new
+        begin
+          startup_status = Script.__send__(:__begin_start, startup_reservation)
+          return false if startup_status == :shutdown
+
+          new_script = ExecScript.new(cmd_data, options.merge(:publish => false))
+          start_gate = Queue.new
+          setup_complete = false
+          launcher_thread = Thread.current
+          gate_release_failed = false
+          begin
+            new_thread = Thread.new {
+              begin
+                next unless Script.__send__(:__await_thread_gate, start_gate, launcher_thread, false)
+
+                script = new_script
+                if Script.current
+                  Thread.current.priority = 1
+                  respond("--- Lich: #{script.name} active.") unless script.quiet
+                  Script.__send__(
+                    :__execute,
+                    script,
+                    :on_error => proc { |error| Script.__send__(:__report_exec_error, error) }
+                  ) do
+                    script_binding = TRUSTED_SCRIPT_BINDING.call
+                    eval('script = Script.current', script_binding, script.name.to_s)
+                    eval(cmd_data, script_binding, script.name.to_s)
+                  end
+                else
+                  respond 'start_exec_script screwed up...'
+                end
+              ensure
+                new_script.kill if new_script.running? && !new_script.stopping?
+              end
+            }
+            new_script.__send__(:__attach_startup_worker, new_thread)
+            new_script.__send__(:__publish, true)
+            setup_complete = true
+          ensure
+            Thread.handle_interrupt(Exception => :never) do
+              begin
+                start_gate << setup_complete
+              rescue Exception # rubocop:disable Lint/RescueException
+                gate_release_failed = true
+                raise
+              ensure
+                unless setup_complete && !gate_release_failed
+                  new_thread&.kill
+                  new_thread&.join
+                  new_script.__send__(:__discard_startup)
+                end
+              end
+            end
+          end
+          new_script
+        ensure
+          Script.__send__(:__finish_start, startup_reservation)
+        end
+      end
+
+      # FIXME: when modernized, ensure proper use of variables and init of parent class
       # rubocop:disable Lint/MissingSuper
       def initialize(cmd_data, flags = Hash.new)
         @cmd_data = cmd_data
@@ -1032,35 +4509,53 @@ module Lich
         @no_kill_all = false
         @match_stack_labels = Array.new
         @match_stack_strings = Array.new
-        if flags[:name].nil?
-          num = '1'; num.succ! while @@running.any? { |s| s.name == "exec#{num}" }
-          @name = "exec#{num}"
-        else
-          num = '1'; num.succ! while @@running.any? { |s| s.name == "#{flags[:name]}#{num}" }
-          @name = "#{flags[:name]}#{num}"
-        end
-        @@running.push(self)
+        @name_prefix = flags[:name] || 'exec'
+        @killed_externally = false
+        @kill_source = nil
+        @kill_requested = false
+        @cleanup_started = false
+        @completed_successfully = false
+        @ignore_pause = false
+        __publish if flags.fetch(:publish, true)
       end
       # rubocop:enable Lint/MissingSuper
 
+      # Registers this exec script in the running registry with an auto-generated name.
+      #
+      # @param admitted [Boolean] whether startup is complete
+      # @return [Script] self
+      # @api private
+      def __publish(admitted = false)
+        __publish_generated(@name_prefix, admitted)
+      end
+      private :__publish
+
+      # Exec scripts do not support labels; always echoes an error.
+      #
+      # @return [nil]
+      # @api private
       def get_next_label
         echo 'goto labels are not available in exec scripts.'
         nil
       end
     end
 
-    # Represents a wizard script that can be executed within the Lich engine.
+    # Script that wraps a Wizard (GemStone 3) script by translating it to Ruby.
     #
-    # This class handles the execution of wizard-specific scripts.
+    # WizardScripts read .wiz files (gzip-compressed or plain) and transpile the Wizard
+    # command syntax into equivalent Ruby code before execution.
     class WizardScript < Script
+      # FIXME: when modernized, ensure proper use of variables and init of parent class
+      # Reads gzip first, then plain text. Only a failed plain fallback records
+      # an exit error; the empty body still uses normal lifecycle cleanup.
+      #
+      # @param file_name [String] Wizard script path
+      # @param cli_vars [Array, String] script arguments
+      # @param publish [Boolean] whether to publish immediately
       # rubocop:disable Lint/MissingSuper
       # rubocop:disable Lint/UselessAssignment
       # rubocop:disable Lint/InterpolationCheck
-      # Initializes a new wizard script instance with the given file name and command line variables.
-      # @param file_name [String] the name of the script file.
-      # @param cli_vars [Array<String>] command line variables for the script.
-      # @return [void]
-      def initialize(file_name, cli_vars = [])
+      def initialize(file_name, cli_vars = [], publish = true)
         @name = /.*[\/\\]+([^\.]+)\./.match(file_name).captures.first
         @file_name = file_name
         @vars = Array.new
@@ -1100,15 +4595,16 @@ module Lich
         @match_stack_strings = Array.new
         @label_order = Array.new
         @labels = Hash.new
-        data = nil
+        data = []
         begin
           Zlib::GzipReader.open(file_name) { |f| data = f.readlines.collect { |line| line.chomp } }
-        rescue
+        rescue StandardError
           begin
             File.open(file_name) { |f| data = f.readlines.collect { |line| line.chomp } }
-          rescue
-            respond "--- Lich: error reading script file (#{file_name}): #{$!}"
-            # return nil
+          rescue StandardError => error
+            data = []
+            __record_exit_error(error)
+            respond "--- Lich: error reading script file (#{file_name}): #{error}"
           end
         end
         @quiet = true if data[0] =~ /^[\t\s]*#?[\t\s]*(?:quiet|hush)$/i
@@ -1263,7 +4759,7 @@ module Lich
         data = nil
         @current_label = @label_order[0]
         @thread_group = ThreadGroup.new
-        @@running.push(self)
+        __publish if publish
         # return self
       end
       # rubocop:enable Lint/InterpolationCheck
