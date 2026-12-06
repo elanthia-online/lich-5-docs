@@ -31,6 +31,8 @@ class ProcessingConfig:
     exclusions: List[str] = field(default_factory=lambda: ["/critranks/", "/creatures/"])
     file_pattern: str = "*.rb"
     output_structure: str = "mirror"
+    # Gap-fill mode sends at most this many undocumented anchors per request
+    max_anchors_per_request: int = 40
 
 
 @dataclass
@@ -47,6 +49,8 @@ class ProviderConfig:
     structured_output: bool = True
     max_retries: int = 3
     base_retry_delay: int = 5
+    # Gemini only: thinking token budget (None = model default)
+    thinking_budget: Optional[int] = None
 
 
 @dataclass
@@ -188,6 +192,7 @@ class ConfigManager:
             exclusions=processing_data.get('exclusions', ['/critranks/', '/creatures/']),
             file_pattern=processing_data.get('file_pattern', '*.rb'),
             output_structure=processing_data.get('output_structure', 'mirror'),
+            max_anchors_per_request=processing_data.get('max_anchors_per_request', 40),
         )
 
         # Parse providers
@@ -206,6 +211,7 @@ class ConfigManager:
                 cost_per_1m_output=provider_data.get('cost_per_1m_output', 0.0),
                 structured_output=provider_data.get('structured_output', True),
                 max_retries=provider_data.get('max_retries', 3),
+                thinking_budget=provider_data.get('thinking_budget'),
                 base_retry_delay=provider_data.get('base_retry_delay', 5),
             )
 
@@ -230,8 +236,9 @@ class ConfigManager:
             )
         if 'gemini' not in providers:
             providers['gemini'] = ProviderConfig(
-                model='gemini-2.0-flash-exp',
-                max_tokens=8192,
+                model='gemini-2.5-flash',
+                max_tokens=16384,
+                thinking_budget=0,
                 parallel_workers=1,
                 requests_per_minute=8,
                 requests_per_day=150,

@@ -47,6 +47,7 @@ Pull lich-5 → diff via manifest hashes → coverage-check changed files
 | **generate-docs.yml** | manual | Generation only (batch or single file via `file_path`) → **opens PR**. Inputs: `provider`, `source_repo`, `source_branch`, `full_rebuild` (ignore manifest; still non-destructive), `force_regenerate` (DESTRUCTIVE strip+regen). |
 | **build-html.yml** | **auto on merge to main** (paths: documented/**, guides/**, .yardopts) + manual | Build docs/ + deploy Pages. This is the post-merge deploy step. |
 | **validate-docs.yml** | manual | YARD validation report (`warnings.txt` artifact). |
+| **ci.yml** | every PR + push to main | pytest, a scratch YARD site build from `documented/`, actionlint + zizmor (fails on medium+). Read-only, no secrets. Runs on the bot's docs PRs too. |
 
 **One-time repo setting:** Settings → Actions → General → enable
 *"Allow GitHub Actions to create and approve pull requests"* — required for the
@@ -57,6 +58,10 @@ PR-opening workflows.
 - **scripts/generate_docs.py** — generator. Gap-fill by default; `--force-regenerate`
   for destructive rebuild; `--fail-threshold` controls hard-fail; preflight before
   batches. Parallel workers per provider (config.yaml). Non-interactive-safe in CI.
+  Files with many undocumented anchors are sent in batches of
+  `processing.max_anchors_per_request` (default 40); providers raise
+  `OutputTruncatedError` when a response hits max_tokens, and the generator
+  halves that batch and retries. A file only succeeds if every batch does.
 - **src/yard_coverage.py** — coverage checker. CLI:
   `python src/yard_coverage.py file.rb` or `--dir lib [--uncovered]`.
   Finds documentable anchors (class/module/def/non-trivial constants), skips private
@@ -96,7 +101,7 @@ tests/                    # pytest suite - keep green (python -m pytest tests/)
 
 ```bash
 pip install -r requirements.txt
-gem install yard                     # for validation + HTML build
+gem install yard                     # for validation + HTML build (Ruby 4.0, same as CI)
 
 # Everyday incremental run (gap-fill only; $0 when everything is documented)
 python scripts/generate_docs.py /path/to/lich-5/lib --provider anthropic --output-structure mirror

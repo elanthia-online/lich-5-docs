@@ -20,7 +20,7 @@ from pathlib import Path
 from datetime import datetime
 from typing import List, Dict, Any, Optional
 
-from providers import get_provider, ProviderFactory, get_parallel_workers
+from providers import get_provider, ProviderFactory, get_parallel_workers, OutputTruncatedError
 from yard_coverage import find_uncovered_anchors, has_doc_block
 
 # Import config (optional - falls back to defaults if not available)
@@ -634,39 +634,11 @@ Example of house style - match this level of specificity:
                 # 0-indexed line numbers where insertion is permitted
                 allowed_lines = {a['line'] - 1 for a in uncovered}
 
-            # Create prompts for JSON-based documentation
-            system_prompt, user_prompt = self.create_documentation_prompt(
-                file_path.name,
-                base_content,
-                uncovered
-            )
-
-            # Generate JSON with comments and anchors
-            logger.info(f"  Requesting documentation from {self.provider_name}...")
-            result = self.provider.generate(user_prompt, system_prompt)
-
-            # Parse JSON response
-            comments = self.extract_comments_json(result)
+            # Ask the AI for doc entries (split into several requests when
+            # there are too many anchors for one response)
+            comments = self._request_comments(file_path, base_content, uncovered)
 
             if comments is None:
-                # JSON parsing completely failed - save response for debugging
-                logger.error(f"  No comments extracted from response")
-                logger.error(f"  AI response length: {len(result)} characters")
-                if len(result) < 1000:
-                    logger.error(f"  Full AI response: {result}")
-                else:
-                    logger.error(f"  AI response (first 500): {result[:500]}")
-                    logger.error(f"  AI response (last 500): {result[-500:]}")
-
-                # Save failed response for manual inspection
-                failed_response_file = self.output_dir / f"{file_path.stem}_failed_response.txt"
-                with open(failed_response_file, 'w', encoding='utf-8') as f:
-                    f.write(f"Failed to parse JSON for: {file_path.name}\n")
-                    f.write(f"AI Response Length: {len(result)} characters\n")
-                    f.write("="*80 + "\n")
-                    f.write(result)
-                logger.info(f"  Saved failed response to: {failed_response_file.name}")
-
                 self.failed_files.append(file_path.name)
                 return None
 
@@ -795,6 +767,145 @@ Example of house style - match this level of specificity:
         cleaned = re.sub(pattern, concat_strings, json_text)
         return cleaned
 
+    def _max_anchors_per_request(self) -> int:
+        """Max undocumented anchors to send in one request (config: processing.max_anchors_per_request)."""
+        if HAS_CONFIG:
+            try:
+                value = int(get_config().processing.max_anchors_per_request)
+                if value > 0:
+                    return value
+            except Exception:
+                pass
+        return 40
+
+    def _request_comments(self, file_path: Path, content: str,
+                          uncovered: Optional[List[Dict[str, Any]]]) -> Optional[List[Dict[str, Any]]]:
+        """
+        Request documentation entries for a file, batching the anchor list.
+
+        Large files can have well over 100 undocumented anchors; asking for all
+        of them at once overflows the provider's output-token limit and the
+        truncated response is unusable (this failed global_defs.rb and
+        script.rb on every run). In gap-fill mode the anchors are sent in
+        batches of max_anchors_per_request, and a batch whose response is
+        still truncated is split in half and retried.
+
+        Any batch failing fails the whole file, so it is retried on the next
+        run; marking it processed with only some anchors documented would hide
+        the rest until the upstream file changes.
+
+        Returns:
+            Combined list of comment entries, or None on failure
+        """
+        if uncovered is None:
+            # Force-regenerate mode has no anchor list to split
+            try:
+                return self._request_comment_batch(file_path, content, None)
+            except OutputTruncatedError as e:
+                logger.error(f"  {e}")
+                logger.error("  File is too large to regenerate in one response; "
+                             "run without --force-regenerate to fill gaps in batches")
+                return None
+
+        size = self._max_anchors_per_request()
+        batches = [uncovered[i:i + size] for i in range(0, len(uncovered), size)]
+        if len(batches) > 1:
+            logger.info(f"  Splitting {len(uncovered)} anchors into {len(batches)} requests (max {size} each)")
+
+        comments: List[Dict[str, Any]] = []
+        for batch in batches:
+            part = self._request_with_split(file_path, content, batch)
+            if part is None:
+                return None
+            comments.extend(part)
+        return comments
+
+    def _request_with_split(self, file_path: Path, content: str,
+                            batch: List[Dict[str, Any]]) -> Optional[List[Dict[str, Any]]]:
+        """Request one anchor batch; on a truncated response, split it in half and recurse."""
+        try:
+            return self._request_comment_batch(file_path, content, batch)
+        except OutputTruncatedError as e:
+            if len(batch) <= 1:
+                logger.error(f"  {e} - even for a single anchor (line {batch[0]['line']}); giving up on this file")
+                return None
+            mid = len(batch) // 2
+            logger.warning(f"  {e} - retrying {len(batch)} anchors as two requests ({mid} + {len(batch) - mid})")
+            first = self._request_with_split(file_path, content, batch[:mid])
+            if first is None:
+                return None
+            second = self._request_with_split(file_path, content, batch[mid:])
+            if second is None:
+                return None
+            return first + second
+
+    def _request_comment_batch(self, file_path: Path, content: str,
+                               uncovered: Optional[List[Dict[str, Any]]]) -> Optional[List[Dict[str, Any]]]:
+        """
+        Send one request and parse it.
+
+        Returns:
+            List of comment entries, or None if the response could not be parsed
+            (the raw response is saved next to the output for inspection)
+
+        Raises:
+            OutputTruncatedError: the provider hit its output-token limit
+        """
+        system_prompt, user_prompt = self.create_documentation_prompt(
+            file_path.name, content, uncovered
+        )
+
+        logger.info(f"  Requesting documentation from {self.provider_name}...")
+        result = self.provider.generate(user_prompt, system_prompt)
+
+        comments = self.extract_comments_json(result)
+        if comments is not None:
+            return comments
+
+        # JSON parsing completely failed - save response for debugging
+        logger.error(f"  No comments extracted from response")
+        logger.error(f"  AI response length: {len(result)} characters")
+        if len(result) < 1000:
+            logger.error(f"  Full AI response: {result}")
+        else:
+            logger.error(f"  AI response (first 500): {result[:500]}")
+            logger.error(f"  AI response (last 500): {result[-500:]}")
+
+        failed_response_file = self.output_dir / f"{file_path.stem}_failed_response.txt"
+        with open(failed_response_file, 'w', encoding='utf-8') as f:
+            f.write(f"Failed to parse JSON for: {file_path.name}\n")
+            f.write(f"AI Response Length: {len(result)} characters\n")
+            f.write("="*80 + "\n")
+            f.write(result)
+        logger.info(f"  Saved failed response to: {failed_response_file.name}")
+        return None
+
+    def _normalize_comments(self, value: Any) -> Optional[List[Dict[str, Any]]]:
+        """
+        Coerce a parsed "comments" value into a list of entry dicts.
+
+        Models occasionally return the array JSON-encoded as a string
+        ({"comments": "[{...}]"}) or mix stray strings into the list. Passing
+        either straight through crashed insert_comments with
+        "'str' object has no attribute 'get'" and failed the whole file.
+
+        Returns:
+            List of dict entries (possibly empty), or None if value is unusable
+        """
+        if isinstance(value, str):
+            try:
+                value = json.loads(self.sanitize_json_escapes(value))
+            except json.JSONDecodeError:
+                return None
+            if isinstance(value, dict) and "comments" in value:
+                value = value["comments"]
+        if not isinstance(value, list):
+            return None
+        entries = [entry for entry in value if isinstance(entry, dict)]
+        if len(entries) < len(value):
+            logger.warning(f"  Ignoring {len(value) - len(entries)} non-object entries in AI response")
+        return entries
+
     def extract_comments_json(self, response: str) -> List[Dict[str, Any]]:
         """
         Extract JSON array of comments from LLM response
@@ -811,12 +922,14 @@ Example of house style - match this level of specificity:
             data = json.loads(response.strip())
             # Handle wrapped format from structured outputs
             if isinstance(data, dict) and "comments" in data:
-                logger.debug("Direct JSON parse succeeded (wrapped format)")
-                return data["comments"]
+                normalized = self._normalize_comments(data["comments"])
+                if normalized is not None:
+                    logger.debug("Direct JSON parse succeeded (wrapped format)")
+                    return normalized
             # Handle direct array format
-            if isinstance(data, list):
+            elif isinstance(data, list):
                 logger.debug("Direct JSON parse succeeded (array format)")
-                return data
+                return self._normalize_comments(data)
         except json.JSONDecodeError:
             pass  # Fall through to extraction strategies
 
@@ -850,9 +963,12 @@ Example of house style - match this level of specificity:
                 # Step 2: Sanitize invalid escape sequences
                 sanitized = self.sanitize_json_escapes(cleaned)
 
-                comments = json.loads(sanitized)
+                parsed = json.loads(sanitized)
+                if isinstance(parsed, dict) and "comments" in parsed:
+                    parsed = parsed["comments"]
+                comments = self._normalize_comments(parsed)
 
-                if not isinstance(comments, list):
+                if comments is None:
                     logger.debug(f"Strategy '{strategy_name}' found non-list JSON, skipping")
                     continue
 
@@ -944,11 +1060,20 @@ Example of house style - match this level of specificity:
             else:
                 return attr_type in line
 
-        # Pattern 4: Constants (all caps with =)
-        # Anchor: "CONSTANT_NAME" or "CONSTANT_NAME ="
-        if anchor_stripped.replace('_', '').replace('=', '').strip().isupper():
-            const_name = anchor_stripped.split('=')[0].strip()
-            return bool(re.search(rf'\b{re.escape(const_name)}\s*=', line))
+        # Pattern 4: Constants
+        # Anchor: "CONSTANT_NAME", "CONSTANT_NAME =", or the start of the
+        # assignment ("PATTERN = /<pushBold\/>.../"). Match on the name only:
+        # models often re-escape the value (e.g. \/> becomes \/\>), and the
+        # old all-caps test rejected any anchor whose value had lowercase text,
+        # so those constants fell through to token matching and were dropped.
+        const_assign = re.match(r'^([A-Z][A-Za-z0-9_]*)\s*(?:\|\|)?=(?![=~>])', anchor_stripped)
+        const_bare = re.fullmatch(r'[A-Z][A-Z0-9_]*', anchor_stripped)
+        if const_assign or const_bare:
+            const_name = (const_assign or const_bare).group(1 if const_assign else 0)
+            # Optional Namespace:: prefix; "NAME =" but not "NAME_OUT =" or "NAME =="
+            return bool(re.search(
+                rf'^\s*(?:[\w:]*::)?{re.escape(const_name)}\s*(?:\|\|)?=(?![=~>])', line
+            ))
 
         # Pattern 5: Class variables (@@var) or instance variables (@var)
         # Anchor: "@@variable" or "@variable"
@@ -1079,17 +1204,24 @@ Example of house style - match this level of specificity:
         # Track which anchors we've already documented to prevent duplicates
         documented_anchors = set()
 
+        def line_key(entry: Dict[str, Any]) -> int:
+            try:
+                return int(entry.get('line_number') or 0)
+            except (TypeError, ValueError):
+                return 0
+
         # Sort comments by line number (descending) to insert from bottom to top
-        # This prevents line numbers from shifting as we insert
-        sorted_comments = sorted(comments, key=lambda x: x.get('line_number', 0), reverse=True)
+        # This prevents line numbers from shifting as we insert. Non-dict
+        # entries are dropped here: they can't be sorted or inserted.
+        sorted_comments = sorted((c for c in comments if isinstance(c, dict)),
+                                 key=line_key, reverse=True)
 
         # Process each comment entry
         for entry in sorted_comments:
             try:
-                line_number = entry.get('line_number')
-                anchor = entry.get('anchor', '').strip()
-                indent = entry.get('indent', 0)
-                comment_text = entry.get('comment', '').strip()
+                line_number = line_key(entry)
+                anchor = str(entry.get('anchor') or '').strip()
+                comment_text = str(entry.get('comment') or '').strip()
 
                 if not line_number or not anchor or not comment_text:
                     logger.warning(f"Skipping invalid entry: missing required fields")

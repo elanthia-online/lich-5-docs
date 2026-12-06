@@ -8,7 +8,7 @@ import json
 import logging
 import time
 from typing import Optional
-from .base import LLMProvider, ProviderConfig
+from .base import LLMProvider, ProviderConfig, OutputTruncatedError
 
 # Import config for structured output settings
 try:
@@ -199,8 +199,18 @@ class AnthropicProvider(LLMProvider):
                 # Log token usage
                 logger.info(f"Claude response: {input_tokens} input tokens, {output_tokens} output tokens")
 
+                # A forced tool call cut off at max_tokens comes back as an
+                # empty or partial input ("{}"), which would otherwise surface
+                # as an unexplained JSON-parse failure.
+                if getattr(response, 'stop_reason', None) == 'max_tokens':
+                    raise OutputTruncatedError(
+                        f"Claude hit max_tokens ({self.config.max_tokens}); response is incomplete"
+                    )
+
                 return result_text
 
+            except OutputTruncatedError:
+                raise
             except Exception as e:
                 error_str = str(e)
                 logger.error(f"Anthropic API error: {error_str}")

@@ -14,6 +14,15 @@ logging.basicConfig(level=logging.INFO, format='%(asctime)s - %(levelname)s - %(
 logger = logging.getLogger(__name__)
 
 
+class OutputTruncatedError(Exception):
+    """
+    The model stopped because it hit its output-token limit, so the response
+    is incomplete (a truncated tool call or JSON body). Callers that can split
+    the work into smaller requests should catch this and retry; anything else
+    should treat it as a failure.
+    """
+
+
 @dataclass
 class ProviderConfig:
     """Configuration for an LLM provider"""
