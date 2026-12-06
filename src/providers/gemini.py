@@ -65,6 +65,22 @@ def _get_json_schema() -> dict:
     }
 
 
+def _get_thinking_budget() -> Optional[int]:
+    """
+    Thinking token budget for Gemini (config: providers.gemini.thinking_budget).
+
+    Gemini 2.5 models think by default and thinking tokens count against
+    max_output_tokens, so the default is 0 (off). None means "don't send a
+    thinking_config", for models that reject a zero budget.
+    """
+    if HAS_CONFIG:
+        try:
+            return get_provider_config('gemini').thinking_budget
+        except Exception:
+            pass
+    return 0
+
+
 def _is_rate_limit_error(error: Exception) -> bool:
     """True for HTTP 429 / RESOURCE_EXHAUSTED responses from the Gemini API."""
     if genai_errors is not None and isinstance(error, genai_errors.APIError):
@@ -92,7 +108,7 @@ class GeminiProvider(LLMProvider):
             config = ProviderConfig(
                 name="gemini",
                 model="gemini-2.5-flash",
-                max_tokens=8192,
+                max_tokens=16384,
                 temperature=0.0,
                 # ACTUAL free tier limits (much lower than documented!)
                 # Being conservative to avoid 429 errors
@@ -147,6 +163,9 @@ class GeminiProvider(LLMProvider):
         }
         if system_prompt:
             kwargs["system_instruction"] = system_prompt
+        thinking_budget = _get_thinking_budget()
+        if thinking_budget is not None:
+            kwargs["thinking_config"] = genai_types.ThinkingConfig(thinking_budget=thinking_budget)
         if use_structured:
             kwargs["response_mime_type"] = "application/json"
             # response_json_schema takes standard JSON Schema (including
@@ -208,8 +227,10 @@ class GeminiProvider(LLMProvider):
 
                 usage = getattr(response, 'usage_metadata', None)
                 if usage is not None:
+                    thoughts = getattr(usage, 'thoughts_token_count', None)
+                    thinking_note = f" (+{thoughts} thinking)" if thoughts else ""
                     logger.info(f"Gemini response: {usage.prompt_token_count} input tokens, "
-                                f"{usage.candidates_token_count} output tokens")
+                                f"{usage.candidates_token_count} output tokens{thinking_note}")
 
                 if finish_reason == genai_types.FinishReason.MAX_TOKENS:
                     raise OutputTruncatedError(

@@ -60,6 +60,15 @@ class TestGeminiProvider:
         assert config.response_mime_type == "application/json"
         assert config.response_json_schema["required"] == ["comments"]
         assert {s.threshold.name for s in config.safety_settings} == {"BLOCK_ONLY_HIGH"}
+        # Thinking is off by default: thought tokens count against max_tokens
+        assert config.thinking_config.thinking_budget == 0
+
+    def test_thinking_budget_none_omits_thinking_config(self, gemini, monkeypatch):
+        import providers.gemini as gemini_module
+        monkeypatch.setattr(gemini_module, "_get_thinking_budget", lambda: None)
+        gemini.respond_with(gemini_response('{"comments": []}', "STOP"))
+        gemini.generate("prompt")
+        assert gemini.calls[0]["config"].thinking_config is None
 
     def test_max_tokens_raises_truncated(self, gemini):
         gemini.respond_with(gemini_response('{"comments": [', "MAX_TOKENS"))

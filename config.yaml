@@ -25,7 +25,9 @@ processing:
   # Files with more are split into several requests (each sends the whole
   # file as context). Keeps each response well under the provider's
   # max_tokens; a response that still hits the limit is split in half and
-  # retried automatically. ~40 anchors is roughly 6-8k output tokens.
+  # retried automatically. Measured on the 2026-12-06 update-docs run
+  # (Claude Haiku 4.5, 1720 entries): ~124 output tokens per entry on
+  # average (p90 ~170), so 40 anchors is ~5k tokens, ~7k at p90.
   max_anchors_per_request: 40
 
 # Provider configurations
@@ -61,7 +63,14 @@ providers:
     # gemini-2.0-flash-exp was retired; verify this ID is still current
     # before running a gemini batch (the preflight check will catch it if not)
     model: "gemini-2.5-flash"
-    max_tokens: 8192
+    # Same output budget as the other providers (2.5 Flash allows up to 65536)
+    max_tokens: 16384
+    # Gemini 2.5 models think by default, and thinking tokens count against
+    # max_tokens, which would push most 40-anchor batches into MAX_TOKENS and
+    # the split/retry path (each retry resends the whole file against the
+    # 150/day quota). 0 disables thinking on 2.5 Flash; remove the key (or
+    # set a positive budget) for models that cannot turn it off, e.g. 2.5 Pro.
+    thinking_budget: 0
     temperature: 0.0
     parallel_workers: 1
     requests_per_minute: 8
