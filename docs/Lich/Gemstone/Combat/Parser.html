@@ -88,9 +88,9 @@
 
 <h2>Overview</h2><div class="docstring">
   <div class="discussion">
-    <p>Core parsing methods for combat events from the XML game feed.</p>
-<p>Extracts attacks, damage, outcomes, weapon states, and status effects from
-hunt log lines with performance-optimized pattern matching.</p>
+    <p>Combat event parser - core methods for extracting attack targets, damage,
+flares, and other combat events from game XML feed lines. All pattern matching
+is performance-optimized with lazy loading and selective gating.</p>
 
   </div>
 </div>
@@ -134,6 +134,37 @@ extract_attacker_from_match)</p>
 </div>
         </dt>
         <dd><pre class="code"><span class='tstring'><span class='regexp_beg'>/</span><span class='tstring_content'>&lt;a exist=&quot;(?&lt;id&gt;[^&quot;]+)&quot; noun=&quot;(?&lt;noun&gt;[^&quot;]+)&quot;&gt;(?&lt;name&gt;[^&lt;]+)\z</span><span class='regexp_end'>/i</span></span><span class='period'>.</span><span class='id identifier rubyid_freeze'>freeze</span></pre></dd>
+      
+        <dt id="UNLINKED_CREATURE_PATTERN-constant" class="">UNLINKED_CREATURE_PATTERN =
+          <div class="docstring">
+  <div class="discussion">
+    <p>Lowercase article + lowercase name, no link: a creature the feed did
+not link (Earthen Fury's eruption lines). Players are capitalized
+bare names, never this shape.</p>
+
+  </div>
+</div>
+<div class="tags">
+  
+
+</div>
+        </dt>
+        <dd><pre class="code"><span class='tstring'><span class='regexp_beg'>/</span><span class='tstring_content'>\A(?:an?|the|some) (?&lt;name&gt;[a-z][^&lt;&gt;]*?)(?:&#39;s)?\z</span><span class='regexp_end'>/</span></span><span class='period'>.</span><span class='id identifier rubyid_freeze'>freeze</span></pre></dd>
+      
+        <dt id="TAG_PATTERN-constant" class="">TAG_PATTERN =
+          <div class="docstring">
+  <div class="discussion">
+    <p>Any XML tag (link, bold, preset). Stripping it leaves the text a
+pattern is matched against; nothing here is rendered as HTML.</p>
+
+  </div>
+</div>
+<div class="tags">
+  
+
+</div>
+        </dt>
+        <dd><pre class="code"><span class='tstring'><span class='regexp_beg'>/</span><span class='tstring_content'>&lt;[^&gt;]+&gt;</span><span class='regexp_end'>/</span></span><span class='period'>.</span><span class='id identifier rubyid_freeze'>freeze</span></pre></dd>
       
         <dt id="BOLD_WRAPPER_PATTERN-constant" class="">BOLD_WRAPPER_PATTERN =
           <div class="docstring">
@@ -284,10 +315,10 @@ plain) rather than at a literal &quot;&lt;&quot;.</p>
   
   
   
-  <span class="private note title">private</span>
+  
 
   
-    <span class="summary_desc"><div class='inline'><p>Extracts a creature target from an attack line by scanning for bolded links.</p></div></span>
+    <span class="summary_desc"><div class='inline'><p>Extracts the creature target from a line by finding a bolded creature link.</p></div></span>
   
 </li>
 
@@ -375,7 +406,7 @@ plain) rather than at a literal &quot;&lt;&quot;.</p>
   <span class="private note title">private</span>
 
   
-    <span class="summary_desc"><div class='inline'><p>Detects the closing line of a single-target multi-round assault bracket.</p></div></span>
+    <span class="summary_desc"><div class='inline'><p>Parses a single-target multi-round assault end bracket (flurry, barrage, pummel, guardant thrusts, thrash completion).</p></div></span>
   
 </li>
 
@@ -529,7 +560,7 @@ plain) rather than at a literal &quot;&lt;&quot;.</p>
   <span class="private note title">private</span>
 
   
-    <span class="summary_desc"><div class='inline'><p>Detects the closing line of a multi-target action bracket.</p></div></span>
+    <span class="summary_desc"><div class='inline'><p>Parses a multi-target action end bracket (volley, spawned cast completion).</p></div></span>
   
 </li>
 
@@ -614,10 +645,10 @@ plain) rather than at a literal &quot;&lt;&quot;.</p>
   
   
   
-  <span class="private note title">private</span>
+  
 
   
-    <span class="summary_desc"><div class='inline'><p>Extracts the weapon name from a swing line.</p></div></span>
+    <span class="summary_desc"><div class='inline'><p>Extracts the weapon name from a swing line, stripping XML tags but keeping the weapon text intact.</p></div></span>
   
 </li>
 
@@ -658,10 +689,10 @@ plain) rather than at a literal &quot;&lt;&quot;.</p>
   
   
   
-  <span class="private note title">private</span>
+  
 
   
-    <span class="summary_desc"><div class='inline'><p>Tests whether a regex match captures an attack aimed at the player.</p></div></span>
+    <span class="summary_desc"><div class='inline'><p>True when a target capture or attack pattern refers to the player (&quot;you&quot;, &quot;your <bodypart>&quot;, or addressal like &quot;at you&quot;).</p></div></span>
   
 </li>
 
@@ -684,6 +715,28 @@ plain) rather than at a literal &quot;&lt;&quot;.</p>
 
   
     <span class="summary_desc"><div class='inline'><p>Drop XML link/bold markup from a captured fragment.</p></div></span>
+  
+</li>
+
+      
+        <li class="public ">
+  <span class="summary_signature">
+    
+      <a href="#unlinked_creature_name-class_method" title="unlinked_creature_name (class method)">.<strong>unlinked_creature_name</strong>(target_text)  &#x21d2; String<sup>?</sup> </a>
+    
+
+    
+  </span>
+  
+  
+  
+  
+  
+  
+  
+
+  
+    <span class="summary_desc"><div class='inline'><p>The creature name an unlinked target capture prints (&quot;triton brawler&quot;), or nil if it doesn't read as one.</p></div></span>
   
 </li>
 
@@ -724,30 +777,30 @@ id sign check; plain text (pre-stripped logs) falls back to name.</p>
       <pre class="lines">
 
 
-208
-209
-210
-211
-212
-213
-214
-215
-216
-217
-218
-219
-220
-221
-222
-223
-224
 225
 226
 227
-228</pre>
+228
+229
+230
+231
+232
+233
+234
+235
+236
+237
+238
+239
+240
+241
+242
+243
+244
+245</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'documented/gemstone/combat/parser.rb', line 208</span>
+      <pre class="code"><span class="info file"># File 'documented/gemstone/combat/parser.rb', line 225</span>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_extract_attacker_from_match'>extract_attacker_from_match</span><span class='lparen'>(</span><span class='id identifier rubyid_match'><span class='object_link'><a href="../../../top-level-namespace.html#match-instance_method" title="#match (method)">match</a></span></span><span class='rparen'>)</span>
   <span class='kw'>return</span> <span class='kw'>nil</span> <span class='kw'>unless</span> <span class='id identifier rubyid_match'><span class='object_link'><a href="../../../top-level-namespace.html#match-instance_method" title="#match (method)">match</a></span></span><span class='period'>.</span><span class='id identifier rubyid_names'>names</span><span class='period'>.</span><span class='id identifier rubyid_include?'>include?</span><span class='lparen'>(</span><span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_content'>attacker</span><span class='tstring_end'>&#39;</span></span><span class='rparen'>)</span>
@@ -799,13 +852,6 @@ id sign check; plain text (pre-stripped logs) falls back to name.</p>
       <pre class="lines">
 
 
-369
-370
-371
-372
-373
-374
-375
 376
 377
 378
@@ -821,10 +867,17 @@ id sign check; plain text (pre-stripped logs) falls back to name.</p>
 388
 389
 390
-391</pre>
+391
+392
+393
+394
+395
+396
+397
+398</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'documented/gemstone/combat/parser.rb', line 369</span>
+      <pre class="code"><span class="info file"># File 'documented/gemstone/combat/parser.rb', line 376</span>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_extract_creature_target'>extract_creature_target</span><span class='lparen'>(</span><span class='id identifier rubyid_line'>line</span><span class='rparen'>)</span>
   <span class='comment'># Cheap gate: the wrapper pattern can&#39;t match without the bold tag,
@@ -865,19 +918,22 @@ id sign check; plain text (pre-stripped logs) falls back to name.</p>
   
 </h3><div class="docstring">
   <div class="discussion">
-    <p class="note private">
-  <strong>This method is part of a private API.</strong>
-  You should avoid using this method if possible, as it may be removed or be changed in the future.
-</p>
-<p>Extracts a creature target from an attack line by scanning for bolded links.</p>
-<p>Only creatures wrapped in bold tags are accepted as valid targets; non-bolded
-links (equipment, items, or other non-combatants) are ignored. Returns nil if
-no bolded creature link is found or the link ID is invalid (zero or negative).</p>
+    <p>Extracts the creature target from a line by finding a bolded creature link.
+Accepts only creatures wrapped in <pushBold/> tags; non-bolded links are
+ignored (equipment, objects, NPCs).</p>
 
   </div>
 </div>
 <div class="tags">
-  <p class="tag_title">Parameters:</p>
+  
+  <div class="examples">
+    <h4 class="tag_title">Examples:</h4>
+    
+      
+      <pre class="example code"><code><span class='const'><span class='object_link'><a href="" title="Lich::Gemstone::Combat::Parser (module)">Parser</a></span></span><span class='period'>.</span><span class='id identifier rubyid_extract_target_from_line'>extract_target_from_line</span><span class='lparen'>(</span><span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>You strike &lt;pushBold/&gt;&lt;a exist=\&quot;123\&quot; noun=\&quot;gigas\&quot;&gt;a gigas berserker&lt;/a&gt;&lt;popBold/&gt;</span><span class='tstring_end'>&quot;</span></span><span class='rparen'>)</span> <span class='comment'>#=&gt; {id: 123, noun: &quot;gigas&quot;, name: &quot;a gigas berserker&quot;}</span></code></pre>
+    
+  </div>
+<p class="tag_title">Parameters:</p>
 <ul class="param">
   
     <li>
@@ -890,7 +946,7 @@ no bolded creature link is found or the link ID is invalid (zero or negative).</
       
       
         &mdash;
-        <div class='inline'><p>a line from the game feed (may contain XML markup)</p></div>
+        <div class='inline'><p>a game feed line</p></div>
       
     </li>
   
@@ -907,19 +963,11 @@ no bolded creature link is found or the link ID is invalid (zero or negative).</
       
       
         &mdash;
-        <div class='inline'><p>a hash with :id (Integer), :noun (String), :name (String),
-or nil if no valid bolded creature target exists</p></div>
+        <div class='inline'><p>a hash with keys :id (Integer), :noun (String), :name (String), or nil if no bolded creature found</p></div>
       
     </li>
   
 </ul>
-
-  <p class="tag_title">See Also:</p>
-  <ul class="see">
-    
-      <li>#extract_creature_target</li>
-    
-  </ul>
 
 </div><table class="source_code">
   <tr>
@@ -927,14 +975,14 @@ or nil if no valid bolded creature target exists</p></div>
       <pre class="lines">
 
 
-432
-433
-434
-435
-436</pre>
+445
+446
+447
+448
+449</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'documented/gemstone/combat/parser.rb', line 432</span>
+      <pre class="code"><span class="info file"># File 'documented/gemstone/combat/parser.rb', line 445</span>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_extract_target_from_line'>extract_target_from_line</span><span class='lparen'>(</span><span class='id identifier rubyid_line'>line</span><span class='rparen'>)</span>
   <span class='comment'># ONLY accept bolded creatures as targets
@@ -970,13 +1018,6 @@ or nil if no valid bolded creature target exists</p></div>
       <pre class="lines">
 
 
-394
-395
-396
-397
-398
-399
-400
 401
 402
 403
@@ -995,10 +1036,17 @@ or nil if no valid bolded creature target exists</p></div>
 416
 417
 418
-419</pre>
+419
+420
+421
+422
+423
+424
+425
+426</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'documented/gemstone/combat/parser.rb', line 394</span>
+      <pre class="code"><span class="info file"># File 'documented/gemstone/combat/parser.rb', line 401</span>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_extract_target_from_match'>extract_target_from_match</span><span class='lparen'>(</span><span class='id identifier rubyid_match'><span class='object_link'><a href="../../../top-level-namespace.html#match-instance_method" title="#match (method)">match</a></span></span><span class='rparen'>)</span>
   <span class='kw'>return</span> <span class='kw'>nil</span> <span class='kw'>unless</span> <span class='id identifier rubyid_match'><span class='object_link'><a href="../../../top-level-namespace.html#match-instance_method" title="#match (method)">match</a></span></span><span class='period'>.</span><span class='id identifier rubyid_names'>names</span><span class='period'>.</span><span class='id identifier rubyid_include?'>include?</span><span class='lparen'>(</span><span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_content'>target</span><span class='tstring_end'>&#39;</span></span><span class='rparen'>)</span>
@@ -1070,20 +1118,20 @@ target-switcher (see the inbound_line note there).</p>
       <pre class="lines">
 
 
-193
-194
-195
-196
-197
-198
-199
-200
-201
-202
-203</pre>
+210
+211
+212
+213
+214
+215
+216
+217
+218
+219
+220</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'documented/gemstone/combat/parser.rb', line 193</span>
+      <pre class="code"><span class="info file"># File 'documented/gemstone/combat/parser.rb', line 210</span>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_inbound_attack?'>inbound_attack?</span><span class='lparen'>(</span><span class='id identifier rubyid_line'>line</span><span class='rparen'>)</span>
   <span class='id identifier rubyid_table'>table</span> <span class='op'>=</span> <span class='const'><span class='object_link'><a href="Definitions.html" title="Lich::Gemstone::Combat::Definitions (module)">Definitions</a></span></span><span class='op'>::</span><span class='const'><span class='object_link'><a href="Definitions/Attacks.html" title="Lich::Gemstone::Combat::Definitions::Attacks (module)">Attacks</a></span></span><span class='period'>.</span><span class='id identifier rubyid_table'><span class='object_link'><a href="Definitions/Attacks.html#table-class_method" title="Lich::Gemstone::Combat::Definitions::Attacks.table (method)">table</a></span></span>
@@ -1130,12 +1178,12 @@ squeezed for the same reason.</p>
       <pre class="lines">
 
 
-241
-242
-243</pre>
+258
+259
+260</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'documented/gemstone/combat/parser.rb', line 241</span>
+      <pre class="code"><span class="info file"># File 'documented/gemstone/combat/parser.rb', line 258</span>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_link_name'>link_name</span><span class='lparen'>(</span><span class='id identifier rubyid_link'>link</span><span class='rparen'>)</span>
   <span class='id identifier rubyid_link'>link</span><span class='lbracket'>[</span><span class='symbol'>:name</span><span class='rbracket'>]</span><span class='period'>.</span><span class='id identifier rubyid_sub'>sub</span><span class='lparen'>(</span><span class='tstring'><span class='regexp_beg'>/</span><span class='tstring_content'>&#39;s\z</span><span class='regexp_end'>/</span></span><span class='comma'>,</span> <span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_end'>&#39;</span></span><span class='rparen'>)</span><span class='period'>.</span><span class='id identifier rubyid_squeeze'>squeeze</span><span class='lparen'>(</span><span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_content'> </span><span class='tstring_end'>&#39;</span></span><span class='rparen'>)</span><span class='period'>.</span><span class='id identifier rubyid_strip'>strip</span>
@@ -1160,9 +1208,8 @@ squeezed for the same reason.</p>
   <strong>This method is part of a private API.</strong>
   You should avoid using this method if possible, as it may be removed or be changed in the future.
 </p>
-<p>Detects the closing line of a single-target multi-round assault bracket.</p>
-<p>Matches lines that end sustained attacks on one target: flurry, barrage,
-pummel, guardant thrusts, and thrash.</p>
+<p>Parses a single-target multi-round assault end bracket (flurry, barrage,
+pummel, guardant thrusts, thrash completion).</p>
 
   </div>
 </div>
@@ -1180,7 +1227,7 @@ pummel, guardant thrusts, and thrash.</p>
       
       
         &mdash;
-        <div class='inline'><p>a line from the game feed (may contain XML markup)</p></div>
+        <div class='inline'><p>a game feed line</p></div>
       
     </li>
   
@@ -1197,18 +1244,11 @@ pummel, guardant thrusts, and thrash.</p>
       
       
         &mdash;
-        <div class='inline'><p>parsed assault end event or nil if the line does not match</p></div>
+        <div class='inline'><p>assault end event data, or nil if line does not match</p></div>
       
     </li>
   
 </ul>
-
-  <p class="tag_title">See Also:</p>
-  <ul class="see">
-    
-      <li>#parse_assault_start</li>
-    
-  </ul>
 
 </div><table class="source_code">
   <tr>
@@ -1216,12 +1256,12 @@ pummel, guardant thrusts, and thrash.</p>
       <pre class="lines">
 
 
-304
-305
-306</pre>
+313
+314
+315</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'documented/gemstone/combat/parser.rb', line 304</span>
+      <pre class="code"><span class="info file"># File 'documented/gemstone/combat/parser.rb', line 313</span>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_parse_assault_end'>parse_assault_end</span><span class='lparen'>(</span><span class='id identifier rubyid_line'>line</span><span class='rparen'>)</span>
   <span class='const'><span class='object_link'><a href="Definitions.html" title="Lich::Gemstone::Combat::Definitions (module)">Definitions</a></span></span><span class='op'>::</span><span class='const'><span class='object_link'><a href="Definitions/Assaults.html" title="Lich::Gemstone::Combat::Definitions::Assaults (module)">Assaults</a></span></span><span class='period'>.</span><span class='id identifier rubyid_parse_end'><span class='object_link'><a href="Definitions/Assaults.html#parse_end-class_method" title="Lich::Gemstone::Combat::Definitions::Assaults.parse_end (method)">parse_end</a></span></span><span class='lparen'>(</span><span class='id identifier rubyid_line'>line</span><span class='rparen'>)</span>
@@ -1256,12 +1296,12 @@ pummel, guardant thrusts, thrash) - see defs/assaults.rb</p>
       <pre class="lines">
 
 
-291
-292
-293</pre>
+303
+304
+305</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'documented/gemstone/combat/parser.rb', line 291</span>
+      <pre class="code"><span class="info file"># File 'documented/gemstone/combat/parser.rb', line 303</span>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_parse_assault_start'>parse_assault_start</span><span class='lparen'>(</span><span class='id identifier rubyid_line'>line</span><span class='rparen'>)</span>
   <span class='const'><span class='object_link'><a href="Definitions.html" title="Lich::Gemstone::Combat::Definitions (module)">Definitions</a></span></span><span class='op'>::</span><span class='const'><span class='object_link'><a href="Definitions/Assaults.html" title="Lich::Gemstone::Combat::Definitions::Assaults (module)">Assaults</a></span></span><span class='period'>.</span><span class='id identifier rubyid_parse_start'><span class='object_link'><a href="Definitions/Assaults.html#parse_start-class_method" title="Lich::Gemstone::Combat::Definitions::Assaults.parse_start (method)">parse_start</a></span></span><span class='lparen'>(</span><span class='id identifier rubyid_line'>line</span><span class='rparen'>)</span>
@@ -1295,14 +1335,6 @@ pummel, guardant thrusts, thrash) - see defs/assaults.rb</p>
       <pre class="lines">
 
 
-51
-52
-53
-54
-55
-56
-57
-58
 59
 60
 61
@@ -1392,10 +1424,28 @@ pummel, guardant thrusts, thrash) - see defs/assaults.rb</p>
 145
 146
 147
-148</pre>
+148
+149
+150
+151
+152
+153
+154
+155
+156
+157
+158
+159
+160
+161
+162
+163
+164
+165
+166</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'documented/gemstone/combat/parser.rb', line 51</span>
+      <pre class="code"><span class="info file"># File 'documented/gemstone/combat/parser.rb', line 59</span>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_parse_attack'>parse_attack</span><span class='lparen'>(</span><span class='id identifier rubyid_line'>line</span><span class='rparen'>)</span>
   <span class='comment'># One table read per call: lookup and gate from the same build
@@ -1465,7 +1515,17 @@ pummel, guardant thrusts, thrash) - see defs/assaults.rb</p>
 </span>      <span class='comment'># them (real-feed replay, GSIV-Monstr 2025-09-30).
 </span>      <span class='kw'>if</span> <span class='id identifier rubyid_target_info'>target_info</span><span class='period'>.</span><span class='id identifier rubyid_nil?'>nil?</span> <span class='op'>&amp;&amp;</span> <span class='id identifier rubyid_match'><span class='object_link'><a href="../../../top-level-namespace.html#match-instance_method" title="#match (method)">match</a></span></span><span class='period'>.</span><span class='id identifier rubyid_names'>names</span><span class='period'>.</span><span class='id identifier rubyid_include?'>include?</span><span class='lparen'>(</span><span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_content'>target</span><span class='tstring_end'>&#39;</span></span><span class='rparen'>)</span> <span class='op'>&amp;&amp;</span>
          <span class='op'>!</span><span class='id identifier rubyid_match'><span class='object_link'><a href="../../../top-level-namespace.html#match-instance_method" title="#match (method)">match</a></span></span><span class='lbracket'>[</span><span class='symbol'>:target</span><span class='rbracket'>]</span><span class='period'>.</span><span class='id identifier rubyid_to_s'>to_s</span><span class='period'>.</span><span class='id identifier rubyid_strip'>strip</span><span class='period'>.</span><span class='id identifier rubyid_empty?'>empty?</span>
-        <span class='id identifier rubyid_result'>result</span><span class='lbracket'>[</span><span class='symbol'>:foreign_target</span><span class='rbracket'>]</span> <span class='op'>=</span> <span class='kw'>true</span>
+        <span class='comment'># A capture that reads as a creature but arrived WITHOUT a
+</span>        <span class='comment'># link (&quot;a triton brawler&quot;: lowercase article and name; the
+</span>        <span class='comment'># game sends Earthen Fury&#39;s eruption lines this way) is not
+</span>        <span class='comment'># a third party. Filing it foreign kept the whole spell off
+</span>        <span class='comment'># the caster&#39;s ledger (#2415). Keep the printed name so the
+</span>        <span class='comment'># processor can bind it to the room&#39;s creature.
+</span>        <span class='kw'>if</span> <span class='lparen'>(</span><span class='id identifier rubyid_creature_name'>creature_name</span> <span class='op'>=</span> <span class='id identifier rubyid_unlinked_creature_name'>unlinked_creature_name</span><span class='lparen'>(</span><span class='id identifier rubyid_match'><span class='object_link'><a href="../../../top-level-namespace.html#match-instance_method" title="#match (method)">match</a></span></span><span class='lbracket'>[</span><span class='symbol'>:target</span><span class='rbracket'>]</span><span class='rparen'>)</span><span class='rparen'>)</span>
+          <span class='id identifier rubyid_result'>result</span><span class='lbracket'>[</span><span class='symbol'>:target_name</span><span class='rbracket'>]</span> <span class='op'>=</span> <span class='id identifier rubyid_creature_name'>creature_name</span>
+        <span class='kw'>else</span>
+          <span class='id identifier rubyid_result'>result</span><span class='lbracket'>[</span><span class='symbol'>:foreign_target</span><span class='rbracket'>]</span> <span class='op'>=</span> <span class='kw'>true</span>
+        <span class='kw'>end</span>
       <span class='kw'>end</span>
       <span class='comment'># Third-person defs capture the attacker (a player link with
 </span>      <span class='comment'># a negative exist id, or a pushBold-wrapped creature link)
@@ -1524,13 +1584,13 @@ pummel, guardant thrusts, thrash) - see defs/assaults.rb</p>
       <pre class="lines">
 
 
-246
-247
-248
-249</pre>
+263
+264
+265
+266</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'documented/gemstone/combat/parser.rb', line 246</span>
+      <pre class="code"><span class="info file"># File 'documented/gemstone/combat/parser.rb', line 263</span>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_parse_damage'>parse_damage</span><span class='lparen'>(</span><span class='id identifier rubyid_line'>line</span><span class='rparen'>)</span>
   <span class='id identifier rubyid_result'>result</span> <span class='op'>=</span> <span class='const'><span class='object_link'><a href="Definitions.html" title="Lich::Gemstone::Combat::Definitions (module)">Definitions</a></span></span><span class='op'>::</span><span class='const'><span class='object_link'><a href="Definitions/Damage.html" title="Lich::Gemstone::Combat::Definitions::Damage (module)">Damage</a></span></span><span class='period'>.</span><span class='id identifier rubyid_parse'><span class='object_link'><a href="Definitions/Damage.html#parse-class_method" title="Lich::Gemstone::Combat::Definitions::Damage.parse (method)">parse</a></span></span><span class='lparen'>(</span><span class='id identifier rubyid_line'>line</span><span class='rparen'>)</span>
@@ -1567,12 +1627,12 @@ weapon's { id:, name: } when the line links it.</p>
       <pre class="lines">
 
 
-254
-255
-256</pre>
+271
+272
+273</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'documented/gemstone/combat/parser.rb', line 254</span>
+      <pre class="code"><span class="info file"># File 'documented/gemstone/combat/parser.rb', line 271</span>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_parse_flare'>parse_flare</span><span class='lparen'>(</span><span class='id identifier rubyid_line'>line</span><span class='rparen'>)</span>
   <span class='const'><span class='object_link'><a href="Definitions.html" title="Lich::Gemstone::Combat::Definitions (module)">Definitions</a></span></span><span class='op'>::</span><span class='const'><span class='object_link'><a href="Definitions/Flares.html" title="Lich::Gemstone::Combat::Definitions::Flares (module)">Flares</a></span></span><span class='period'>.</span><span class='id identifier rubyid_parse'><span class='object_link'><a href="Definitions/Flares.html#parse-class_method" title="Lich::Gemstone::Combat::Definitions::Flares.parse (method)">parse</a></span></span><span class='lparen'>(</span><span class='id identifier rubyid_line'>line</span><span class='rparen'>)</span>
@@ -1607,12 +1667,12 @@ weapon's { id:, name: } when the line links it.</p>
       <pre class="lines">
 
 
-260
-261
-262</pre>
+277
+278
+279</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'documented/gemstone/combat/parser.rb', line 260</span>
+      <pre class="code"><span class="info file"># File 'documented/gemstone/combat/parser.rb', line 277</span>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_parse_outcome'>parse_outcome</span><span class='lparen'>(</span><span class='id identifier rubyid_line'>line</span><span class='rparen'>)</span>
   <span class='const'><span class='object_link'><a href="Definitions.html" title="Lich::Gemstone::Combat::Definitions (module)">Definitions</a></span></span><span class='op'>::</span><span class='const'><span class='object_link'><a href="Definitions/Outcomes.html" title="Lich::Gemstone::Combat::Definitions::Outcomes (module)">Outcomes</a></span></span><span class='period'>.</span><span class='id identifier rubyid_parse'><span class='object_link'><a href="Definitions/Outcomes.html#parse-class_method" title="Lich::Gemstone::Combat::Definitions::Outcomes.parse (method)">parse</a></span></span><span class='lparen'>(</span><span class='id identifier rubyid_line'>line</span><span class='rparen'>)</span>
@@ -1647,12 +1707,12 @@ breakdown { type:, as:, ds:, avd:, roll:, result: ... }</p>
       <pre class="lines">
 
 
-266
-267
-268</pre>
+283
+284
+285</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'documented/gemstone/combat/parser.rb', line 266</span>
+      <pre class="code"><span class="info file"># File 'documented/gemstone/combat/parser.rb', line 283</span>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_parse_resolution'>parse_resolution</span><span class='lparen'>(</span><span class='id identifier rubyid_line'>line</span><span class='rparen'>)</span>
   <span class='const'><span class='object_link'><a href="Definitions.html" title="Lich::Gemstone::Combat::Definitions (module)">Definitions</a></span></span><span class='op'>::</span><span class='const'><span class='object_link'><a href="Definitions/Resolutions.html" title="Lich::Gemstone::Combat::Definitions::Resolutions (module)">Resolutions</a></span></span><span class='period'>.</span><span class='id identifier rubyid_parse'><span class='object_link'><a href="Definitions/Resolutions.html#parse-class_method" title="Lich::Gemstone::Combat::Definitions::Resolutions.parse (method)">parse</a></span></span><span class='lparen'>(</span><span class='id identifier rubyid_line'>line</span><span class='rparen'>)</span>
@@ -1677,10 +1737,7 @@ breakdown { type:, as:, ds:, avd:, roll:, result: ... }</p>
   <strong>This method is part of a private API.</strong>
   You should avoid using this method if possible, as it may be removed or be changed in the future.
 </p>
-<p>Detects the closing line of a multi-target action bracket.</p>
-<p>Matches lines that end sequences like mstrike volleys, spawned AoE casts,
-and other damage events that target multiple creatures across consecutive
-log lines.</p>
+<p>Parses a multi-target action end bracket (volley, spawned cast completion).</p>
 
   </div>
 </div>
@@ -1698,7 +1755,7 @@ log lines.</p>
       
       
         &mdash;
-        <div class='inline'><p>a line from the game feed (may contain XML markup)</p></div>
+        <div class='inline'><p>a game feed line</p></div>
       
     </li>
   
@@ -1715,18 +1772,11 @@ log lines.</p>
       
       
         &mdash;
-        <div class='inline'><p>parsed sequence end event or nil if the line does not match</p></div>
+        <div class='inline'><p>sequence end event data, or nil if line does not match</p></div>
       
     </li>
   
 </ul>
-
-  <p class="tag_title">See Also:</p>
-  <ul class="see">
-    
-      <li>#parse_sequence_start</li>
-    
-  </ul>
 
 </div><table class="source_code">
   <tr>
@@ -1734,12 +1784,12 @@ log lines.</p>
       <pre class="lines">
 
 
-285
-286
-287</pre>
+297
+298
+299</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'documented/gemstone/combat/parser.rb', line 285</span>
+      <pre class="code"><span class="info file"># File 'documented/gemstone/combat/parser.rb', line 297</span>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_parse_sequence_end'>parse_sequence_end</span><span class='lparen'>(</span><span class='id identifier rubyid_line'>line</span><span class='rparen'>)</span>
   <span class='const'><span class='object_link'><a href="Definitions.html" title="Lich::Gemstone::Combat::Definitions (module)">Definitions</a></span></span><span class='op'>::</span><span class='const'><span class='object_link'><a href="Definitions/Sequences.html" title="Lich::Gemstone::Combat::Definitions::Sequences (module)">Sequences</a></span></span><span class='period'>.</span><span class='id identifier rubyid_parse_end'><span class='object_link'><a href="Definitions/Sequences.html#parse_end-class_method" title="Lich::Gemstone::Combat::Definitions::Sequences.parse_end (method)">parse_end</a></span></span><span class='lparen'>(</span><span class='id identifier rubyid_line'>line</span><span class='rparen'>)</span>
@@ -1773,12 +1823,12 @@ log lines.</p>
       <pre class="lines">
 
 
-271
-272
-273</pre>
+288
+289
+290</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'documented/gemstone/combat/parser.rb', line 271</span>
+      <pre class="code"><span class="info file"># File 'documented/gemstone/combat/parser.rb', line 288</span>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_parse_sequence_start'>parse_sequence_start</span><span class='lparen'>(</span><span class='id identifier rubyid_line'>line</span><span class='rparen'>)</span>
   <span class='const'><span class='object_link'><a href="Definitions.html" title="Lich::Gemstone::Combat::Definitions (module)">Definitions</a></span></span><span class='op'>::</span><span class='const'><span class='object_link'><a href="Definitions/Sequences.html" title="Lich::Gemstone::Combat::Definitions::Sequences (module)">Sequences</a></span></span><span class='period'>.</span><span class='id identifier rubyid_parse_start'><span class='object_link'><a href="Definitions/Sequences.html#parse_start-class_method" title="Lich::Gemstone::Combat::Definitions::Sequences.parse_start (method)">parse_start</a></span></span><span class='lparen'>(</span><span class='id identifier rubyid_line'>line</span><span class='rparen'>)</span>
@@ -1816,13 +1866,6 @@ stripped capture text for plain logs.</p>
       <pre class="lines">
 
 
-345
-346
-347
-348
-349
-350
-351
 352
 353
 354
@@ -1830,10 +1873,17 @@ stripped capture text for plain logs.</p>
 356
 357
 358
-359</pre>
+359
+360
+361
+362
+363
+364
+365
+366</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'documented/gemstone/combat/parser.rb', line 345</span>
+      <pre class="code"><span class="info file"># File 'documented/gemstone/combat/parser.rb', line 352</span>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_parse_spell_loss'>parse_spell_loss</span><span class='lparen'>(</span><span class='id identifier rubyid_line'>line</span><span class='rparen'>)</span>
   <span class='kw'>return</span> <span class='kw'>nil</span> <span class='kw'>unless</span> <span class='const'><span class='object_link'><a href="Tracker.html" title="Lich::Gemstone::Combat::Tracker (module)">Tracker</a></span></span><span class='period'>.</span><span class='id identifier rubyid_settings'><span class='object_link'><a href="Tracker.html#settings-class_method" title="Lich::Gemstone::Combat::Tracker.settings (method)">settings</a></span></span><span class='lbracket'>[</span><span class='symbol'>:track_statuses</span><span class='rbracket'>]</span>
@@ -1879,15 +1929,15 @@ stripped capture text for plain logs.</p>
       <pre class="lines">
 
 
-333
-334
-335
-336
-337
-338</pre>
+340
+341
+342
+343
+344
+345</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'documented/gemstone/combat/parser.rb', line 333</span>
+      <pre class="code"><span class="info file"># File 'documented/gemstone/combat/parser.rb', line 340</span>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_parse_status'>parse_status</span><span class='lparen'>(</span><span class='id identifier rubyid_line'>line</span><span class='rparen'>)</span>
   <span class='kw'>return</span> <span class='kw'>nil</span> <span class='kw'>unless</span> <span class='const'><span class='object_link'><a href="Tracker.html" title="Lich::Gemstone::Combat::Tracker (module)">Tracker</a></span></span><span class='period'>.</span><span class='id identifier rubyid_settings'><span class='object_link'><a href="Tracker.html#settings-class_method" title="Lich::Gemstone::Combat::Tracker.settings (method)">settings</a></span></span><span class='lbracket'>[</span><span class='symbol'>:track_statuses</span><span class='rbracket'>]</span>
@@ -1911,14 +1961,9 @@ stripped capture text for plain logs.</p>
   
 </h3><div class="docstring">
   <div class="discussion">
-    <p class="note private">
-  <strong>This method is part of a private API.</strong>
-  You should avoid using this method if possible, as it may be removed or be changed in the future.
-</p>
-<p>Extracts the weapon name from a swing line.</p>
-<p>Parses &quot;You swing a [weapon] at...&quot; and &quot;You take aim and fire...&quot; lines
-to retrieve the weapon in plain text (XML links are stripped). Used to
-claim pre-swing flares by weapon name.</p>
+    <p>Extracts the weapon name from a swing line, stripping XML tags but keeping
+the weapon text intact. Swing lines do not link the weapon directly (unlike
+flares), but may contain links in the target portion.</p>
 
   </div>
 </div>
@@ -1928,7 +1973,8 @@ claim pre-swing flares by weapon name.</p>
     <h4 class="tag_title">Examples:</h4>
     
       
-      <pre class="example code"><code><span class='id identifier rubyid_parse_swing_weapon'>parse_swing_weapon</span><span class='lparen'>(</span><span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>You swing a sharp kelyn blade at a goblin</span><span class='tstring_end'>&quot;</span></span><span class='rparen'>)</span> <span class='comment'>#=&gt; &quot;sharp kelyn blade&quot;</span></code></pre>
+      <pre class="example code"><code><span class='const'><span class='object_link'><a href="" title="Lich::Gemstone::Combat::Parser (module)">Parser</a></span></span><span class='period'>.</span><span class='id identifier rubyid_parse_swing_weapon'>parse_swing_weapon</span><span class='lparen'>(</span><span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>You swing a kelyn-edged slim short sword at &lt;creature&gt;</span><span class='tstring_end'>&quot;</span></span><span class='rparen'>)</span> <span class='comment'>#=&gt; &quot;kelyn-edged slim short sword&quot;
+</span><span class='const'><span class='object_link'><a href="" title="Lich::Gemstone::Combat::Parser (module)">Parser</a></span></span><span class='period'>.</span><span class='id identifier rubyid_parse_swing_weapon'>parse_swing_weapon</span><span class='lparen'>(</span><span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>You take aim and fire a perfect &lt;a&gt;mithril mace&lt;/a&gt; at &lt;target&gt;</span><span class='tstring_end'>&quot;</span></span><span class='rparen'>)</span> <span class='comment'>#=&gt; &quot;perfect mithril mace&quot;</span></code></pre>
     
   </div>
 <p class="tag_title">Parameters:</p>
@@ -1944,7 +1990,7 @@ claim pre-swing flares by weapon name.</p>
       
       
         &mdash;
-        <div class='inline'><p>a swing line from the game feed</p></div>
+        <div class='inline'><p>a game feed line starting with &quot;You swing...&quot; or &quot;You fire...&quot;</p></div>
       
     </li>
   
@@ -1961,7 +2007,7 @@ claim pre-swing flares by weapon name.</p>
       
       
         &mdash;
-        <div class='inline'><p>the weapon name, or nil if the line is not a swing</p></div>
+        <div class='inline'><p>the weapon name (plain text), or nil if no weapon found</p></div>
       
     </li>
   
@@ -1973,12 +2019,12 @@ claim pre-swing flares by weapon name.</p>
       <pre class="lines">
 
 
-328
-329
-330</pre>
+335
+336
+337</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'documented/gemstone/combat/parser.rb', line 328</span>
+      <pre class="code"><span class="info file"># File 'documented/gemstone/combat/parser.rb', line 335</span>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_parse_swing_weapon'>parse_swing_weapon</span><span class='lparen'>(</span><span class='id identifier rubyid_line'>line</span><span class='rparen'>)</span>
   <span class='const'><span class='object_link'><a href="#SWING_WEAPON_PATTERN-constant" title="Lich::Gemstone::Combat::Parser::SWING_WEAPON_PATTERN (constant)">SWING_WEAPON_PATTERN</a></span></span><span class='period'>.</span><span class='id identifier rubyid_match'>match</span><span class='lparen'>(</span><span class='id identifier rubyid_line'>line</span><span class='period'>.</span><span class='id identifier rubyid_gsub'>gsub</span><span class='lparen'>(</span><span class='tstring'><span class='regexp_beg'>%r{</span><span class='tstring_content'>&lt;/?a\b[^&gt;]*&gt;</span><span class='regexp_end'>}</span></span><span class='comma'>,</span> <span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_end'>&#39;</span></span><span class='rparen'>)</span><span class='rparen'>)</span><span class='op'>&amp;.</span><span class='op'>[]</span><span class='lparen'>(</span><span class='symbol'>:weapon</span><span class='rparen'>)</span>
@@ -2012,14 +2058,14 @@ claim pre-swing flares by weapon name.</p>
       <pre class="lines">
 
 
-362
-363
-364
-365
-366</pre>
+369
+370
+371
+372
+373</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'documented/gemstone/combat/parser.rb', line 362</span>
+      <pre class="code"><span class="info file"># File 'documented/gemstone/combat/parser.rb', line 369</span>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_parse_ucs'>parse_ucs</span><span class='lparen'>(</span><span class='id identifier rubyid_line'>line</span><span class='rparen'>)</span>
   <span class='kw'>return</span> <span class='kw'>nil</span> <span class='kw'>unless</span> <span class='const'><span class='object_link'><a href="Tracker.html" title="Lich::Gemstone::Combat::Tracker (module)">Tracker</a></span></span><span class='period'>.</span><span class='id identifier rubyid_settings'><span class='object_link'><a href="Tracker.html#settings-class_method" title="Lich::Gemstone::Combat::Tracker.settings (method)">settings</a></span></span><span class='lbracket'>[</span><span class='symbol'>:track_ucs</span><span class='rbracket'>]</span>
@@ -2042,19 +2088,23 @@ claim pre-swing flares by weapon name.</p>
   
 </h3><div class="docstring">
   <div class="discussion">
-    <p class="note private">
-  <strong>This method is part of a private API.</strong>
-  You should avoid using this method if possible, as it may be removed or be changed in the future.
-</p>
-<p>Tests whether a regex match captures an attack aimed at the player.</p>
-<p>Handles two cases: (1) an explicit target capture matching &quot;you&quot;/&quot;your&quot;,
-and (2) inbound-only defs with no target capture but an attacker capture
-and literal &quot;you&quot;/&quot;your&quot; in the pattern source itself.</p>
+    <p>True when a target capture or attack pattern refers to the player (&quot;you&quot;,
+&quot;your <bodypart>&quot;, or addressal like &quot;at you&quot;). Used to identify inbound
+attacks where the player is the target rather than a creature.</p>
 
   </div>
 </div>
 <div class="tags">
-  <p class="tag_title">Parameters:</p>
+  
+  <div class="examples">
+    <h4 class="tag_title">Examples:</h4>
+    
+      
+      <pre class="example code"><code><span class='id identifier rubyid_match'><span class='object_link'><a href="../../../top-level-namespace.html#match-instance_method" title="#match (method)">match</a></span></span> <span class='op'>=</span> <span class='tstring'><span class='regexp_beg'>/</span><span class='tstring_content'>(?&lt;target&gt;your left arm)</span><span class='regexp_end'>/</span></span><span class='period'>.</span><span class='id identifier rubyid_match'><span class='object_link'><a href="../../../top-level-namespace.html#match-instance_method" title="#match (method)">match</a></span></span><span class='lparen'>(</span><span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>strikes at your left arm</span><span class='tstring_end'>&quot;</span></span><span class='rparen'>)</span>
+<span class='const'><span class='object_link'><a href="" title="Lich::Gemstone::Combat::Parser (module)">Parser</a></span></span><span class='period'>.</span><span class='id identifier rubyid_self_target?'>self_target?</span><span class='lparen'>(</span><span class='id identifier rubyid_match'><span class='object_link'><a href="../../../top-level-namespace.html#match-instance_method" title="#match (method)">match</a></span></span><span class='rparen'>)</span> <span class='comment'>#=&gt; true</span></code></pre>
+    
+  </div>
+<p class="tag_title">Parameters:</p>
 <ul class="param">
   
     <li>
@@ -2067,7 +2117,7 @@ and literal &quot;you&quot;/&quot;your&quot; in the pattern source itself.</p>
       
       
         &mdash;
-        <div class='inline'><p>the result of pattern matching an attack line</p></div>
+        <div class='inline'><p>a Regexp match object from an attack pattern</p></div>
       
     </li>
   
@@ -2084,18 +2134,11 @@ and literal &quot;you&quot;/&quot;your&quot; in the pattern source itself.</p>
       
       
         &mdash;
-        <div class='inline'><p>true if the attack targets the player</p></div>
+        <div class='inline'><p>true if the target refers to the player</p></div>
       
     </li>
   
 </ul>
-
-  <p class="tag_title">See Also:</p>
-  <ul class="see">
-    
-      <li>#parse_attack</li>
-    
-  </ul>
 
 </div><table class="source_code">
   <tr>
@@ -2103,22 +2146,22 @@ and literal &quot;you&quot;/&quot;your&quot; in the pattern source itself.</p>
       <pre class="lines">
 
 
-176
-177
-178
-179
-180
-181
-182
-183
-184
-185
-186
-187
-188</pre>
+193
+194
+195
+196
+197
+198
+199
+200
+201
+202
+203
+204
+205</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'documented/gemstone/combat/parser.rb', line 176</span>
+      <pre class="code"><span class="info file"># File 'documented/gemstone/combat/parser.rb', line 193</span>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_self_target?'>self_target?</span><span class='lparen'>(</span><span class='id identifier rubyid_match'><span class='object_link'><a href="../../../top-level-namespace.html#match-instance_method" title="#match (method)">match</a></span></span><span class='rparen'>)</span>
   <span class='kw'>if</span> <span class='id identifier rubyid_match'><span class='object_link'><a href="../../../top-level-namespace.html#match-instance_method" title="#match (method)">match</a></span></span><span class='period'>.</span><span class='id identifier rubyid_names'>names</span><span class='period'>.</span><span class='id identifier rubyid_include?'>include?</span><span class='lparen'>(</span><span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_content'>target</span><span class='tstring_end'>&#39;</span></span><span class='rparen'>)</span>
@@ -2162,15 +2205,78 @@ and literal &quot;you&quot;/&quot;your&quot; in the pattern source itself.</p>
       <pre class="lines">
 
 
-231
-232
-233</pre>
+248
+249
+250</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'documented/gemstone/combat/parser.rb', line 231</span>
+      <pre class="code"><span class="info file"># File 'documented/gemstone/combat/parser.rb', line 248</span>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_strip_links'>strip_links</span><span class='lparen'>(</span><span class='id identifier rubyid_text'>text</span><span class='rparen'>)</span>
-  <span class='id identifier rubyid_text'>text</span><span class='period'>.</span><span class='id identifier rubyid_gsub'>gsub</span><span class='lparen'>(</span><span class='tstring'><span class='regexp_beg'>/</span><span class='tstring_content'>&lt;[^&gt;]+&gt;</span><span class='regexp_end'>/</span></span><span class='comma'>,</span> <span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_end'>&#39;</span></span><span class='rparen'>)</span>
+  <span class='id identifier rubyid_text'>text</span><span class='period'>.</span><span class='id identifier rubyid_gsub'>gsub</span><span class='lparen'>(</span><span class='const'><span class='object_link'><a href="#TAG_PATTERN-constant" title="Lich::Gemstone::Combat::Parser::TAG_PATTERN (constant)">TAG_PATTERN</a></span></span><span class='comma'>,</span> <span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_end'>&#39;</span></span><span class='rparen'>)</span>
+<span class='kw'>end</span></pre>
+    </td>
+  </tr>
+</table>
+</div>
+    
+      <div class="method_details ">
+  <h3 class="signature " id="unlinked_creature_name-class_method">
+  
+    .<strong>unlinked_creature_name</strong>(target_text)  &#x21d2; <tt><span class='object_link'><a href="../../../String.html" title="String (class)">String</a></span></tt><sup>?</sup> 
+  
+
+  
+
+  
+</h3><div class="docstring">
+  <div class="discussion">
+    <p>Returns the creature name an unlinked target capture
+prints (&quot;triton brawler&quot;), or nil if it doesn't read as one.</p>
+
+  </div>
+</div>
+<div class="tags">
+  
+<p class="tag_title">Returns:</p>
+<ul class="return">
+  
+    <li>
+      
+      
+        <span class='type'>(<tt><span class='object_link'><a href="../../../String.html" title="String (class)">String</a></span></tt>, <tt>nil</tt>)</span>
+      
+      
+      
+        &mdash;
+        <div class='inline'><p>the creature name an unlinked target capture
+prints (&quot;triton brawler&quot;), or nil if it doesn't read as one</p></div>
+      
+    </li>
+  
+</ul>
+
+</div><table class="source_code">
+  <tr>
+    <td>
+      <pre class="lines">
+
+
+430
+431
+432
+433
+434
+435</pre>
+    </td>
+    <td>
+      <pre class="code"><span class="info file"># File 'documented/gemstone/combat/parser.rb', line 430</span>
+
+<span class='kw'>def</span> <span class='id identifier rubyid_unlinked_creature_name'>unlinked_creature_name</span><span class='lparen'>(</span><span class='id identifier rubyid_target_text'>target_text</span><span class='rparen'>)</span>
+  <span class='id identifier rubyid_text'>text</span> <span class='op'>=</span> <span class='id identifier rubyid_target_text'>target_text</span><span class='period'>.</span><span class='id identifier rubyid_to_s'>to_s</span>
+  <span class='kw'>return</span> <span class='kw'>nil</span> <span class='kw'>if</span> <span class='id identifier rubyid_text'>text</span><span class='period'>.</span><span class='id identifier rubyid_include?'>include?</span><span class='lparen'>(</span><span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_content'>&lt;</span><span class='tstring_end'>&#39;</span></span><span class='rparen'>)</span>
+
+  <span class='id identifier rubyid_text'>text</span><span class='period'>.</span><span class='id identifier rubyid_strip'>strip</span><span class='lbracket'>[</span><span class='const'><span class='object_link'><a href="#UNLINKED_CREATURE_PATTERN-constant" title="Lich::Gemstone::Combat::Parser::UNLINKED_CREATURE_PATTERN (constant)">UNLINKED_CREATURE_PATTERN</a></span></span><span class='comma'>,</span> <span class='symbol'>:name</span><span class='rbracket'>]</span>
 <span class='kw'>end</span></pre>
     </td>
   </tr>
@@ -2182,9 +2288,9 @@ and literal &quot;you&quot;/&quot;your&quot; in the pattern source itself.</p>
 </div>
 
       <div id="footer">
-  Generated on Wed Oct 28 05:27:13 2026 by
+  Generated on Sun Dec  6 03:45:56 2026 by
   <a href="https://yardoc.org" title="Yay! A Ruby Documentation Tool" target="_parent">yard</a>
-  0.9.45 (ruby-3.2.11).
+  0.9.46 (ruby-3.2.11).
 </div>
 
     </div>

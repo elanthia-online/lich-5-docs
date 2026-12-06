@@ -64,7 +64,7 @@
       <div id="content"><h1>Module: Lich::Gemstone::Infomon
   
   
-  
+  <span class="private note title">Private</span>
 </h1>
 <div class="box_info">
   
@@ -95,7 +95,11 @@
 
 <h2>Overview</h2><div class="docstring">
   <div class="discussion">
-    <p>Namespace for the Infomon module, which parses and tracks character, item, and combat state from the game server's XML stream.</p>
+    <p class="note private">
+  <strong>This module is part of a private API.</strong>
+  You should avoid using this module if possible, as it may be removed or be changed in the future.
+</p>
+<p>Namespace for Infomon, a persistent character information database that tracks stats, skills, spells, resources, and game state.</p>
 
   </div>
 </div>
@@ -122,6 +126,78 @@
     </h2>
 
     <dl class="constants">
+      
+        <dt id="BUSY_BACKOFF_START_S-constant" class="">BUSY_BACKOFF_START_S =
+          <div class="docstring">
+  <div class="discussion">
+    <p>Writes held back while the database is busy (locked by another Lich process).
+Replayed in order once the lock frees, so a stuck lock costs one lock wait
+per backoff window instead of one per queued write. Guarded by @deferred_lock.</p>
+
+  </div>
+</div>
+<div class="tags">
+  
+
+</div>
+        </dt>
+        <dd><pre class="code"><span class='float'>2.0</span></pre></dd>
+      
+        <dt id="BUSY_BACKOFF_MAX_S-constant" class="">BUSY_BACKOFF_MAX_S =
+          <div class="docstring">
+  <div class="discussion">
+    <p>Maximum backoff interval (seconds) when the database is locked by another Lich process.
+Backoff doubles from BUSY_BACKOFF_START_S up to this ceiling.</p>
+
+  </div>
+</div>
+<div class="tags">
+  
+<p class="tag_title">Returns:</p>
+<ul class="return">
+  
+    <li>
+      
+      
+        <span class='type'>(<tt>Float</tt>)</span>
+      
+      
+      
+    </li>
+  
+</ul>
+
+</div>
+        </dt>
+        <dd><pre class="code"><span class='float'>30.0</span></pre></dd>
+      
+        <dt id="MAX_DEFERRED_WRITES-constant" class="">MAX_DEFERRED_WRITES =
+          <div class="docstring">
+  <div class="discussion">
+    <p>Maximum number of writes queued while the database is busy.
+Older writes are dropped and marked unpersisted for retry if this limit is exceeded.</p>
+
+  </div>
+</div>
+<div class="tags">
+  
+<p class="tag_title">Returns:</p>
+<ul class="return">
+  
+    <li>
+      
+      
+        <span class='type'>(<tt>Integer</tt>)</span>
+      
+      
+      
+    </li>
+  
+</ul>
+
+</div>
+        </dt>
+        <dd><pre class="code"><span class='int'>5000</span></pre></dd>
       
         <dt id="AllowedTypes-constant" class="">AllowedTypes =
           
@@ -162,7 +238,7 @@
   <span class="private note title">private</span>
 
   
-    <span class="summary_desc"><div class='inline'><p>Normalizes a key to lowercase with underscores instead of spaces or hyphens.</p></div></span>
+    <span class="summary_desc"><div class='inline'><p>Normalizes a key: converts to lowercase, replaces spaces and hyphens with underscores, and collapses runs of underscores to a single underscore.</p></div></span>
   
 </li>
 
@@ -184,7 +260,7 @@
   <span class="private note title">private</span>
 
   
-    <span class="summary_desc"><div class='inline'><p>Validates that the value is an allowed type and converts it.</p></div></span>
+    <span class="summary_desc"><div class='inline'><p>Validates that a value is an allowed type (Integer, String, nil, true, or false).</p></div></span>
   
 </li>
 
@@ -192,7 +268,7 @@
         <li class="public ">
   <span class="summary_signature">
     
-      <a href="#_value-class_method" title="_value (class method)">.<strong>_value</strong>(val)  &#x21d2; Boolean, ... </a>
+      <a href="#_value-class_method" title="_value (class method)">.<strong>_value</strong>(val)  &#x21d2; String, ... </a>
     
 
     
@@ -206,7 +282,51 @@
   <span class="private note title">private</span>
 
   
-    <span class="summary_desc"><div class='inline'><p>Converts string boolean literals to their boolean type; passes through other values.</p></div></span>
+    <span class="summary_desc"><div class='inline'><p>Coerces a value to its canonical type: converts string &quot;true&quot; to true, string &quot;false&quot; to false, and returns other values unchanged.</p></div></span>
+  
+</li>
+
+      
+        <li class="public ">
+  <span class="summary_signature">
+    
+      <a href="#attempt_write-class_method" title="attempt_write (class method)">.<strong>attempt_write</strong>(item)  &#x21d2; Object </a>
+    
+
+    
+  </span>
+  
+  
+  
+  
+  
+  
+  
+
+  
+    <span class="summary_desc"><div class='inline'><p>One attempt at one pending write (the head of @deferred).</p></div></span>
+  
+</li>
+
+      
+        <li class="public ">
+  <span class="summary_signature">
+    
+      <a href="#busy_error%3F-class_method" title="busy_error? (class method)">.<strong>busy_error?</strong>(error)  &#x21d2; Boolean </a>
+    
+
+    
+  </span>
+  
+  
+  
+  
+  
+  
+  
+
+  
+    <span class="summary_desc"><div class='inline'><p>True when the failure is SQLite's &quot;database is locked&quot; (Sequel wraps it).</p></div></span>
   
 </li>
 
@@ -228,7 +348,7 @@
   
 
   
-    <span class="summary_desc"><div class='inline'><p>Returns the in-memory cache of all persisted key-value pairs for the character.</p></div></span>
+    <span class="summary_desc"><div class='inline'><p>Returns the in-memory cache of key-value pairs.</p></div></span>
   
 </li>
 
@@ -250,7 +370,7 @@
   <span class="private note title">private</span>
 
   
-    <span class="summary_desc"><div class='inline'><p>Populates the cache from the database, once per character session.</p></div></span>
+    <span class="summary_desc"><div class='inline'><p>Populates the in-memory cache from the database, excluding keys with pending writes.</p></div></span>
   
 </li>
 
@@ -272,7 +392,7 @@
   <span class="private note title">private</span>
 
   
-    <span class="summary_desc"><div class='inline'><p>Raises an error if the character name has not yet loaded from XMLData.</p></div></span>
+    <span class="summary_desc"><div class='inline'><p>Validates that the character name has been loaded from the game server.</p></div></span>
   
 </li>
 
@@ -291,10 +411,10 @@
   
   
   
-  <span class="private note title">private</span>
+  
 
   
-    <span class="summary_desc"><div class='inline'><p>Returns the current UTC time as a float (seconds since epoch).</p></div></span>
+    <span class="summary_desc"><div class='inline'><p>Returns the current time as a UTC Unix timestamp (seconds since epoch as a float).</p></div></span>
   
 </li>
 
@@ -346,6 +466,28 @@
         <li class="public ">
   <span class="summary_signature">
     
+      <a href="#defer_write-class_method" title="defer_write (class method)">.<strong>defer_write</strong>(item)  &#x21d2; Object </a>
+    
+
+    
+  </span>
+  
+  
+  
+  
+  
+  
+  
+
+  
+    <span class="summary_desc"><div class='inline'><p>Adds a write to the pending list; past the cap the oldest are dropped and marked unpersisted, like any other failed write.</p></div></span>
+  
+</li>
+
+      
+        <li class="public ">
+  <span class="summary_signature">
+    
       <a href="#delete!-class_method" title="delete! (class method)">.<strong>delete!</strong>(key)  &#x21d2; void </a>
     
 
@@ -360,7 +502,29 @@
   
 
   
-    <span class="summary_desc"><div class='inline'><p>Deletes a key from the cache and queues a database DELETE on the background thread.</p></div></span>
+    <span class="summary_desc"><div class='inline'><p>Removes a key from the cache and queues a DELETE from the database.</p></div></span>
+  
+</li>
+
+      
+        <li class="public ">
+  <span class="summary_signature">
+    
+      <a href="#drain_writes-class_method" title="drain_writes (class method)">.<strong>drain_writes</strong>  &#x21d2; Object </a>
+    
+
+    
+  </span>
+  
+  
+  
+  
+  
+  
+  
+
+  
+    <span class="summary_desc"><div class='inline'><p>Runs pending writes in order until one finds the database busy.</p></div></span>
   
 </li>
 
@@ -382,7 +546,7 @@
   
 
   
-    <span class="summary_desc"><div class='inline'><p>Returns the file path to the SQLite database.</p></div></span>
+    <span class="summary_desc"><div class='inline'><p>Returns the filesystem path to the SQLite database file.</p></div></span>
   
 </li>
 
@@ -426,7 +590,7 @@
   
 
   
-    <span class="summary_desc"><div class='inline'><p>Retrieves the value for a key, loading the cache if needed and flushing pending writes.</p></div></span>
+    <span class="summary_desc"><div class='inline'><p>Retrieves the value for a key, returning nil if not found.</p></div></span>
   
 </li>
 
@@ -448,7 +612,7 @@
   
 
   
-    <span class="summary_desc"><div class='inline'><p>Retrieves the value for a key and coerces it to a boolean.</p></div></span>
+    <span class="summary_desc"><div class='inline'><p>Retrieves a boolean value for a key, with lenient type coercion.</p></div></span>
   
 </li>
 
@@ -470,7 +634,29 @@
   
 
   
-    <span class="summary_desc"><div class='inline'><p>Retrieves the timestamp (in seconds since epoch) when the key was last written.</p></div></span>
+    <span class="summary_desc"><div class='inline'><p>Retrieves the last-updated timestamp for a key (Unix time as float), or nil if not found.</p></div></span>
+  
+</li>
+
+      
+        <li class="public ">
+  <span class="summary_signature">
+    
+      <a href="#monotonic_now-class_method" title="monotonic_now (class method)">.<strong>monotonic_now</strong>  &#x21d2; Float </a>
+    
+
+    
+  </span>
+  
+  
+  
+  
+  
+  
+  <span class="private note title">private</span>
+
+  
+    <span class="summary_desc"><div class='inline'><p>Returns the current time as measured by CLOCK_MONOTONIC (not affected by system clock adjustments).</p></div></span>
   
 </li>
 
@@ -492,7 +678,7 @@
   <span class="private note title">private</span>
 
   
-    <span class="summary_desc"><div class='inline'><p>Returns the mutex guarding all database and cache operations.</p></div></span>
+    <span class="summary_desc"><div class='inline'><p>Returns the mutex protecting database access.</p></div></span>
   
 </li>
 
@@ -514,7 +700,7 @@
   <span class="private note title">private</span>
 
   
-    <span class="summary_desc"><div class='inline'><p>Acquires the database mutex if not already held by this thread.</p></div></span>
+    <span class="summary_desc"><div class='inline'><p>Acquires the database mutex if not already owned by this thread.</p></div></span>
   
 </li>
 
@@ -536,7 +722,51 @@
   <span class="private note title">private</span>
 
   
-    <span class="summary_desc"><div class='inline'><p>Releases the database mutex if held by this thread.</p></div></span>
+    <span class="summary_desc"><div class='inline'><p>Releases the database mutex if owned by this thread.</p></div></span>
+  
+</li>
+
+      
+        <li class="public ">
+  <span class="summary_signature">
+    
+      <a href="#next_queue_item-class_method" title="next_queue_item (class method)">.<strong>next_queue_item</strong>  &#x21d2; Object </a>
+    
+
+    
+  </span>
+  
+  
+  
+  
+  
+  
+  
+
+  
+    <span class="summary_desc"><div class='inline'><p>Next item for the writer thread.</p></div></span>
+  
+</li>
+
+      
+        <li class="public ">
+  <span class="summary_signature">
+    
+      <a href="#pending_write%3F-class_method" title="pending_write? (class method)">.<strong>pending_write?</strong>(key)  &#x21d2; Boolean </a>
+    
+
+    
+  </span>
+  
+  
+  
+  
+  
+  
+  
+
+  
+    <span class="summary_desc"><div class='inline'><p>True when a write for <code>key</code> is held back while the database is busy.</p></div></span>
   
 </li>
 
@@ -558,7 +788,7 @@
   <span class="private note title">private</span>
 
   
-    <span class="summary_desc"><div class='inline'><p>Returns the thread-safe queue of pending SQL write operations.</p></div></span>
+    <span class="summary_desc"><div class='inline'><p>Returns the queue of pending SQL operations.</p></div></span>
   
 </li>
 
@@ -588,7 +818,7 @@
         <li class="public ">
   <span class="summary_signature">
     
-      <a href="#reset!-class_method" title="reset! (class method)">.<strong>reset!</strong>  &#x21d2; void </a>
+      <a href="#reset!-class_method" title="reset! (class method)">.<strong>reset!</strong>  &#x21d2; Sequel::Dataset </a>
     
 
     
@@ -602,7 +832,7 @@
   <span class="private note title">private</span>
 
   
-    <span class="summary_desc"><div class='inline'><p>Drops the character's database table, clears the cache, and re-initializes.</p></div></span>
+    <span class="summary_desc"><div class='inline'><p>Drops the character's data table, clears the cache and pending writes, and rebuilds the schema.</p></div></span>
   
 </li>
 
@@ -610,7 +840,7 @@
         <li class="public ">
   <span class="summary_signature">
     
-      <a href="#set-class_method" title="set (class method)">.<strong>set</strong>(key, value)  &#x21d2; void, Symbol </a>
+      <a href="#set-class_method" title="set (class method)">.<strong>set</strong>(key, value)  &#x21d2; Symbol<sup>?</sup> </a>
     
 
     
@@ -624,7 +854,7 @@
   
 
   
-    <span class="summary_desc"><div class='inline'><p>Sets a key-value pair, queueing the write to the database asynchronously.</p></div></span>
+    <span class="summary_desc"><div class='inline'><p>Sets a key-value pair in the cache and queues a write to the database.</p></div></span>
   
 </li>
 
@@ -646,7 +876,7 @@
   <span class="private note title">private</span>
 
   
-    <span class="summary_desc"><div class='inline'><p>Creates or validates the character's database table, checking for schema compatibility.</p></div></span>
+    <span class="summary_desc"><div class='inline'><p>Initializes the database table for the character.</p></div></span>
   
 </li>
 
@@ -709,10 +939,10 @@
   
   
   
-  <span class="private note title">private</span>
+  
 
   
-    <span class="summary_desc"><div class='inline'><p>Returns the Sequel dataset for the character's key-value table.</p></div></span>
+    <span class="summary_desc"><div class='inline'><p>Returns the character's database table, creating it if needed.</p></div></span>
   
 </li>
 
@@ -731,10 +961,10 @@
   
   
   
-  <span class="private note title">private</span>
+  
 
   
-    <span class="summary_desc"><div class='inline'><p>Returns the database table name for the current character, derived from game and name.</p></div></span>
+    <span class="summary_desc"><div class='inline'><p>Returns the database table name for the current character.</p></div></span>
   
 </li>
 
@@ -756,7 +986,7 @@
   <span class="private note title">private</span>
 
   
-    <span class="summary_desc"><div class='inline'><p>Inserts or updates rows in the table using Sequel's INSERT OR REPLACE conflict handling.</p></div></span>
+    <span class="summary_desc"><div class='inline'><p>Inserts or replaces a row in the database table using a SQL REPLACE conflict strategy.</p></div></span>
   
 </li>
 
@@ -764,7 +994,7 @@
         <li class="public ">
   <span class="summary_signature">
     
-      <a href="#upsert_batch-class_method" title="upsert_batch (class method)">.<strong>upsert_batch</strong>(*blob)  &#x21d2; void, Symbol </a>
+      <a href="#upsert_batch-class_method" title="upsert_batch (class method)">.<strong>upsert_batch</strong>(*blob)  &#x21d2; Symbol<sup>?</sup> </a>
     
 
     
@@ -778,7 +1008,7 @@
   
 
   
-    <span class="summary_desc"><div class='inline'><p>Batch inserts or updates multiple key-value pairs in a single SQL statement.</p></div></span>
+    <span class="summary_desc"><div class='inline'><p>Inserts or replaces multiple key-value pairs in a single batch write for performance.</p></div></span>
   
 </li>
 
@@ -801,6 +1031,50 @@
 
   
     <span class="summary_desc"><div class='inline'><p>Self-watching thread that triggers initialization when ready Follows the ActiveSpell.watch! pattern for lifecycle management.</p></div></span>
+  
+</li>
+
+      
+        <li class="public ">
+  <span class="summary_signature">
+    
+      <a href="#with_mutex-class_method" title="with_mutex (class method)">.<strong>with_mutex</strong>(&amp;block)  &#x21d2; Object </a>
+    
+
+    
+  </span>
+  
+  
+  
+  
+  
+  
+  
+
+  
+    <span class="summary_desc"><div class='inline'><p>Runs the block holding the Infomon mutex.</p></div></span>
+  
+</li>
+
+      
+        <li class="public ">
+  <span class="summary_signature">
+    
+      <a href="#write_cooling_down%3F-class_method" title="write_cooling_down? (class method)">.<strong>write_cooling_down?</strong>  &#x21d2; Boolean </a>
+    
+
+    
+  </span>
+  
+  
+  
+  
+  
+  
+  <span class="private note title">private</span>
+
+  
+    <span class="summary_desc"><div class='inline'><p>Returns true if writes are currently held back due to database busy backoff.</p></div></span>
   
 </li>
 
@@ -842,8 +1116,8 @@
   <strong>This method is part of a private API.</strong>
   You should avoid using this method if possible, as it may be removed or be changed in the future.
 </p>
-<p>Normalizes a key to lowercase with underscores instead of spaces or hyphens.</p>
-<p>Multiple consecutive underscores are collapsed to one.</p>
+<p>Normalizes a key: converts to lowercase, replaces spaces and hyphens with underscores,
+and collapses runs of underscores to a single underscore.</p>
 
   </div>
 </div>
@@ -853,8 +1127,7 @@
     <h4 class="tag_title">Examples:</h4>
     
       
-      <pre class="example code"><code><span class='const'><span class='object_link'><a href="" title="Lich::Gemstone::Infomon (module)">Infomon</a></span></span><span class='period'>.</span><span class='id identifier rubyid__key'>_key</span><span class='lparen'>(</span><span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>Tactics Trained Ranks</span><span class='tstring_end'>&quot;</span></span><span class='rparen'>)</span> <span class='comment'>#=&gt; &quot;tactics_trained_ranks&quot;
-</span><span class='const'><span class='object_link'><a href="" title="Lich::Gemstone::Infomon (module)">Infomon</a></span></span><span class='period'>.</span><span class='id identifier rubyid__key'>_key</span><span class='lparen'>(</span><span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>death-count</span><span class='tstring_end'>&quot;</span></span><span class='rparen'>)</span> <span class='comment'>#=&gt; &quot;death_count&quot;</span></code></pre>
+      <pre class="example code"><code><span class='const'><span class='object_link'><a href="" title="Lich::Gemstone::Infomon (module)">Infomon</a></span></span><span class='period'>.</span><span class='id identifier rubyid__key'>_key</span><span class='lparen'>(</span><span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_content'>My Key-Name</span><span class='tstring_end'>&#39;</span></span><span class='rparen'>)</span> <span class='comment'>#=&gt; &quot;my_key_name&quot;</span></code></pre>
     
   </div>
 <p class="tag_title">Parameters:</p>
@@ -870,7 +1143,7 @@
       
       
         &mdash;
-        <div class='inline'><p>the key to normalize</p></div>
+        <div class='inline'><p>the input key</p></div>
       
     </li>
   
@@ -899,12 +1172,12 @@
       <pre class="lines">
 
 
-230
-231
-232</pre>
+270
+271
+272</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'documented/gemstone/infomon.rb', line 230</span>
+      <pre class="code"><span class="info file"># File 'documented/gemstone/infomon.rb', line 270</span>
 
 <span class='kw'>def</span> <span class='kw'>self</span><span class='period'>.</span><span class='id identifier rubyid__key'>_key</span><span class='lparen'>(</span><span class='id identifier rubyid_key'>key</span><span class='rparen'>)</span>
   <span class='id identifier rubyid_key'>key</span><span class='period'>.</span><span class='id identifier rubyid_to_s'>to_s</span><span class='period'>.</span><span class='id identifier rubyid_downcase'>downcase</span><span class='period'>.</span><span class='id identifier rubyid_tr'>tr</span><span class='lparen'>(</span><span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_content'> -</span><span class='tstring_end'>&#39;</span></span><span class='comma'>,</span> <span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_content'>_</span><span class='tstring_end'>&#39;</span></span><span class='rparen'>)</span><span class='period'>.</span><span class='id identifier rubyid_gsub'>gsub</span><span class='lparen'>(</span><span class='tstring'><span class='regexp_beg'>/</span><span class='tstring_content'>_+</span><span class='regexp_end'>/</span></span><span class='comma'>,</span> <span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_content'>_</span><span class='tstring_end'>&#39;</span></span><span class='rparen'>)</span>
@@ -929,8 +1202,8 @@
   <strong>This method is part of a private API.</strong>
   You should avoid using this method if possible, as it may be removed or be changed in the future.
 </p>
-<p>Validates that the value is an allowed type and converts it.</p>
-<p>Allowed types are Integer, String, nil, true, and false.</p>
+<p>Validates that a value is an allowed type (Integer, String, nil, true, or false).
+Raises an error with details if validation fails.</p>
 
   </div>
 </div>
@@ -943,12 +1216,12 @@
         <span class='name'>key</span>
       
       
-        <span class='type'>(<tt><span class='object_link'><a href="../../String.html" title="String (class)">String</a></span></tt>)</span>
+        <span class='type'>(<tt><span class='object_link'><a href="../../String.html" title="String (class)">String</a></span></tt>, <tt>Symbol</tt>)</span>
       
       
       
         &mdash;
-        <div class='inline'><p>the key being set (used only in error messages)</p></div>
+        <div class='inline'><p>the key (used only in error messages)</p></div>
       
     </li>
   
@@ -979,7 +1252,7 @@
       
       
         &mdash;
-        <div class='inline'><p>the converted value</p></div>
+        <div class='inline'><p>the coerced value via _value()</p></div>
       
     </li>
   
@@ -1007,13 +1280,13 @@
       <pre class="lines">
 
 
-259
-260
-261
-262</pre>
+295
+296
+297
+298</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'documented/gemstone/infomon.rb', line 259</span>
+      <pre class="code"><span class="info file"># File 'documented/gemstone/infomon.rb', line 295</span>
 
 <span class='kw'>def</span> <span class='kw'>self</span><span class='period'>.</span><span class='id identifier rubyid__validate!'>_validate!</span><span class='lparen'>(</span><span class='id identifier rubyid_key'>key</span><span class='comma'>,</span> <span class='id identifier rubyid_value'>value</span><span class='rparen'>)</span>
   <span class='kw'>return</span> <span class='kw'>self</span><span class='period'>.</span><span class='id identifier rubyid__value'>_value</span><span class='lparen'>(</span><span class='id identifier rubyid_value'>value</span><span class='rparen'>)</span> <span class='kw'>if</span> <span class='const'><span class='object_link'><a href="#AllowedTypes-constant" title="Lich::Gemstone::Infomon::AllowedTypes (constant)">AllowedTypes</a></span></span><span class='period'>.</span><span class='id identifier rubyid_include?'>include?</span><span class='lparen'>(</span><span class='id identifier rubyid_value'>value</span><span class='period'>.</span><span class='id identifier rubyid_class'>class</span><span class='rparen'>)</span>
@@ -1027,7 +1300,7 @@
       <div class="method_details ">
   <h3 class="signature " id="_value-class_method">
   
-    .<strong>_value</strong>(val)  &#x21d2; <tt>Boolean</tt>, ... 
+    .<strong>_value</strong>(val)  &#x21d2; <tt><span class='object_link'><a href="../../String.html" title="String (class)">String</a></span></tt>, ... 
   
 
   
@@ -1039,22 +1312,13 @@
   <strong>This method is part of a private API.</strong>
   You should avoid using this method if possible, as it may be removed or be changed in the future.
 </p>
-<p>Converts string boolean literals to their boolean type; passes through other values.</p>
+<p>Coerces a value to its canonical type: converts string &quot;true&quot; to true,
+string &quot;false&quot; to false, and returns other values unchanged.</p>
 
   </div>
 </div>
 <div class="tags">
-  
-  <div class="examples">
-    <h4 class="tag_title">Examples:</h4>
-    
-      
-      <pre class="example code"><code><span class='const'><span class='object_link'><a href="" title="Lich::Gemstone::Infomon (module)">Infomon</a></span></span><span class='period'>.</span><span class='id identifier rubyid__value'>_value</span><span class='lparen'>(</span><span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>true</span><span class='tstring_end'>&quot;</span></span><span class='rparen'>)</span> <span class='comment'>#=&gt; true
-</span><span class='const'><span class='object_link'><a href="" title="Lich::Gemstone::Infomon (module)">Infomon</a></span></span><span class='period'>.</span><span class='id identifier rubyid__value'>_value</span><span class='lparen'>(</span><span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>false</span><span class='tstring_end'>&quot;</span></span><span class='rparen'>)</span> <span class='comment'>#=&gt; false
-</span><span class='const'><span class='object_link'><a href="" title="Lich::Gemstone::Infomon (module)">Infomon</a></span></span><span class='period'>.</span><span class='id identifier rubyid__value'>_value</span><span class='lparen'>(</span><span class='int'>42</span><span class='rparen'>)</span> <span class='comment'>#=&gt; 42</span></code></pre>
-    
-  </div>
-<p class="tag_title">Parameters:</p>
+  <p class="tag_title">Parameters:</p>
 <ul class="param">
   
     <li>
@@ -1062,12 +1326,12 @@
         <span class='name'>val</span>
       
       
-        <span class='type'>(<tt><span class='object_link'><a href="../../String.html" title="String (class)">String</a></span></tt>, <tt>Integer</tt>, <tt>Boolean</tt>, <tt>nil</tt>)</span>
+        <span class='type'>(<tt><span class='object_link'><a href="../../String.html" title="String (class)">String</a></span></tt>, <tt>Boolean</tt>, <tt>Integer</tt>, <tt>nil</tt>)</span>
       
       
       
         &mdash;
-        <div class='inline'><p>the value to convert</p></div>
+        <div class='inline'><p>the input value</p></div>
       
     </li>
   
@@ -1079,12 +1343,12 @@
     <li>
       
       
-        <span class='type'>(<tt>Boolean</tt>, <tt><span class='object_link'><a href="../../String.html" title="String (class)">String</a></span></tt>, <tt>Integer</tt>, <tt>nil</tt>)</span>
+        <span class='type'>(<tt><span class='object_link'><a href="../../String.html" title="String (class)">String</a></span></tt>, <tt>Boolean</tt>, <tt>Integer</tt>, <tt>nil</tt>)</span>
       
       
       
         &mdash;
-        <div class='inline'><p>the converted value</p></div>
+        <div class='inline'><p>the coerced value</p></div>
       
     </li>
   
@@ -1096,19 +1360,216 @@
       <pre class="lines">
 
 
-243
-244
-245
-246
-247</pre>
+280
+281
+282
+283
+284</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'documented/gemstone/infomon.rb', line 243</span>
+      <pre class="code"><span class="info file"># File 'documented/gemstone/infomon.rb', line 280</span>
 
 <span class='kw'>def</span> <span class='kw'>self</span><span class='period'>.</span><span class='id identifier rubyid__value'>_value</span><span class='lparen'>(</span><span class='id identifier rubyid_val'>val</span><span class='rparen'>)</span>
   <span class='kw'>return</span> <span class='kw'>true</span> <span class='kw'>if</span> <span class='id identifier rubyid_val'>val</span><span class='period'>.</span><span class='id identifier rubyid_to_s'>to_s</span> <span class='op'>==</span> <span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>true</span><span class='tstring_end'>&quot;</span></span>
   <span class='kw'>return</span> <span class='kw'>false</span> <span class='kw'>if</span> <span class='id identifier rubyid_val'>val</span><span class='period'>.</span><span class='id identifier rubyid_to_s'>to_s</span> <span class='op'>==</span> <span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>false</span><span class='tstring_end'>&quot;</span></span>
   <span class='kw'>return</span> <span class='id identifier rubyid_val'>val</span>
+<span class='kw'>end</span></pre>
+    </td>
+  </tr>
+</table>
+</div>
+    
+      <div class="method_details ">
+  <h3 class="signature " id="attempt_write-class_method">
+  
+    .<strong>attempt_write</strong>(item)  &#x21d2; <tt>Object</tt> 
+  
+
+  
+
+  
+</h3><div class="docstring">
+  <div class="discussion">
+    <p>One attempt at one pending write (the head of @deferred). Returns :ok, :busy (keep
+it pending, back off), :failed (drop it; its keys are marked unpersisted so a later
+set retries) or :stale (reset! cleared it while this thread waited for the mutex).</p>
+
+  </div>
+</div>
+<div class="tags">
+  
+
+</div><table class="source_code">
+  <tr>
+    <td>
+      <pre class="lines">
+
+
+553
+554
+555
+556
+557
+558
+559
+560
+561
+562
+563
+564
+565
+566
+567
+568
+569
+570
+571
+572
+573
+574
+575
+576
+577
+578
+579
+580
+581
+582
+583
+584
+585
+586
+587
+588
+589
+590
+591
+592
+593
+594
+595
+596
+597
+598
+599
+600
+601
+602
+603
+604
+605
+606</pre>
+    </td>
+    <td>
+      <pre class="code"><span class="info file"># File 'documented/gemstone/infomon.rb', line 553</span>
+
+<span class='kw'>def</span> <span class='kw'>self</span><span class='period'>.</span><span class='id identifier rubyid_attempt_write'>attempt_write</span><span class='lparen'>(</span><span class='id identifier rubyid_item'>item</span><span class='rparen'>)</span>
+  <span class='id identifier rubyid_sql'>sql</span><span class='comma'>,</span> <span class='id identifier rubyid_keys'>keys</span> <span class='op'>=</span> <span class='id identifier rubyid_item'>item</span>
+  <span class='id identifier rubyid_write_error'>write_error</span> <span class='op'>=</span> <span class='kw'>nil</span>
+  <span class='id identifier rubyid_report_in_game'>report_in_game</span> <span class='op'>=</span> <span class='kw'>false</span>
+  <span class='id identifier rubyid_busy'>busy</span> <span class='op'>=</span> <span class='kw'>false</span>
+  <span class='id identifier rubyid_stale'>stale</span> <span class='op'>=</span> <span class='kw'>false</span>
+  <span class='const'><span class='object_link'><a href="" title="Lich::Gemstone::Infomon (module)">Infomon</a></span></span><span class='period'>.</span><span class='id identifier rubyid_mutex'><span class='object_link'><a href="#mutex-class_method" title="Lich::Gemstone::Infomon.mutex (method)">mutex</a></span></span><span class='period'>.</span><span class='id identifier rubyid_synchronize'>synchronize</span> <span class='kw'>do</span>
+    <span class='comment'># reset! clears @deferred and rebuilds the table under this mutex. If it ran
+</span>    <span class='comment'># while this thread waited here, the write was for the dropped table and must
+</span>    <span class='comment'># not land in the new one.
+</span>    <span class='id identifier rubyid_stale'>stale</span> <span class='op'>=</span> <span class='op'>!</span><span class='ivar'>@deferred_lock</span><span class='period'>.</span><span class='id identifier rubyid_synchronize'>synchronize</span> <span class='lbrace'>{</span> <span class='ivar'>@deferred</span><span class='period'>.</span><span class='id identifier rubyid_first'>first</span><span class='period'>.</span><span class='id identifier rubyid_equal?'>equal?</span><span class='lparen'>(</span><span class='id identifier rubyid_item'>item</span><span class='rparen'>)</span> <span class='rbrace'>}</span>
+    <span class='kw'>next</span> <span class='kw'>if</span> <span class='id identifier rubyid_stale'>stale</span>
+
+    <span class='kw'>begin</span>
+      <span class='const'><span class='object_link'><a href="" title="Lich::Gemstone::Infomon (module)">Infomon</a></span></span><span class='period'>.</span><span class='id identifier rubyid_db'><span class='object_link'><a href="#db-class_method" title="Lich::Gemstone::Infomon.db (method)">db</a></span></span><span class='period'>.</span><span class='id identifier rubyid_run'>run</span><span class='lparen'>(</span><span class='id identifier rubyid_sql'>sql</span><span class='rparen'>)</span>
+      <span class='comment'># Safe to clear: the queue is FIFO, so any later write for these keys
+</span>      <span class='comment'># runs after this and re-marks them if it fails.
+</span>      <span class='id identifier rubyid_keys'>keys</span><span class='period'>.</span><span class='id identifier rubyid_each'>each</span> <span class='lbrace'>{</span> <span class='op'>|</span><span class='id identifier rubyid_key'>key</span><span class='op'>|</span> <span class='ivar'>@unpersisted</span><span class='period'>.</span><span class='id identifier rubyid_delete'>delete</span><span class='lparen'>(</span><span class='id identifier rubyid_key'>key</span><span class='rparen'>)</span> <span class='rbrace'>}</span>
+      <span class='ivar'>@failure_reported</span> <span class='op'>=</span> <span class='kw'>false</span>
+      <span class='ivar'>@busy_until</span> <span class='op'>=</span> <span class='kw'>nil</span>
+      <span class='ivar'>@busy_backoff</span> <span class='op'>=</span> <span class='kw'>nil</span>
+    <span class='kw'>rescue</span> <span class='const'>StandardError</span> <span class='op'>=&gt;</span> <span class='id identifier rubyid_e'><span class='object_link'><a href="../../top-level-namespace.html#e-instance_method" title="#e (method)">e</a></span></span>
+      <span class='comment'># Keep the cached value (Infomon&#39;s view of the game) and mark the keys so
+</span>      <span class='comment'># the next set/upsert_batch of the same value is retried instead of a :noop.
+</span>      <span class='id identifier rubyid_report_in_game'>report_in_game</span> <span class='op'>=</span> <span class='op'>!</span><span class='ivar'>@failure_reported</span>
+      <span class='ivar'>@failure_reported</span> <span class='op'>=</span> <span class='kw'>true</span>
+      <span class='id identifier rubyid_keys'>keys</span><span class='period'>.</span><span class='id identifier rubyid_each'>each</span> <span class='lbrace'>{</span> <span class='op'>|</span><span class='id identifier rubyid_key'>key</span><span class='op'>|</span> <span class='ivar'>@unpersisted</span><span class='lbracket'>[</span><span class='id identifier rubyid_key'>key</span><span class='rbracket'>]</span> <span class='op'>=</span> <span class='kw'>true</span> <span class='rbrace'>}</span>
+      <span class='id identifier rubyid_write_error'>write_error</span> <span class='op'>=</span> <span class='id identifier rubyid_e'><span class='object_link'><a href="../../top-level-namespace.html#e-instance_method" title="#e (method)">e</a></span></span>
+      <span class='kw'>if</span> <span class='kw'>self</span><span class='period'>.</span><span class='id identifier rubyid_busy_error?'>busy_error?</span><span class='lparen'>(</span><span class='id identifier rubyid_e'><span class='object_link'><a href="../../top-level-namespace.html#e-instance_method" title="#e (method)">e</a></span></span><span class='rparen'>)</span>
+        <span class='id identifier rubyid_busy'>busy</span> <span class='op'>=</span> <span class='kw'>true</span>
+        <span class='id identifier rubyid_backoff'>backoff</span> <span class='op'>=</span> <span class='ivar'>@busy_backoff</span> <span class='op'>||</span> <span class='const'><span class='object_link'><a href="#BUSY_BACKOFF_START_S-constant" title="Lich::Gemstone::Infomon::BUSY_BACKOFF_START_S (constant)">BUSY_BACKOFF_START_S</a></span></span>
+        <span class='ivar'>@busy_until</span> <span class='op'>=</span> <span class='kw'>self</span><span class='period'>.</span><span class='id identifier rubyid_monotonic_now'>monotonic_now</span> <span class='op'>+</span> <span class='id identifier rubyid_backoff'>backoff</span>
+        <span class='ivar'>@busy_backoff</span> <span class='op'>=</span> <span class='lbracket'>[</span><span class='id identifier rubyid_backoff'>backoff</span> <span class='op'>*</span> <span class='int'>2</span><span class='comma'>,</span> <span class='const'><span class='object_link'><a href="#BUSY_BACKOFF_MAX_S-constant" title="Lich::Gemstone::Infomon::BUSY_BACKOFF_MAX_S (constant)">BUSY_BACKOFF_MAX_S</a></span></span><span class='rbracket'>]</span><span class='period'>.</span><span class='id identifier rubyid_min'>min</span>
+      <span class='kw'>end</span>
+    <span class='kw'>end</span>
+  <span class='kw'>end</span>
+  <span class='kw'>return</span> <span class='symbol'>:stale</span> <span class='kw'>if</span> <span class='id identifier rubyid_stale'>stale</span>
+  <span class='kw'>return</span> <span class='symbol'>:ok</span> <span class='kw'>unless</span> <span class='id identifier rubyid_write_error'>write_error</span>
+
+  <span class='comment'># Reported after releasing the DB mutex so a slow client write can&#39;t hold it.
+</span>  <span class='comment'># The game window gets one short line per failure streak (a streak ends at
+</span>  <span class='comment'># the next successful write); the log gets every failure in full.
+</span>  <span class='kw'>if</span> <span class='id identifier rubyid_report_in_game'>report_in_game</span>
+    <span class='kw'>if</span> <span class='id identifier rubyid_busy'>busy</span>
+      <span class='id identifier rubyid_respond'><span class='object_link'><a href="../../top-level-namespace.html#respond-instance_method" title="#respond (method)">respond</a></span></span> <span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>--- Lich: warning: Infomon database is busy (locked by another Lich session); writes are delayed and will be retried</span><span class='tstring_end'>&quot;</span></span>
+    <span class='kw'>else</span>
+      <span class='id identifier rubyid_shown'>shown</span> <span class='op'>=</span> <span class='id identifier rubyid_keys'>keys</span><span class='period'>.</span><span class='id identifier rubyid_first'>first</span><span class='lparen'>(</span><span class='int'>3</span><span class='rparen'>)</span><span class='period'>.</span><span class='id identifier rubyid_join'>join</span><span class='lparen'>(</span><span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_content'>, </span><span class='tstring_end'>&#39;</span></span><span class='rparen'>)</span>
+      <span class='id identifier rubyid_shown'>shown</span> <span class='op'>+=</span> <span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_content'>, ...</span><span class='tstring_end'>&#39;</span></span> <span class='kw'>if</span> <span class='id identifier rubyid_keys'>keys</span><span class='period'>.</span><span class='id identifier rubyid_size'>size</span> <span class='op'>&gt;</span> <span class='int'>3</span>
+      <span class='id identifier rubyid_respond'><span class='object_link'><a href="../../top-level-namespace.html#respond-instance_method" title="#respond (method)">respond</a></span></span> <span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>--- Lich: error: Infomon write failed for </span><span class='embexpr_beg'>#{</span><span class='id identifier rubyid_keys'>keys</span><span class='period'>.</span><span class='id identifier rubyid_size'>size</span><span class='embexpr_end'>}</span><span class='tstring_content'> key(s) (</span><span class='embexpr_beg'>#{</span><span class='id identifier rubyid_shown'>shown</span><span class='embexpr_end'>}</span><span class='tstring_content'>): </span><span class='embexpr_beg'>#{</span><span class='id identifier rubyid_write_error'>write_error</span><span class='period'>.</span><span class='id identifier rubyid_message'>message</span><span class='embexpr_end'>}</span><span class='tstring_end'>&quot;</span></span>
+    <span class='kw'>end</span>
+  <span class='kw'>end</span>
+  <span class='const'><span class='object_link'><a href="../../Lich.html" title="Lich (module)">Lich</a></span></span><span class='period'>.</span><span class='id identifier rubyid_log'><span class='object_link'><a href="../../Lich.html#log-class_method" title="Lich.log (method)">log</a></span></span> <span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>error: Infomon write </span><span class='embexpr_beg'>#{</span><span class='id identifier rubyid_busy'>busy</span> <span class='op'>?</span> <span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_content'>deferred (database busy)</span><span class='tstring_end'>&#39;</span></span> <span class='op'>:</span> <span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_content'>failed</span><span class='tstring_end'>&#39;</span></span><span class='embexpr_end'>}</span><span class='tstring_content'> for </span><span class='embexpr_beg'>#{</span><span class='id identifier rubyid_keys'>keys</span><span class='period'>.</span><span class='id identifier rubyid_join'>join</span><span class='lparen'>(</span><span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_content'>, </span><span class='tstring_end'>&#39;</span></span><span class='rparen'>)</span><span class='embexpr_end'>}</span><span class='tstring_content'>: </span><span class='embexpr_beg'>#{</span><span class='id identifier rubyid_write_error'>write_error</span><span class='period'>.</span><span class='id identifier rubyid_class'>class</span><span class='embexpr_end'>}</span><span class='tstring_content'>: </span><span class='embexpr_beg'>#{</span><span class='id identifier rubyid_write_error'>write_error</span><span class='period'>.</span><span class='id identifier rubyid_message'>message</span><span class='embexpr_end'>}</span><span class='tstring_content'>\n\t</span><span class='embexpr_beg'>#{</span><span class='id identifier rubyid_write_error'>write_error</span><span class='period'>.</span><span class='id identifier rubyid_backtrace'>backtrace</span><span class='period'>.</span><span class='id identifier rubyid_join'>join</span><span class='lparen'>(</span><span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>\n\t</span><span class='tstring_end'>&quot;</span></span><span class='rparen'>)</span><span class='embexpr_end'>}</span><span class='tstring_end'>&quot;</span></span>
+  <span class='id identifier rubyid_busy'>busy</span> <span class='op'>?</span> <span class='symbol'>:busy</span> <span class='op'>:</span> <span class='symbol'>:failed</span>
+<span class='kw'>end</span></pre>
+    </td>
+  </tr>
+</table>
+</div>
+    
+      <div class="method_details ">
+  <h3 class="signature " id="busy_error?-class_method">
+  
+    .<strong>busy_error?</strong>(error)  &#x21d2; <tt>Boolean</tt> 
+  
+
+  
+
+  
+</h3><div class="docstring">
+  <div class="discussion">
+    <p>True when the failure is SQLite's &quot;database is locked&quot; (Sequel wraps it).</p>
+
+  </div>
+</div>
+<div class="tags">
+  
+<p class="tag_title">Returns:</p>
+<ul class="return">
+  
+    <li>
+      
+      
+        <span class='type'>(<tt>Boolean</tt>)</span>
+      
+      
+      
+    </li>
+  
+</ul>
+
+</div><table class="source_code">
+  <tr>
+    <td>
+      <pre class="lines">
+
+
+480
+481
+482
+483</pre>
+    </td>
+    <td>
+      <pre class="code"><span class="info file"># File 'documented/gemstone/infomon.rb', line 480</span>
+
+<span class='kw'>def</span> <span class='kw'>self</span><span class='period'>.</span><span class='id identifier rubyid_busy_error?'>busy_error?</span><span class='lparen'>(</span><span class='id identifier rubyid_error'>error</span><span class='rparen'>)</span>
+  <span class='kw'>defined?</span><span class='lparen'>(</span><span class='op'>::</span><span class='const'>SQLite3</span><span class='op'>::</span><span class='const'>BusyException</span><span class='rparen'>)</span> <span class='op'>&amp;&amp;</span>
+    <span class='lparen'>(</span><span class='id identifier rubyid_error'>error</span><span class='period'>.</span><span class='id identifier rubyid_is_a?'>is_a?</span><span class='lparen'>(</span><span class='op'>::</span><span class='const'>SQLite3</span><span class='op'>::</span><span class='const'>BusyException</span><span class='rparen'>)</span> <span class='op'>||</span> <span class='id identifier rubyid_error'>error</span><span class='period'>.</span><span class='id identifier rubyid_cause'>cause</span><span class='period'>.</span><span class='id identifier rubyid_is_a?'>is_a?</span><span class='lparen'>(</span><span class='op'>::</span><span class='const'>SQLite3</span><span class='op'>::</span><span class='const'>BusyException</span><span class='rparen'>)</span><span class='rparen'>)</span>
 <span class='kw'>end</span></pre>
     </td>
   </tr>
@@ -1126,7 +1587,7 @@
   
 </h3><div class="docstring">
   <div class="discussion">
-    <p>Returns the in-memory cache of all persisted key-value pairs for the character.</p>
+    <p>Returns the in-memory cache of key-value pairs.</p>
 
   </div>
 </div>
@@ -1142,9 +1603,6 @@
       
       
       
-        &mdash;
-        <div class='inline'><p>the cache object</p></div>
-      
     </li>
   
 </ul>
@@ -1155,12 +1613,12 @@
       <pre class="lines">
 
 
-58
-59
-60</pre>
+83
+84
+85</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'documented/gemstone/infomon.rb', line 58</span>
+      <pre class="code"><span class="info file"># File 'documented/gemstone/infomon.rb', line 83</span>
 
 <span class='kw'>def</span> <span class='kw'>self</span><span class='period'>.</span><span class='id identifier rubyid_cache'>cache</span>
   <span class='ivar'>@cache</span>
@@ -1185,8 +1643,9 @@
   <strong>This method is part of a private API.</strong>
   You should avoid using this method if possible, as it may be removed or be changed in the future.
 </p>
-<p class="note returns_void">This method returns an undefined value.</p><p>Populates the cache from the database, once per character session.</p>
-<p>Sleeps briefly if the character name has not yet loaded. Sets @cache_loaded to true.</p>
+<p class="note returns_void">This method returns an undefined value.</p><p>Populates the in-memory cache from the database, excluding keys with pending writes.
+Called automatically before the first get() on a key; subsequent calls are a no-op.
+Pending writes take precedence over disk values (a pending delete returns nil).</p>
 
   </div>
 </div>
@@ -1199,22 +1658,32 @@
       <pre class="lines">
 
 
-212
-213
-214
-215
-216
-217
-218</pre>
+249
+250
+251
+252
+253
+254
+255
+256
+257
+258
+259
+260</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'documented/gemstone/infomon.rb', line 212</span>
+      <pre class="code"><span class="info file"># File 'documented/gemstone/infomon.rb', line 249</span>
 
 <span class='kw'>def</span> <span class='kw'>self</span><span class='period'>.</span><span class='id identifier rubyid_cache_load'>cache_load</span>
   <span class='id identifier rubyid_sleep'>sleep</span><span class='lparen'>(</span><span class='float'>0.01</span><span class='rparen'>)</span> <span class='kw'>if</span> <span class='const'>XMLData</span><span class='period'>.</span><span class='id identifier rubyid_name'>name</span><span class='period'>.</span><span class='id identifier rubyid_empty?'>empty?</span>
   <span class='id identifier rubyid_dataset'>dataset</span> <span class='op'>=</span> <span class='const'><span class='object_link'><a href="" title="Lich::Gemstone::Infomon (module)">Infomon</a></span></span><span class='period'>.</span><span class='id identifier rubyid_table'><span class='object_link'><a href="#table-class_method" title="Lich::Gemstone::Infomon.table (method)">table</a></span></span>
   <span class='id identifier rubyid_h'>h</span> <span class='op'>=</span> <span class='id identifier rubyid_dataset'>dataset</span><span class='period'>.</span><span class='id identifier rubyid_map'>map</span><span class='lparen'>(</span><span class='symbol'>:key</span><span class='rparen'>)</span><span class='period'>.</span><span class='id identifier rubyid_zip'>zip</span><span class='lparen'>(</span><span class='id identifier rubyid_dataset'>dataset</span><span class='period'>.</span><span class='id identifier rubyid_map'>map</span><span class='lparen'>(</span><span class='symbol'>:value</span><span class='rparen'>)</span><span class='rparen'>)</span><span class='period'>.</span><span class='id identifier rubyid_to_h'>to_h</span>
-  <span class='kw'>self</span><span class='period'>.</span><span class='id identifier rubyid_cache'>cache</span><span class='period'>.</span><span class='id identifier rubyid_merge!'>merge!</span><span class='lparen'>(</span><span class='id identifier rubyid_h'>h</span><span class='rparen'>)</span>
+  <span class='comment'># Disk only fills keys this session hasn&#39;t touched. A cached value was set this
+</span>  <span class='comment'># session, so it is newer than the row, even if its write is still queued or held
+</span>  <span class='comment'># back while the database is busy; a key with a deferred write and no cached
+</span>  <span class='comment'># value is a pending delete!.
+</span>  <span class='id identifier rubyid_pending'>pending</span> <span class='op'>=</span> <span class='ivar'>@deferred_lock</span><span class='period'>.</span><span class='id identifier rubyid_synchronize'>synchronize</span> <span class='lbrace'>{</span> <span class='ivar'>@deferred</span><span class='period'>.</span><span class='id identifier rubyid_flat_map'>flat_map</span> <span class='lbrace'>{</span> <span class='op'>|</span><span class='id identifier rubyid__sql'>_sql</span><span class='comma'>,</span> <span class='id identifier rubyid_keys'>keys</span><span class='op'>|</span> <span class='id identifier rubyid_keys'>keys</span> <span class='rbrace'>}</span> <span class='rbrace'>}</span><span class='period'>.</span><span class='id identifier rubyid_to_h'>to_h</span> <span class='lbrace'>{</span> <span class='op'>|</span><span class='id identifier rubyid_key'>key</span><span class='op'>|</span> <span class='lbracket'>[</span><span class='id identifier rubyid_key'>key</span><span class='comma'>,</span> <span class='kw'>true</span><span class='rbracket'>]</span> <span class='rbrace'>}</span>
+  <span class='id identifier rubyid_h'>h</span><span class='period'>.</span><span class='id identifier rubyid_each'>each</span> <span class='lbrace'>{</span> <span class='op'>|</span><span class='id identifier rubyid_key'>key</span><span class='comma'>,</span> <span class='id identifier rubyid_value'>value</span><span class='op'>|</span> <span class='kw'>self</span><span class='period'>.</span><span class='id identifier rubyid_cache'>cache</span><span class='period'>.</span><span class='id identifier rubyid_put'>put</span><span class='lparen'>(</span><span class='id identifier rubyid_key'>key</span><span class='comma'>,</span> <span class='id identifier rubyid_value'>value</span><span class='rparen'>)</span> <span class='kw'>unless</span> <span class='kw'>self</span><span class='period'>.</span><span class='id identifier rubyid_cache'>cache</span><span class='period'>.</span><span class='id identifier rubyid_include?'>include?</span><span class='lparen'>(</span><span class='id identifier rubyid_key'>key</span><span class='rparen'>)</span> <span class='op'>||</span> <span class='id identifier rubyid_pending'>pending</span><span class='period'>.</span><span class='id identifier rubyid_key?'>key?</span><span class='lparen'>(</span><span class='id identifier rubyid_key'>key</span><span class='rparen'>)</span> <span class='rbrace'>}</span>
   <span class='ivar'>@cache_loaded</span> <span class='op'>=</span> <span class='kw'>true</span>
 <span class='kw'>end</span></pre>
     </td>
@@ -1237,7 +1706,8 @@
   <strong>This method is part of a private API.</strong>
   You should avoid using this method if possible, as it may be removed or be changed in the future.
 </p>
-<p class="note returns_void">This method returns an undefined value.</p><p>Raises an error if the character name has not yet loaded from XMLData.</p>
+<p class="note returns_void">This method returns an undefined value.</p><p>Validates that the character name has been loaded from the game server.
+Raises an error and prints the backtrace if XMLData.name is not yet available.</p>
 
   </div>
 </div>
@@ -1266,14 +1736,14 @@
       <pre class="lines">
 
 
-135
-136
-137
-138
-139</pre>
+166
+167
+168
+169
+170</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'documented/gemstone/infomon.rb', line 135</span>
+      <pre class="code"><span class="info file"># File 'documented/gemstone/infomon.rb', line 166</span>
 
 <span class='kw'>def</span> <span class='kw'>self</span><span class='period'>.</span><span class='id identifier rubyid_context!'>context!</span>
   <span class='kw'>return</span> <span class='kw'>unless</span> <span class='const'>XMLData</span><span class='period'>.</span><span class='id identifier rubyid_name'>name</span><span class='period'>.</span><span class='id identifier rubyid_empty?'>empty?</span> <span class='kw'>or</span> <span class='const'>XMLData</span><span class='period'>.</span><span class='id identifier rubyid_name'>name</span><span class='period'>.</span><span class='id identifier rubyid_nil?'>nil?</span>
@@ -1296,11 +1766,7 @@
   
 </h3><div class="docstring">
   <div class="discussion">
-    <p class="note private">
-  <strong>This method is part of a private API.</strong>
-  You should avoid using this method if possible, as it may be removed or be changed in the future.
-</p>
-<p>Returns the current UTC time as a float (seconds since epoch).</p>
+    <p>Returns the current time as a UTC Unix timestamp (seconds since epoch as a float).</p>
 
   </div>
 </div>
@@ -1316,9 +1782,6 @@
       
       
       
-        &mdash;
-        <div class='inline'><p>current time in UTC</p></div>
-      
     </li>
   
 </ul>
@@ -1329,12 +1792,12 @@
       <pre class="lines">
 
 
-126
-127
-128</pre>
+156
+157
+158</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'documented/gemstone/infomon.rb', line 126</span>
+      <pre class="code"><span class="info file"># File 'documented/gemstone/infomon.rb', line 156</span>
 
 <span class='kw'>def</span> <span class='kw'>self</span><span class='period'>.</span><span class='id identifier rubyid_current_timestamp'>current_timestamp</span>
   <span class='const'>Time</span><span class='period'>.</span><span class='id identifier rubyid_now'>now</span><span class='period'>.</span><span class='id identifier rubyid_utc'>utc</span><span class='period'>.</span><span class='id identifier rubyid_to_f'>to_f</span>
@@ -1371,9 +1834,6 @@
       
       
       
-        &mdash;
-        <div class='inline'><p>the SQLite database instance</p></div>
-      
     </li>
   
 </ul>
@@ -1384,12 +1844,12 @@
       <pre class="lines">
 
 
-72
-73
-74</pre>
+97
+98
+99</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'documented/gemstone/infomon.rb', line 72</span>
+      <pre class="code"><span class="info file"># File 'documented/gemstone/infomon.rb', line 97</span>
 
 <span class='kw'>def</span> <span class='kw'>self</span><span class='period'>.</span><span class='id identifier rubyid_db'>db</span>
   <span class='ivar'>@db</span>
@@ -1471,6 +1931,62 @@ version of the infomon data is outdated.</p>
 </div>
     
       <div class="method_details ">
+  <h3 class="signature " id="defer_write-class_method">
+  
+    .<strong>defer_write</strong>(item)  &#x21d2; <tt>Object</tt> 
+  
+
+  
+
+  
+</h3><div class="docstring">
+  <div class="discussion">
+    <p>Adds a write to the pending list; past the cap the oldest are dropped and marked
+unpersisted, like any other failed write.</p>
+
+  </div>
+</div>
+<div class="tags">
+  
+
+</div><table class="source_code">
+  <tr>
+    <td>
+      <pre class="lines">
+
+
+523
+524
+525
+526
+527
+528
+529
+530
+531
+532
+533</pre>
+    </td>
+    <td>
+      <pre class="code"><span class="info file"># File 'documented/gemstone/infomon.rb', line 523</span>
+
+<span class='kw'>def</span> <span class='kw'>self</span><span class='period'>.</span><span class='id identifier rubyid_defer_write'>defer_write</span><span class='lparen'>(</span><span class='id identifier rubyid_item'>item</span><span class='rparen'>)</span>
+  <span class='id identifier rubyid_dropped'>dropped</span> <span class='op'>=</span> <span class='int'>0</span>
+  <span class='ivar'>@deferred_lock</span><span class='period'>.</span><span class='id identifier rubyid_synchronize'>synchronize</span> <span class='kw'>do</span>
+    <span class='ivar'>@deferred</span> <span class='op'>&lt;&lt;</span> <span class='id identifier rubyid_item'>item</span>
+    <span class='kw'>while</span> <span class='ivar'>@deferred</span><span class='period'>.</span><span class='id identifier rubyid_size'>size</span> <span class='op'>&gt;</span> <span class='const'><span class='object_link'><a href="#MAX_DEFERRED_WRITES-constant" title="Lich::Gemstone::Infomon::MAX_DEFERRED_WRITES (constant)">MAX_DEFERRED_WRITES</a></span></span>
+      <span class='ivar'>@deferred</span><span class='period'>.</span><span class='id identifier rubyid_shift'>shift</span><span class='lbracket'>[</span><span class='int'>1</span><span class='rbracket'>]</span><span class='period'>.</span><span class='id identifier rubyid_each'>each</span> <span class='lbrace'>{</span> <span class='op'>|</span><span class='id identifier rubyid_key'>key</span><span class='op'>|</span> <span class='ivar'>@unpersisted</span><span class='lbracket'>[</span><span class='id identifier rubyid_key'>key</span><span class='rbracket'>]</span> <span class='op'>=</span> <span class='kw'>true</span> <span class='rbrace'>}</span>
+      <span class='id identifier rubyid_dropped'>dropped</span> <span class='op'>+=</span> <span class='int'>1</span>
+    <span class='kw'>end</span>
+  <span class='kw'>end</span>
+  <span class='const'><span class='object_link'><a href="../../Lich.html" title="Lich (module)">Lich</a></span></span><span class='period'>.</span><span class='id identifier rubyid_log'><span class='object_link'><a href="../../Lich.html#log-class_method" title="Lich.log (method)">log</a></span></span> <span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>warning: Infomon dropped </span><span class='embexpr_beg'>#{</span><span class='id identifier rubyid_dropped'>dropped</span><span class='embexpr_end'>}</span><span class='tstring_content'> pending write(s) while the database stayed busy</span><span class='tstring_end'>&quot;</span></span> <span class='kw'>if</span> <span class='id identifier rubyid_dropped'>dropped</span> <span class='op'>&gt;</span> <span class='int'>0</span>
+<span class='kw'>end</span></pre>
+    </td>
+  </tr>
+</table>
+</div>
+    
+      <div class="method_details ">
   <h3 class="signature " id="delete!-class_method">
   
     .<strong>delete!</strong>(key)  &#x21d2; <tt>void</tt> 
@@ -1481,7 +1997,7 @@ version of the infomon data is outdated.</p>
   
 </h3><div class="docstring">
   <div class="discussion">
-    <p class="note returns_void">This method returns an undefined value.</p><p>Deletes a key from the cache and queues a database DELETE on the background thread.</p>
+    <p class="note returns_void">This method returns an undefined value.</p><p>Removes a key from the cache and queues a DELETE from the database.</p>
 
   </div>
 </div>
@@ -1491,7 +2007,7 @@ version of the infomon data is outdated.</p>
     <h4 class="tag_title">Examples:</h4>
     
       
-      <pre class="example code"><code><span class='const'><span class='object_link'><a href="" title="Lich::Gemstone::Infomon (module)">Infomon</a></span></span><span class='period'>.</span><span class='id identifier rubyid_delete!'>delete!</span><span class='lparen'>(</span><span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>old_config_key</span><span class='tstring_end'>&quot;</span></span><span class='rparen'>)</span></code></pre>
+      <pre class="example code"><code><span class='const'><span class='object_link'><a href="" title="Lich::Gemstone::Infomon (module)">Infomon</a></span></span><span class='period'>.</span><span class='id identifier rubyid_delete!'>delete!</span><span class='lparen'>(</span><span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_content'>old_setting</span><span class='tstring_end'>&#39;</span></span><span class='rparen'>)</span></code></pre>
     
   </div>
 <p class="tag_title">Parameters:</p>
@@ -1520,19 +2036,78 @@ version of the infomon data is outdated.</p>
       <pre class="lines">
 
 
-393
-394
-395
-396
-397</pre>
+426
+427
+428
+429
+430</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'documented/gemstone/infomon.rb', line 393</span>
+      <pre class="code"><span class="info file"># File 'documented/gemstone/infomon.rb', line 426</span>
 
 <span class='kw'>def</span> <span class='kw'>self</span><span class='period'>.</span><span class='id identifier rubyid_delete!'>delete!</span><span class='lparen'>(</span><span class='id identifier rubyid_key'>key</span><span class='rparen'>)</span>
   <span class='id identifier rubyid_key'>key</span> <span class='op'>=</span> <span class='kw'>self</span><span class='period'>.</span><span class='id identifier rubyid__key'>_key</span><span class='lparen'>(</span><span class='id identifier rubyid_key'>key</span><span class='rparen'>)</span>
   <span class='kw'>self</span><span class='period'>.</span><span class='id identifier rubyid_cache'>cache</span><span class='period'>.</span><span class='id identifier rubyid_delete'>delete</span><span class='lparen'>(</span><span class='id identifier rubyid_key'>key</span><span class='rparen'>)</span>
   <span class='kw'>self</span><span class='period'>.</span><span class='id identifier rubyid_queue'>queue</span> <span class='op'>&lt;&lt;</span> <span class='lbracket'>[</span><span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>DELETE FROM %s WHERE key = (%s);</span><span class='tstring_end'>&quot;</span></span> <span class='op'>%</span> <span class='lbracket'>[</span><span class='kw'>self</span><span class='period'>.</span><span class='id identifier rubyid_db'>db</span><span class='period'>.</span><span class='id identifier rubyid_literal'>literal</span><span class='lparen'>(</span><span class='kw'>self</span><span class='period'>.</span><span class='id identifier rubyid_table_name'>table_name</span><span class='rparen'>)</span><span class='comma'>,</span> <span class='kw'>self</span><span class='period'>.</span><span class='id identifier rubyid_db'>db</span><span class='period'>.</span><span class='id identifier rubyid_literal'>literal</span><span class='lparen'>(</span><span class='id identifier rubyid_key'>key</span><span class='rparen'>)</span><span class='rbracket'>]</span><span class='comma'>,</span> <span class='lbracket'>[</span><span class='id identifier rubyid_key'>key</span><span class='rbracket'>]</span><span class='rbracket'>]</span>
+<span class='kw'>end</span></pre>
+    </td>
+  </tr>
+</table>
+</div>
+    
+      <div class="method_details ">
+  <h3 class="signature " id="drain_writes-class_method">
+  
+    .<strong>drain_writes</strong>  &#x21d2; <tt>Object</tt> 
+  
+
+  
+
+  
+</h3><div class="docstring">
+  <div class="discussion">
+    <p>Runs pending writes in order until one finds the database busy.</p>
+
+  </div>
+</div>
+<div class="tags">
+  
+
+</div><table class="source_code">
+  <tr>
+    <td>
+      <pre class="lines">
+
+
+536
+537
+538
+539
+540
+541
+542
+543
+544
+545
+546
+547
+548</pre>
+    </td>
+    <td>
+      <pre class="code"><span class="info file"># File 'documented/gemstone/infomon.rb', line 536</span>
+
+<span class='kw'>def</span> <span class='kw'>self</span><span class='period'>.</span><span class='id identifier rubyid_drain_writes'>drain_writes</span>
+  <span class='id identifier rubyid_loop'>loop</span> <span class='kw'>do</span>
+    <span class='kw'>return</span> <span class='kw'>if</span> <span class='kw'>self</span><span class='period'>.</span><span class='id identifier rubyid_write_cooling_down?'>write_cooling_down?</span>
+
+    <span class='id identifier rubyid_item'>item</span> <span class='op'>=</span> <span class='ivar'>@deferred_lock</span><span class='period'>.</span><span class='id identifier rubyid_synchronize'>synchronize</span> <span class='lbrace'>{</span> <span class='ivar'>@deferred</span><span class='period'>.</span><span class='id identifier rubyid_first'>first</span> <span class='rbrace'>}</span>
+    <span class='kw'>return</span> <span class='kw'>unless</span> <span class='id identifier rubyid_item'>item</span>
+
+    <span class='id identifier rubyid_outcome'>outcome</span> <span class='op'>=</span> <span class='kw'>self</span><span class='period'>.</span><span class='id identifier rubyid_attempt_write'>attempt_write</span><span class='lparen'>(</span><span class='id identifier rubyid_item'>item</span><span class='rparen'>)</span>
+    <span class='kw'>return</span> <span class='kw'>if</span> <span class='id identifier rubyid_outcome'>outcome</span> <span class='op'>==</span> <span class='symbol'>:busy</span>
+
+    <span class='ivar'>@deferred_lock</span><span class='period'>.</span><span class='id identifier rubyid_synchronize'>synchronize</span> <span class='lbrace'>{</span> <span class='ivar'>@deferred</span><span class='period'>.</span><span class='id identifier rubyid_shift'>shift</span> <span class='kw'>if</span> <span class='ivar'>@deferred</span><span class='period'>.</span><span class='id identifier rubyid_first'>first</span><span class='period'>.</span><span class='id identifier rubyid_equal?'>equal?</span><span class='lparen'>(</span><span class='id identifier rubyid_item'>item</span><span class='rparen'>)</span> <span class='rbrace'>}</span>
+  <span class='kw'>end</span>
 <span class='kw'>end</span></pre>
     </td>
   </tr>
@@ -1550,7 +2125,7 @@ version of the infomon data is outdated.</p>
   
 </h3><div class="docstring">
   <div class="discussion">
-    <p>Returns the file path to the SQLite database.</p>
+    <p>Returns the filesystem path to the SQLite database file.</p>
 
   </div>
 </div>
@@ -1566,9 +2141,6 @@ version of the infomon data is outdated.</p>
       
       
       
-        &mdash;
-        <div class='inline'><p>absolute path to infomon.db</p></div>
-      
     </li>
   
 </ul>
@@ -1579,12 +2151,12 @@ version of the infomon data is outdated.</p>
       <pre class="lines">
 
 
-65
-66
-67</pre>
+90
+91
+92</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'documented/gemstone/infomon.rb', line 65</span>
+      <pre class="code"><span class="info file"># File 'documented/gemstone/infomon.rb', line 90</span>
 
 <span class='kw'>def</span> <span class='kw'>self</span><span class='period'>.</span><span class='id identifier rubyid_file'>file</span>
   <span class='ivar'>@file</span>
@@ -1606,8 +2178,10 @@ version of the infomon data is outdated.</p>
 </h3><div class="docstring">
   <div class="discussion">
     <p>Flush all pending SQL operations and wait for completion.
-This is a barrier that ensures all queued writes have been executed.
-Returns true on success, false on timeout.</p>
+This is a barrier: when it returns, every write queued before it has run,
+except while the database is busy, when some may still be held back for
+retry and have not landed yet (see drain_writes).
+Returns true once the barrier is reached, false on timeout.</p>
 
   </div>
 </div>
@@ -1620,25 +2194,25 @@ Returns true on success, false on timeout.</p>
       <pre class="lines">
 
 
-402
-403
-404
-405
-406
-407
-408
-409
-410
-411
-412
-413
-414
-415
-416
-417</pre>
+437
+438
+439
+440
+441
+442
+443
+444
+445
+446
+447
+448
+449
+450
+451
+452</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'documented/gemstone/infomon.rb', line 402</span>
+      <pre class="code"><span class="info file"># File 'documented/gemstone/infomon.rb', line 437</span>
 
 <span class='kw'>def</span> <span class='kw'>self</span><span class='period'>.</span><span class='id identifier rubyid_flush'>flush</span><span class='lparen'>(</span><span class='label'>timeout_seconds:</span> <span class='int'>5</span><span class='rparen'>)</span>
   <span class='kw'>return</span> <span class='kw'>true</span> <span class='kw'>if</span> <span class='kw'>self</span><span class='period'>.</span><span class='id identifier rubyid_queue'>queue</span><span class='period'>.</span><span class='id identifier rubyid_empty?'>empty?</span>
@@ -1672,10 +2246,10 @@ Returns true on success, false on timeout.</p>
   
 </h3><div class="docstring">
   <div class="discussion">
-    <p>Retrieves the value for a key, loading the cache if needed and flushing pending writes.</p>
-<p>Returns nil if the key does not exist. The cache is consulted first; if the key is not
-cached, the database is queried after flushing the write queue. On database error,
-logs and responds to the game, then returns nil.</p>
+    <p>Retrieves the value for a key, returning nil if not found.
+Loads the cache on first access, then returns cached values for performance.
+If a write for this key is deferred (database busy), returns nil (treats it as a pending delete).
+Flushes the write queue before reading from disk to ensure consistency.</p>
 
   </div>
 </div>
@@ -1685,8 +2259,8 @@ logs and responds to the game, then returns nil.</p>
     <h4 class="tag_title">Examples:</h4>
     
       
-      <pre class="example code"><code><span class='const'><span class='object_link'><a href="" title="Lich::Gemstone::Infomon (module)">Infomon</a></span></span><span class='period'>.</span><span class='id identifier rubyid_set'><span class='object_link'><a href="#set-class_method" title="Lich::Gemstone::Infomon.set (method)">set</a></span></span><span class='lparen'>(</span><span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>level</span><span class='tstring_end'>&quot;</span></span><span class='comma'>,</span> <span class='int'>85</span><span class='rparen'>)</span>
-<span class='const'><span class='object_link'><a href="" title="Lich::Gemstone::Infomon (module)">Infomon</a></span></span><span class='period'>.</span><span class='id identifier rubyid_get'>get</span><span class='lparen'>(</span><span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>level</span><span class='tstring_end'>&quot;</span></span><span class='rparen'>)</span> <span class='comment'>#=&gt; 85</span></code></pre>
+      <pre class="example code"><code><span class='const'><span class='object_link'><a href="" title="Lich::Gemstone::Infomon (module)">Infomon</a></span></span><span class='period'>.</span><span class='id identifier rubyid_set'><span class='object_link'><a href="#set-class_method" title="Lich::Gemstone::Infomon.set (method)">set</a></span></span><span class='lparen'>(</span><span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_content'>favor</span><span class='tstring_end'>&#39;</span></span><span class='comma'>,</span> <span class='int'>100</span><span class='rparen'>)</span>
+<span class='const'><span class='object_link'><a href="" title="Lich::Gemstone::Infomon (module)">Infomon</a></span></span><span class='period'>.</span><span class='id identifier rubyid_get'>get</span><span class='lparen'>(</span><span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_content'>favor</span><span class='tstring_end'>&#39;</span></span><span class='rparen'>)</span> <span class='comment'>#=&gt; 100</span></code></pre>
     
   </div>
 <p class="tag_title">Parameters:</p>
@@ -1719,7 +2293,7 @@ logs and responds to the game, then returns nil.</p>
       
       
         &mdash;
-        <div class='inline'><p>the stored value, or nil if not found</p></div>
+        <div class='inline'><p>the value, or nil if not found</p></div>
       
     </li>
   
@@ -1731,36 +2305,41 @@ logs and responds to the game, then returns nil.</p>
       <pre class="lines">
 
 
-275
-276
-277
-278
-279
-280
-281
-282
-283
-284
-285
-286
-287
-288
-289
-290
-291
-292
-293
-294
-295
-296
-297
-298
-299
-300
-301</pre>
+310
+311
+312
+313
+314
+315
+316
+317
+318
+319
+320
+321
+322
+323
+324
+325
+326
+327
+328
+329
+330
+331
+332
+333
+334
+335
+336
+337
+338
+339
+340
+341</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'documented/gemstone/infomon.rb', line 275</span>
+      <pre class="code"><span class="info file"># File 'documented/gemstone/infomon.rb', line 310</span>
 
 <span class='kw'>def</span> <span class='kw'>self</span><span class='period'>.</span><span class='id identifier rubyid_get'><span class='object_link'><a href="../../top-level-namespace.html#get-instance_method" title="#get (method)">get</a></span></span><span class='lparen'>(</span><span class='id identifier rubyid_key'>key</span><span class='rparen'>)</span>
   <span class='kw'>self</span><span class='period'>.</span><span class='id identifier rubyid_cache_load'>cache_load</span> <span class='kw'>if</span> <span class='op'>!</span><span class='ivar'>@cache_loaded</span>
@@ -1768,6 +2347,11 @@ logs and responds to the game, then returns nil.</p>
   <span class='id identifier rubyid_val'>val</span> <span class='op'>=</span> <span class='kw'>self</span><span class='period'>.</span><span class='id identifier rubyid_cache'>cache</span><span class='period'>.</span><span class='id identifier rubyid_get'>get</span><span class='lparen'>(</span><span class='id identifier rubyid_key'>key</span><span class='rparen'>)</span> <span class='lbrace'>{</span>
     <span class='comment'># Flush queue before reading from DB to ensure we see latest writes
 </span>    <span class='kw'>self</span><span class='period'>.</span><span class='id identifier rubyid_flush'>flush</span>
+    <span class='comment'># A write for this key is still deferred (database busy). A pending set keeps the
+</span>    <span class='comment'># key cached, so this is a pending delete!: the row on disk is about to go, and
+</span>    <span class='comment'># caching it would outlive the DELETE.
+</span>    <span class='kw'>next</span> <span class='kw'>nil</span> <span class='kw'>if</span> <span class='kw'>self</span><span class='period'>.</span><span class='id identifier rubyid_pending_write?'>pending_write?</span><span class='lparen'>(</span><span class='id identifier rubyid_key'>key</span><span class='rparen'>)</span>
+
     <span class='kw'>begin</span>
       <span class='kw'>self</span><span class='period'>.</span><span class='id identifier rubyid_mutex'>mutex</span><span class='period'>.</span><span class='id identifier rubyid_synchronize'>synchronize</span> <span class='kw'>do</span>
         <span class='kw'>begin</span>
@@ -1805,9 +2389,9 @@ logs and responds to the game, then returns nil.</p>
   
 </h3><div class="docstring">
   <div class="discussion">
-    <p>Retrieves the value for a key and coerces it to a boolean.</p>
-<p>True and false values are returned as-is. Integer 1 is treated as true; all other
-values (including 0) are treated as false. Nil is treated as false.</p>
+    <p>Retrieves a boolean value for a key, with lenient type coercion.
+Returns true if the value is true or 1, false otherwise.
+Always returns a boolean (never nil).</p>
 
   </div>
 </div>
@@ -1817,8 +2401,9 @@ values (including 0) are treated as false. Nil is treated as false.</p>
     <h4 class="tag_title">Examples:</h4>
     
       
-      <pre class="example code"><code><span class='const'><span class='object_link'><a href="" title="Lich::Gemstone::Infomon (module)">Infomon</a></span></span><span class='period'>.</span><span class='id identifier rubyid_set'><span class='object_link'><a href="#set-class_method" title="Lich::Gemstone::Infomon.set (method)">set</a></span></span><span class='lparen'>(</span><span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>in_combat</span><span class='tstring_end'>&quot;</span></span><span class='comma'>,</span> <span class='kw'>true</span><span class='rparen'>)</span>
-<span class='const'><span class='object_link'><a href="" title="Lich::Gemstone::Infomon (module)">Infomon</a></span></span><span class='period'>.</span><span class='id identifier rubyid_get_bool'>get_bool</span><span class='lparen'>(</span><span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>in_combat</span><span class='tstring_end'>&quot;</span></span><span class='rparen'>)</span> <span class='comment'>#=&gt; true</span></code></pre>
+      <pre class="example code"><code><span class='const'><span class='object_link'><a href="" title="Lich::Gemstone::Infomon (module)">Infomon</a></span></span><span class='period'>.</span><span class='id identifier rubyid_set'><span class='object_link'><a href="#set-class_method" title="Lich::Gemstone::Infomon.set (method)">set</a></span></span><span class='lparen'>(</span><span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_content'>autoloot</span><span class='tstring_end'>&#39;</span></span><span class='comma'>,</span> <span class='kw'>true</span><span class='rparen'>)</span>
+<span class='const'><span class='object_link'><a href="" title="Lich::Gemstone::Infomon (module)">Infomon</a></span></span><span class='period'>.</span><span class='id identifier rubyid_get_bool'>get_bool</span><span class='lparen'>(</span><span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_content'>autoloot</span><span class='tstring_end'>&#39;</span></span><span class='rparen'>)</span> <span class='comment'>#=&gt; true
+</span><span class='const'><span class='object_link'><a href="" title="Lich::Gemstone::Infomon (module)">Infomon</a></span></span><span class='period'>.</span><span class='id identifier rubyid_get_bool'>get_bool</span><span class='lparen'>(</span><span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_content'>nonexistent</span><span class='tstring_end'>&#39;</span></span><span class='rparen'>)</span> <span class='comment'>#=&gt; false</span></code></pre>
     
   </div>
 <p class="tag_title">Parameters:</p>
@@ -1851,7 +2436,7 @@ values (including 0) are treated as false. Nil is treated as false.</p>
       
       
         &mdash;
-        <div class='inline'><p>true or false</p></div>
+        <div class='inline'><p>true if the value is true or 1; false otherwise</p></div>
       
     </li>
   
@@ -1863,19 +2448,19 @@ values (including 0) are treated as false. Nil is treated as false.</p>
       <pre class="lines">
 
 
-313
-314
-315
-316
-317
-318
-319
-320
-321
-322</pre>
+353
+354
+355
+356
+357
+358
+359
+360
+361
+362</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'documented/gemstone/infomon.rb', line 313</span>
+      <pre class="code"><span class="info file"># File 'documented/gemstone/infomon.rb', line 353</span>
 
 <span class='kw'>def</span> <span class='kw'>self</span><span class='period'>.</span><span class='id identifier rubyid_get_bool'>get_bool</span><span class='lparen'>(</span><span class='id identifier rubyid_key'>key</span><span class='rparen'>)</span>
   <span class='id identifier rubyid_value'>value</span> <span class='op'>=</span> <span class='const'><span class='object_link'><a href="" title="Lich::Gemstone::Infomon (module)">Infomon</a></span></span><span class='period'>.</span><span class='id identifier rubyid_get'><span class='object_link'><a href="#get-class_method" title="Lich::Gemstone::Infomon.get (method)">get</a></span></span><span class='lparen'>(</span><span class='id identifier rubyid_key'>key</span><span class='rparen'>)</span>
@@ -1903,22 +2488,13 @@ values (including 0) are treated as false. Nil is treated as false.</p>
   
 </h3><div class="docstring">
   <div class="discussion">
-    <p>Retrieves the timestamp (in seconds since epoch) when the key was last written.</p>
-<p>Returns nil if the key does not exist or on database error. On error, logs and
-responds to the game.</p>
+    <p>Retrieves the last-updated timestamp for a key (Unix time as float), or nil if not found.
+Does not trigger a cache load; reads directly from the database.</p>
 
   </div>
 </div>
 <div class="tags">
-  
-  <div class="examples">
-    <h4 class="tag_title">Examples:</h4>
-    
-      
-      <pre class="example code"><code><span class='const'><span class='object_link'><a href="" title="Lich::Gemstone::Infomon (module)">Infomon</a></span></span><span class='period'>.</span><span class='id identifier rubyid_get_updated_at'>get_updated_at</span><span class='lparen'>(</span><span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>level</span><span class='tstring_end'>&quot;</span></span><span class='rparen'>)</span> <span class='comment'>#=&gt; 1704067200.5</span></code></pre>
-    
-  </div>
-<p class="tag_title">Parameters:</p>
+  <p class="tag_title">Parameters:</p>
 <ul class="param">
   
     <li>
@@ -1931,7 +2507,7 @@ responds to the game.</p>
       
       
         &mdash;
-        <div class='inline'><p>the key to check</p></div>
+        <div class='inline'><p>the key to look up</p></div>
       
     </li>
   
@@ -1948,7 +2524,7 @@ responds to the game.</p>
       
       
         &mdash;
-        <div class='inline'><p>the last update time in UTC seconds, or nil if not found</p></div>
+        <div class='inline'><p>the Unix timestamp when the key was last written, or nil if not found</p></div>
       
     </li>
   
@@ -1960,26 +2536,26 @@ responds to the game.</p>
       <pre class="lines">
 
 
-333
-334
-335
-336
-337
-338
-339
-340
-341
-342
-343
-344
-345
-346
-347
-348
-349</pre>
+369
+370
+371
+372
+373
+374
+375
+376
+377
+378
+379
+380
+381
+382
+383
+384
+385</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'documented/gemstone/infomon.rb', line 333</span>
+      <pre class="code"><span class="info file"># File 'documented/gemstone/infomon.rb', line 369</span>
 
 <span class='kw'>def</span> <span class='kw'>self</span><span class='period'>.</span><span class='id identifier rubyid_get_updated_at'>get_updated_at</span><span class='lparen'>(</span><span class='id identifier rubyid_key'>key</span><span class='rparen'>)</span>
   <span class='id identifier rubyid_key'>key</span> <span class='op'>=</span> <span class='kw'>self</span><span class='period'>.</span><span class='id identifier rubyid__key'>_key</span><span class='lparen'>(</span><span class='id identifier rubyid_key'>key</span><span class='rparen'>)</span>
@@ -2004,6 +2580,66 @@ responds to the game.</p>
 </div>
     
       <div class="method_details ">
+  <h3 class="signature " id="monotonic_now-class_method">
+  
+    .<strong>monotonic_now</strong>  &#x21d2; <tt>Float</tt> 
+  
+
+  
+
+  
+</h3><div class="docstring">
+  <div class="discussion">
+    <p class="note private">
+  <strong>This method is part of a private API.</strong>
+  You should avoid using this method if possible, as it may be removed or be changed in the future.
+</p>
+<p>Returns the current time as measured by CLOCK_MONOTONIC (not affected by system clock adjustments).
+Used internally for backoff timing when the database is busy.</p>
+
+  </div>
+</div>
+<div class="tags">
+  
+<p class="tag_title">Returns:</p>
+<ul class="return">
+  
+    <li>
+      
+      
+        <span class='type'>(<tt>Float</tt>)</span>
+      
+      
+      
+        &mdash;
+        <div class='inline'><p>seconds since an arbitrary epoch</p></div>
+      
+    </li>
+  
+</ul>
+
+</div><table class="source_code">
+  <tr>
+    <td>
+      <pre class="lines">
+
+
+490
+491
+492</pre>
+    </td>
+    <td>
+      <pre class="code"><span class="info file"># File 'documented/gemstone/infomon.rb', line 490</span>
+
+<span class='kw'>def</span> <span class='kw'>self</span><span class='period'>.</span><span class='id identifier rubyid_monotonic_now'>monotonic_now</span>
+  <span class='const'>Process</span><span class='period'>.</span><span class='id identifier rubyid_clock_gettime'>clock_gettime</span><span class='lparen'>(</span><span class='const'>Process</span><span class='op'>::</span><span class='const'>CLOCK_MONOTONIC</span><span class='rparen'>)</span>
+<span class='kw'>end</span></pre>
+    </td>
+  </tr>
+</table>
+</div>
+    
+      <div class="method_details ">
   <h3 class="signature " id="mutex-class_method">
   
     .<strong>mutex</strong>  &#x21d2; <tt>Mutex</tt> 
@@ -2018,7 +2654,7 @@ responds to the game.</p>
   <strong>This method is part of a private API.</strong>
   You should avoid using this method if possible, as it may be removed or be changed in the future.
 </p>
-<p>Returns the mutex guarding all database and cache operations.</p>
+<p>Returns the mutex protecting database access.</p>
 
   </div>
 </div>
@@ -2034,9 +2670,6 @@ responds to the game.</p>
       
       
       
-        &mdash;
-        <div class='inline'><p>the synchronization lock</p></div>
-      
     </li>
   
 </ul>
@@ -2047,12 +2680,12 @@ responds to the game.</p>
       <pre class="lines">
 
 
-80
-81
-82</pre>
+105
+106
+107</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'documented/gemstone/infomon.rb', line 80</span>
+      <pre class="code"><span class="info file"># File 'documented/gemstone/infomon.rb', line 105</span>
 
 <span class='kw'>def</span> <span class='kw'>self</span><span class='period'>.</span><span class='id identifier rubyid_mutex'>mutex</span>
   <span class='ivar'>@sql_mutex</span>
@@ -2077,8 +2710,8 @@ responds to the game.</p>
   <strong>This method is part of a private API.</strong>
   You should avoid using this method if possible, as it may be removed or be changed in the future.
 </p>
-<p class="note returns_void">This method returns an undefined value.</p><p>Acquires the database mutex if not already held by this thread.</p>
-<p>On error, logs and responds to the game.</p>
+<p class="note returns_void">This method returns an undefined value.</p><p>Acquires the database mutex if not already owned by this thread.
+Logs any errors to the game window and Lich log.</p>
 
   </div>
 </div>
@@ -2091,17 +2724,17 @@ responds to the game.</p>
       <pre class="lines">
 
 
-90
-91
-92
-93
-94
-95
-96
-97</pre>
+114
+115
+116
+117
+118
+119
+120
+121</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'documented/gemstone/infomon.rb', line 90</span>
+      <pre class="code"><span class="info file"># File 'documented/gemstone/infomon.rb', line 114</span>
 
 <span class='kw'>def</span> <span class='kw'>self</span><span class='period'>.</span><span class='id identifier rubyid_mutex_lock'>mutex_lock</span>
   <span class='kw'>begin</span>
@@ -2131,8 +2764,8 @@ responds to the game.</p>
   <strong>This method is part of a private API.</strong>
   You should avoid using this method if possible, as it may be removed or be changed in the future.
 </p>
-<p class="note returns_void">This method returns an undefined value.</p><p>Releases the database mutex if held by this thread.</p>
-<p>On error, logs and responds to the game.</p>
+<p class="note returns_void">This method returns an undefined value.</p><p>Releases the database mutex if owned by this thread.
+Logs any errors to the game window and Lich log.</p>
 
   </div>
 </div>
@@ -2145,17 +2778,17 @@ responds to the game.</p>
       <pre class="lines">
 
 
-105
-106
-107
-108
-109
-110
-111
-112</pre>
+128
+129
+130
+131
+132
+133
+134
+135</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'documented/gemstone/infomon.rb', line 105</span>
+      <pre class="code"><span class="info file"># File 'documented/gemstone/infomon.rb', line 128</span>
 
 <span class='kw'>def</span> <span class='kw'>self</span><span class='period'>.</span><span class='id identifier rubyid_mutex_unlock'>mutex_unlock</span>
   <span class='kw'>begin</span>
@@ -2163,6 +2796,112 @@ responds to the game.</p>
   <span class='kw'>rescue</span> <span class='const'>StandardError</span>
     <span class='id identifier rubyid_respond'><span class='object_link'><a href="../../top-level-namespace.html#respond-instance_method" title="#respond (method)">respond</a></span></span> <span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>--- Lich: error: Infomon.mutex_unlock: </span><span class='embexpr_beg'>#{</span><span class='gvar'>$!</span><span class='embexpr_end'>}</span><span class='tstring_end'>&quot;</span></span>
     <span class='const'><span class='object_link'><a href="../../Lich.html" title="Lich (module)">Lich</a></span></span><span class='period'>.</span><span class='id identifier rubyid_log'><span class='object_link'><a href="../../Lich.html#log-class_method" title="Lich.log (method)">log</a></span></span> <span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>error: Infomon.mutex_unlock: </span><span class='embexpr_beg'>#{</span><span class='gvar'>$!</span><span class='embexpr_end'>}</span><span class='tstring_content'>\n\t</span><span class='embexpr_beg'>#{</span><span class='gvar'>$!</span><span class='period'>.</span><span class='id identifier rubyid_backtrace'>backtrace</span><span class='period'>.</span><span class='id identifier rubyid_join'>join</span><span class='lparen'>(</span><span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>\n\t</span><span class='tstring_end'>&quot;</span></span><span class='rparen'>)</span><span class='embexpr_end'>}</span><span class='tstring_end'>&quot;</span></span>
+  <span class='kw'>end</span>
+<span class='kw'>end</span></pre>
+    </td>
+  </tr>
+</table>
+</div>
+    
+      <div class="method_details ">
+  <h3 class="signature " id="next_queue_item-class_method">
+  
+    .<strong>next_queue_item</strong>  &#x21d2; <tt>Object</tt> 
+  
+
+  
+
+  
+</h3><div class="docstring">
+  <div class="discussion">
+    <p>Next item for the writer thread. While writes are deferred it waits only until
+the backoff ends, so they are retried even if nothing new is queued. nil = timed out.</p>
+
+  </div>
+</div>
+<div class="tags">
+  
+
+</div><table class="source_code">
+  <tr>
+    <td>
+      <pre class="lines">
+
+
+512
+513
+514
+515
+516
+517
+518
+519</pre>
+    </td>
+    <td>
+      <pre class="code"><span class="info file"># File 'documented/gemstone/infomon.rb', line 512</span>
+
+<span class='kw'>def</span> <span class='kw'>self</span><span class='period'>.</span><span class='id identifier rubyid_next_queue_item'>next_queue_item</span>
+  <span class='id identifier rubyid_wait'><span class='object_link'><a href="../../top-level-namespace.html#wait-instance_method" title="#wait (method)">wait</a></span></span> <span class='op'>=</span> <span class='ivar'>@deferred_lock</span><span class='period'>.</span><span class='id identifier rubyid_synchronize'>synchronize</span> <span class='kw'>do</span>
+    <span class='kw'>next</span> <span class='kw'>nil</span> <span class='kw'>if</span> <span class='ivar'>@deferred</span><span class='period'>.</span><span class='id identifier rubyid_empty?'>empty?</span>
+
+    <span class='ivar'>@busy_until</span> <span class='op'>?</span> <span class='lbracket'>[</span><span class='ivar'>@busy_until</span> <span class='op'>-</span> <span class='kw'>self</span><span class='period'>.</span><span class='id identifier rubyid_monotonic_now'>monotonic_now</span><span class='comma'>,</span> <span class='int'>0</span><span class='rbracket'>]</span><span class='period'>.</span><span class='id identifier rubyid_max'>max</span> <span class='op'>:</span> <span class='int'>0</span>
+  <span class='kw'>end</span>
+  <span class='id identifier rubyid_wait'><span class='object_link'><a href="../../top-level-namespace.html#wait-instance_method" title="#wait (method)">wait</a></span></span><span class='period'>.</span><span class='id identifier rubyid_nil?'>nil?</span> <span class='op'>?</span> <span class='kw'>self</span><span class='period'>.</span><span class='id identifier rubyid_queue'>queue</span><span class='period'>.</span><span class='id identifier rubyid_pop'>pop</span> <span class='op'>:</span> <span class='kw'>self</span><span class='period'>.</span><span class='id identifier rubyid_queue'>queue</span><span class='period'>.</span><span class='id identifier rubyid_pop'>pop</span><span class='lparen'>(</span><span class='label'>timeout:</span> <span class='id identifier rubyid_wait'><span class='object_link'><a href="../../top-level-namespace.html#wait-instance_method" title="#wait (method)">wait</a></span></span><span class='rparen'>)</span>
+<span class='kw'>end</span></pre>
+    </td>
+  </tr>
+</table>
+</div>
+    
+      <div class="method_details ">
+  <h3 class="signature " id="pending_write?-class_method">
+  
+    .<strong>pending_write?</strong>(key)  &#x21d2; <tt>Boolean</tt> 
+  
+
+  
+
+  
+</h3><div class="docstring">
+  <div class="discussion">
+    <p>True when a write for <code>key</code> is held back while the database is busy.</p>
+
+  </div>
+</div>
+<div class="tags">
+  
+<p class="tag_title">Returns:</p>
+<ul class="return">
+  
+    <li>
+      
+      
+        <span class='type'>(<tt>Boolean</tt>)</span>
+      
+      
+      
+    </li>
+  
+</ul>
+
+</div><table class="source_code">
+  <tr>
+    <td>
+      <pre class="lines">
+
+
+495
+496
+497
+498
+499</pre>
+    </td>
+    <td>
+      <pre class="code"><span class="info file"># File 'documented/gemstone/infomon.rb', line 495</span>
+
+<span class='kw'>def</span> <span class='kw'>self</span><span class='period'>.</span><span class='id identifier rubyid_pending_write?'>pending_write?</span><span class='lparen'>(</span><span class='id identifier rubyid_key'>key</span><span class='rparen'>)</span>
+  <span class='ivar'>@deferred_lock</span><span class='period'>.</span><span class='id identifier rubyid_synchronize'>synchronize</span> <span class='kw'>do</span>
+    <span class='ivar'>@deferred</span><span class='period'>.</span><span class='id identifier rubyid_any?'>any?</span> <span class='lbrace'>{</span> <span class='op'>|</span><span class='id identifier rubyid__sql'>_sql</span><span class='comma'>,</span> <span class='id identifier rubyid_keys'>keys</span><span class='op'>|</span> <span class='id identifier rubyid_keys'>keys</span><span class='period'>.</span><span class='id identifier rubyid_include?'>include?</span><span class='lparen'>(</span><span class='id identifier rubyid_key'>key</span><span class='rparen'>)</span> <span class='rbrace'>}</span>
   <span class='kw'>end</span>
 <span class='kw'>end</span></pre>
     </td>
@@ -2185,7 +2924,7 @@ responds to the game.</p>
   <strong>This method is part of a private API.</strong>
   You should avoid using this method if possible, as it may be removed or be changed in the future.
 </p>
-<p>Returns the thread-safe queue of pending SQL write operations.</p>
+<p>Returns the queue of pending SQL operations.</p>
 
   </div>
 </div>
@@ -2201,9 +2940,6 @@ responds to the game.</p>
       
       
       
-        &mdash;
-        <div class='inline'><p>the work queue</p></div>
-      
     </li>
   
 </ul>
@@ -2214,12 +2950,12 @@ responds to the game.</p>
       <pre class="lines">
 
 
-118
-119
-120</pre>
+149
+150
+151</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'documented/gemstone/infomon.rb', line 118</span>
+      <pre class="code"><span class="info file"># File 'documented/gemstone/infomon.rb', line 149</span>
 
 <span class='kw'>def</span> <span class='kw'>self</span><span class='period'>.</span><span class='id identifier rubyid_queue'>queue</span>
   <span class='ivar'>@sql_queue</span>
@@ -2284,7 +3020,7 @@ responds to the game.</p>
       <div class="method_details ">
   <h3 class="signature " id="reset!-class_method">
   
-    .<strong>reset!</strong>  &#x21d2; <tt>void</tt> 
+    .<strong>reset!</strong>  &#x21d2; <tt>Sequel::Dataset</tt> 
   
 
   
@@ -2296,13 +3032,30 @@ responds to the game.</p>
   <strong>This method is part of a private API.</strong>
   You should avoid using this method if possible, as it may be removed or be changed in the future.
 </p>
-<p class="note returns_void">This method returns an undefined value.</p><p>Drops the character's database table, clears the cache, and re-initializes.</p>
-<p>All persisted data for this character is lost. The table is recreated on next access.</p>
+<p>Drops the character's data table, clears the cache and pending writes, and rebuilds the schema.
+Used when the table structure is stale or when explicitly resetting all data.
+Acquires the database mutex for the entire operation.</p>
 
   </div>
 </div>
 <div class="tags">
   
+<p class="tag_title">Returns:</p>
+<ul class="return">
+  
+    <li>
+      
+      
+        <span class='type'>(<tt>Sequel::Dataset</tt>)</span>
+      
+      
+      
+        &mdash;
+        <div class='inline'><p>the new table reference</p></div>
+      
+    </li>
+  
+</ul>
 
 </div><table class="source_code">
   <tr>
@@ -2310,27 +3063,39 @@ responds to the game.</p>
       <pre class="lines">
 
 
-157
-158
-159
-160
-161
-162
-163
-164
-165</pre>
+189
+190
+191
+192
+193
+194
+195
+196
+197
+198
+199
+200
+201
+202
+203</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'documented/gemstone/infomon.rb', line 157</span>
+      <pre class="code"><span class="info file"># File 'documented/gemstone/infomon.rb', line 189</span>
 
 <span class='kw'>def</span> <span class='kw'>self</span><span class='period'>.</span><span class='id identifier rubyid_reset!'>reset!</span>
-  <span class='kw'>self</span><span class='period'>.</span><span class='id identifier rubyid_mutex_lock'>mutex_lock</span>
-  <span class='const'><span class='object_link'><a href="" title="Lich::Gemstone::Infomon (module)">Infomon</a></span></span><span class='period'>.</span><span class='id identifier rubyid_db'><span class='object_link'><a href="#db-class_method" title="Lich::Gemstone::Infomon.db (method)">db</a></span></span><span class='period'>.</span><span class='id identifier rubyid_drop_table?'>drop_table?</span><span class='lparen'>(</span><span class='kw'>self</span><span class='period'>.</span><span class='id identifier rubyid_table_name'>table_name</span><span class='rparen'>)</span>
-  <span class='kw'>self</span><span class='period'>.</span><span class='id identifier rubyid_cache'>cache</span><span class='period'>.</span><span class='id identifier rubyid_clear'>clear</span>
-  <span class='ivar'>@unpersisted</span><span class='period'>.</span><span class='id identifier rubyid_clear'><span class='object_link'><a href="../../top-level-namespace.html#clear-instance_method" title="#clear (method)">clear</a></span></span>
-  <span class='ivar'>@failure_reported</span> <span class='op'>=</span> <span class='kw'>false</span>
-  <span class='ivar'>@cache_loaded</span> <span class='op'>=</span> <span class='kw'>false</span>
-  <span class='const'><span class='object_link'><a href="" title="Lich::Gemstone::Infomon (module)">Infomon</a></span></span><span class='period'>.</span><span class='id identifier rubyid_setup!'><span class='object_link'><a href="#setup!-class_method" title="Lich::Gemstone::Infomon.setup! (method)">setup!</a></span></span>
+  <span class='kw'>self</span><span class='period'>.</span><span class='id identifier rubyid_with_mutex'>with_mutex</span> <span class='kw'>do</span>
+    <span class='const'><span class='object_link'><a href="" title="Lich::Gemstone::Infomon (module)">Infomon</a></span></span><span class='period'>.</span><span class='id identifier rubyid_db'><span class='object_link'><a href="#db-class_method" title="Lich::Gemstone::Infomon.db (method)">db</a></span></span><span class='period'>.</span><span class='id identifier rubyid_drop_table?'>drop_table?</span><span class='lparen'>(</span><span class='kw'>self</span><span class='period'>.</span><span class='id identifier rubyid_table_name'>table_name</span><span class='rparen'>)</span>
+    <span class='kw'>self</span><span class='period'>.</span><span class='id identifier rubyid_cache'>cache</span><span class='period'>.</span><span class='id identifier rubyid_clear'>clear</span>
+    <span class='ivar'>@unpersisted</span><span class='period'>.</span><span class='id identifier rubyid_clear'><span class='object_link'><a href="../../top-level-namespace.html#clear-instance_method" title="#clear (method)">clear</a></span></span>
+    <span class='comment'># pending writes were for the table just dropped
+</span>    <span class='ivar'>@deferred_lock</span><span class='period'>.</span><span class='id identifier rubyid_synchronize'>synchronize</span> <span class='lbrace'>{</span> <span class='ivar'>@deferred</span><span class='period'>.</span><span class='id identifier rubyid_clear'><span class='object_link'><a href="../../top-level-namespace.html#clear-instance_method" title="#clear (method)">clear</a></span></span> <span class='rbrace'>}</span>
+    <span class='comment'># the drop above just wrote to the file, so any busy streak is over
+</span>    <span class='ivar'>@busy_until</span> <span class='op'>=</span> <span class='kw'>nil</span>
+    <span class='ivar'>@busy_backoff</span> <span class='op'>=</span> <span class='kw'>nil</span>
+    <span class='ivar'>@failure_reported</span> <span class='op'>=</span> <span class='kw'>false</span>
+    <span class='ivar'>@cache_loaded</span> <span class='op'>=</span> <span class='kw'>false</span>
+    <span class='const'><span class='object_link'><a href="" title="Lich::Gemstone::Infomon (module)">Infomon</a></span></span><span class='period'>.</span><span class='id identifier rubyid_setup!'><span class='object_link'><a href="#setup!-class_method" title="Lich::Gemstone::Infomon.setup! (method)">setup!</a></span></span>
+  <span class='kw'>end</span>
 <span class='kw'>end</span></pre>
     </td>
   </tr>
@@ -2340,7 +3105,7 @@ responds to the game.</p>
       <div class="method_details ">
   <h3 class="signature " id="set-class_method">
   
-    .<strong>set</strong>(key, value)  &#x21d2; <tt>void</tt>, <tt>Symbol</tt> 
+    .<strong>set</strong>(key, value)  &#x21d2; <tt>Symbol</tt><sup>?</sup> 
   
 
   
@@ -2348,11 +3113,9 @@ responds to the game.</p>
   
 </h3><div class="docstring">
   <div class="discussion">
-    <p>Sets a key-value pair, queueing the write to the database asynchronously.</p>
-<p>The value is cached immediately; the write is performed on a background thread.
-If the key already exists in the cache with the same value and has no pending
-failed write, returns :noop (no operation queued). Allowed value types are
-Integer, String, nil, true, and false.</p>
+    <p>Sets a key-value pair in the cache and queues a write to the database.
+If the key is already cached with the same value and has no pending write failure,
+returns :noop without queuing a write.</p>
 
   </div>
 </div>
@@ -2362,9 +3125,8 @@ Integer, String, nil, true, and false.</p>
     <h4 class="tag_title">Examples:</h4>
     
       
-      <pre class="example code"><code><span class='const'><span class='object_link'><a href="" title="Lich::Gemstone::Infomon (module)">Infomon</a></span></span><span class='period'>.</span><span class='id identifier rubyid_set'>set</span><span class='lparen'>(</span><span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>level</span><span class='tstring_end'>&quot;</span></span><span class='comma'>,</span> <span class='int'>85</span><span class='rparen'>)</span>
-<span class='const'><span class='object_link'><a href="" title="Lich::Gemstone::Infomon (module)">Infomon</a></span></span><span class='period'>.</span><span class='id identifier rubyid_set'>set</span><span class='lparen'>(</span><span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>status</span><span class='tstring_end'>&quot;</span></span><span class='comma'>,</span> <span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>hunting</span><span class='tstring_end'>&quot;</span></span><span class='rparen'>)</span>
-<span class='const'><span class='object_link'><a href="" title="Lich::Gemstone::Infomon (module)">Infomon</a></span></span><span class='period'>.</span><span class='id identifier rubyid_set'>set</span><span class='lparen'>(</span><span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>resting</span><span class='tstring_end'>&quot;</span></span><span class='comma'>,</span> <span class='kw'>true</span><span class='rparen'>)</span></code></pre>
+      <pre class="example code"><code><span class='const'><span class='object_link'><a href="" title="Lich::Gemstone::Infomon (module)">Infomon</a></span></span><span class='period'>.</span><span class='id identifier rubyid_set'>set</span><span class='lparen'>(</span><span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_content'>autoloot</span><span class='tstring_end'>&#39;</span></span><span class='comma'>,</span> <span class='kw'>true</span><span class='rparen'>)</span>
+<span class='const'><span class='object_link'><a href="" title="Lich::Gemstone::Infomon (module)">Infomon</a></span></span><span class='period'>.</span><span class='id identifier rubyid_set'>set</span><span class='lparen'>(</span><span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_content'>autoloot</span><span class='tstring_end'>&#39;</span></span><span class='comma'>,</span> <span class='kw'>true</span><span class='rparen'>)</span> <span class='comment'>#=&gt; :noop (already set)</span></code></pre>
     
   </div>
 <p class="tag_title">Parameters:</p>
@@ -2406,12 +3168,12 @@ Integer, String, nil, true, and false.</p>
     <li>
       
       
-        <span class='type'>(<tt>void</tt>, <tt>Symbol</tt>)</span>
+        <span class='type'>(<tt>Symbol</tt>, <tt>nil</tt>)</span>
       
       
       
         &mdash;
-        <div class='inline'><p>void if queued, or :noop if no change needed</p></div>
+        <div class='inline'><p>returns :noop if no write was necessary; otherwise nil</p></div>
       
     </li>
   
@@ -2439,18 +3201,18 @@ Integer, String, nil, true, and false.</p>
       <pre class="lines">
 
 
-377
-378
-379
-380
-381
-382
-383
-384
-385</pre>
+410
+411
+412
+413
+414
+415
+416
+417
+418</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'documented/gemstone/infomon.rb', line 377</span>
+      <pre class="code"><span class="info file"># File 'documented/gemstone/infomon.rb', line 410</span>
 
 <span class='kw'>def</span> <span class='kw'>self</span><span class='period'>.</span><span class='id identifier rubyid_set'>set</span><span class='lparen'>(</span><span class='id identifier rubyid_key'>key</span><span class='comma'>,</span> <span class='id identifier rubyid_value'>value</span><span class='rparen'>)</span>
   <span class='id identifier rubyid_key'>key</span> <span class='op'>=</span> <span class='kw'>self</span><span class='period'>.</span><span class='id identifier rubyid__key'>_key</span><span class='lparen'>(</span><span class='id identifier rubyid_key'>key</span><span class='rparen'>)</span>
@@ -2481,9 +3243,10 @@ on conflict(`key`) do update set value = excluded.value, updated_at = excluded.u
   <strong>This method is part of a private API.</strong>
   You should avoid using this method if possible, as it may be removed or be changed in the future.
 </p>
-<p>Creates or validates the character's database table, checking for schema compatibility.</p>
-<p>If the table exists but lacks the updated_at column (old schema), drops and recreates it.
-Acquires and releases the database mutex during operation.</p>
+<p>Initializes the database table for the character.
+Creates the table with columns (key, value, updated_at) if it does not exist.
+If the table exists but lacks the updated_at column, drops and recreates it.
+Acquires the database mutex.</p>
 
   </div>
 </div>
@@ -2500,7 +3263,7 @@ Acquires and releases the database mutex during operation.</p>
       
       
         &mdash;
-        <div class='inline'><p>the dataset for the table</p></div>
+        <div class='inline'><p>the character's table</p></div>
       
     </li>
   
@@ -2512,50 +3275,52 @@ Acquires and releases the database mutex during operation.</p>
       <pre class="lines">
 
 
-184
-185
-186
-187
-188
-189
-190
-191
-192
-193
-194
-195
-196
-197
-198
-199
-200
-201
-202
-203
-204</pre>
+220
+221
+222
+223
+224
+225
+226
+227
+228
+229
+230
+231
+232
+233
+234
+235
+236
+237
+238
+239
+240
+241</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'documented/gemstone/infomon.rb', line 184</span>
+      <pre class="code"><span class="info file"># File 'documented/gemstone/infomon.rb', line 220</span>
 
 <span class='kw'>def</span> <span class='kw'>self</span><span class='period'>.</span><span class='id identifier rubyid_setup!'>setup!</span>
-  <span class='kw'>self</span><span class='period'>.</span><span class='id identifier rubyid_mutex_lock'>mutex_lock</span>
+  <span class='id identifier rubyid_stale'>stale</span> <span class='op'>=</span> <span class='kw'>false</span>
+  <span class='comment'># with_mutex releases the lock if a DB call raises (e.g. the database is busy)
+</span>  <span class='kw'>self</span><span class='period'>.</span><span class='id identifier rubyid_with_mutex'>with_mutex</span> <span class='kw'>do</span>
+    <span class='comment'># Check if table exists but missing updated_at column
+</span>    <span class='kw'>if</span> <span class='ivar'>@db</span><span class='period'>.</span><span class='id identifier rubyid_table_exists?'>table_exists?</span><span class='lparen'>(</span><span class='kw'>self</span><span class='period'>.</span><span class='id identifier rubyid_table_name'>table_name</span><span class='rparen'>)</span>
+      <span class='id identifier rubyid_columns'>columns</span> <span class='op'>=</span> <span class='ivar'>@db</span><span class='period'>.</span><span class='id identifier rubyid_schema'>schema</span><span class='lparen'>(</span><span class='kw'>self</span><span class='period'>.</span><span class='id identifier rubyid_table_name'>table_name</span><span class='rparen'>)</span><span class='period'>.</span><span class='id identifier rubyid_map'>map</span> <span class='lbrace'>{</span> <span class='op'>|</span><span class='id identifier rubyid_col'>col</span><span class='op'>|</span> <span class='id identifier rubyid_col'>col</span><span class='lbracket'>[</span><span class='int'>0</span><span class='rbracket'>]</span> <span class='rbrace'>}</span>
+      <span class='id identifier rubyid_stale'>stale</span> <span class='op'>=</span> <span class='op'>!</span><span class='id identifier rubyid_columns'>columns</span><span class='period'>.</span><span class='id identifier rubyid_include?'>include?</span><span class='lparen'>(</span><span class='symbol'>:updated_at</span><span class='rparen'>)</span>
+    <span class='kw'>end</span>
 
-  <span class='comment'># Check if table exists but missing updated_at column
-</span>  <span class='kw'>if</span> <span class='ivar'>@db</span><span class='period'>.</span><span class='id identifier rubyid_table_exists?'>table_exists?</span><span class='lparen'>(</span><span class='kw'>self</span><span class='period'>.</span><span class='id identifier rubyid_table_name'>table_name</span><span class='rparen'>)</span>
-    <span class='id identifier rubyid_columns'>columns</span> <span class='op'>=</span> <span class='ivar'>@db</span><span class='period'>.</span><span class='id identifier rubyid_schema'>schema</span><span class='lparen'>(</span><span class='kw'>self</span><span class='period'>.</span><span class='id identifier rubyid_table_name'>table_name</span><span class='rparen'>)</span><span class='period'>.</span><span class='id identifier rubyid_map'>map</span> <span class='lbrace'>{</span> <span class='op'>|</span><span class='id identifier rubyid_col'>col</span><span class='op'>|</span> <span class='id identifier rubyid_col'>col</span><span class='lbracket'>[</span><span class='int'>0</span><span class='rbracket'>]</span> <span class='rbrace'>}</span>
-    <span class='kw'>unless</span> <span class='id identifier rubyid_columns'>columns</span><span class='period'>.</span><span class='id identifier rubyid_include?'>include?</span><span class='lparen'>(</span><span class='symbol'>:updated_at</span><span class='rparen'>)</span>
-      <span class='kw'>self</span><span class='period'>.</span><span class='id identifier rubyid_mutex_unlock'>mutex_unlock</span>
-      <span class='kw'>self</span><span class='period'>.</span><span class='id identifier rubyid_reset!'>reset!</span>
-      <span class='kw'>return</span>
+    <span class='kw'>unless</span> <span class='id identifier rubyid_stale'>stale</span>
+      <span class='ivar'>@db</span><span class='period'>.</span><span class='id identifier rubyid_create_table?'>create_table?</span><span class='lparen'>(</span><span class='kw'>self</span><span class='period'>.</span><span class='id identifier rubyid_table_name'>table_name</span><span class='rparen'>)</span> <span class='kw'>do</span>
+        <span class='id identifier rubyid_text'>text</span> <span class='symbol'>:key</span><span class='comma'>,</span> <span class='label'>primary_key:</span> <span class='kw'>true</span>
+        <span class='id identifier rubyid_any'>any</span> <span class='symbol'>:value</span>
+        <span class='id identifier rubyid_float'>float</span> <span class='symbol'>:updated_at</span>
+      <span class='kw'>end</span>
     <span class='kw'>end</span>
   <span class='kw'>end</span>
+  <span class='kw'>return</span> <span class='kw'>self</span><span class='period'>.</span><span class='id identifier rubyid_reset!'>reset!</span> <span class='kw'>if</span> <span class='id identifier rubyid_stale'>stale</span>
 
-  <span class='ivar'>@db</span><span class='period'>.</span><span class='id identifier rubyid_create_table?'>create_table?</span><span class='lparen'>(</span><span class='kw'>self</span><span class='period'>.</span><span class='id identifier rubyid_table_name'>table_name</span><span class='rparen'>)</span> <span class='kw'>do</span>
-    <span class='id identifier rubyid_text'>text</span> <span class='symbol'>:key</span><span class='comma'>,</span> <span class='label'>primary_key:</span> <span class='kw'>true</span>
-    <span class='id identifier rubyid_any'>any</span> <span class='symbol'>:value</span>
-    <span class='id identifier rubyid_float'>float</span> <span class='symbol'>:updated_at</span>
-  <span class='kw'>end</span>
-  <span class='kw'>self</span><span class='period'>.</span><span class='id identifier rubyid_mutex_unlock'>mutex_unlock</span>
   <span class='ivar'>@_table</span> <span class='op'>=</span> <span class='ivar'>@db</span><span class='lbracket'>[</span><span class='kw'>self</span><span class='period'>.</span><span class='id identifier rubyid_table_name'>table_name</span><span class='rbracket'>]</span>
 <span class='kw'>end</span></pre>
     </td>
@@ -2780,12 +3545,8 @@ such as the Shroud of Deception, and handles them accordingly.</p>
   
 </h3><div class="docstring">
   <div class="discussion">
-    <p class="note private">
-  <strong>This method is part of a private API.</strong>
-  You should avoid using this method if possible, as it may be removed or be changed in the future.
-</p>
-<p>Returns the Sequel dataset for the character's key-value table.</p>
-<p>Calls .setup! on first access to initialize the table schema.</p>
+    <p>Returns the character's database table, creating it if needed.
+Lazily calls setup! on first access.</p>
 
   </div>
 </div>
@@ -2801,9 +3562,6 @@ such as the Shroud of Deception, and handles them accordingly.</p>
       
       
       
-        &mdash;
-        <div class='inline'><p>the dataset for INSERT, SELECT, and DELETE operations</p></div>
-      
     </li>
   
 </ul>
@@ -2814,12 +3572,12 @@ such as the Shroud of Deception, and handles them accordingly.</p>
       <pre class="lines">
 
 
-173
-174
-175</pre>
+209
+210
+211</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'documented/gemstone/infomon.rb', line 173</span>
+      <pre class="code"><span class="info file"># File 'documented/gemstone/infomon.rb', line 209</span>
 
 <span class='kw'>def</span> <span class='kw'>self</span><span class='period'>.</span><span class='id identifier rubyid_table'>table</span>
   <span class='ivar'>@_table</span> <span class='op'>||=</span> <span class='kw'>self</span><span class='period'>.</span><span class='id identifier rubyid_setup!'>setup!</span>
@@ -2840,11 +3598,9 @@ such as the Shroud of Deception, and handles them accordingly.</p>
   
 </h3><div class="docstring">
   <div class="discussion">
-    <p class="note private">
-  <strong>This method is part of a private API.</strong>
-  You should avoid using this method if possible, as it may be removed or be changed in the future.
-</p>
-<p>Returns the database table name for the current character, derived from game and name.</p>
+    <p>Returns the database table name for the current character.
+Format: &quot;<game>_<charactername>&quot; (e.g., &quot;gemstone_mycharacter&quot;).
+Requires XMLData.name and XMLData.game to be loaded.</p>
 
   </div>
 </div>
@@ -2859,9 +3615,6 @@ such as the Shroud of Deception, and handles them accordingly.</p>
         <span class='type'>(<tt>Symbol</tt>)</span>
       
       
-      
-        &mdash;
-        <div class='inline'><p>table name in the form :gamecode_charactername</p></div>
       
     </li>
   
@@ -2889,13 +3642,13 @@ such as the Shroud of Deception, and handles them accordingly.</p>
       <pre class="lines">
 
 
-146
-147
-148
-149</pre>
+178
+179
+180
+181</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'documented/gemstone/infomon.rb', line 146</span>
+      <pre class="code"><span class="info file"># File 'documented/gemstone/infomon.rb', line 178</span>
 
 <span class='kw'>def</span> <span class='kw'>self</span><span class='period'>.</span><span class='id identifier rubyid_table_name'>table_name</span>
   <span class='kw'>self</span><span class='period'>.</span><span class='id identifier rubyid_context!'>context!</span>
@@ -2921,7 +3674,8 @@ such as the Shroud of Deception, and handles them accordingly.</p>
   <strong>This method is part of a private API.</strong>
   You should avoid using this method if possible, as it may be removed or be changed in the future.
 </p>
-<p>Inserts or updates rows in the table using Sequel's INSERT OR REPLACE conflict handling.</p>
+<p>Inserts or replaces a row in the database table using a SQL REPLACE conflict strategy.
+This is a low-level method; consider set() or upsert_batch() for typical use.</p>
 
   </div>
 </div>
@@ -2968,14 +3722,14 @@ such as the Shroud of Deception, and handles them accordingly.</p>
       <pre class="lines">
 
 
-356
-357
-358
-359
-360</pre>
+393
+394
+395
+396
+397</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'documented/gemstone/infomon.rb', line 356</span>
+      <pre class="code"><span class="info file"># File 'documented/gemstone/infomon.rb', line 393</span>
 
 <span class='kw'>def</span> <span class='kw'>self</span><span class='period'>.</span><span class='id identifier rubyid_upsert'>upsert</span><span class='lparen'>(</span><span class='op'>*</span><span class='id identifier rubyid_args'>args</span><span class='rparen'>)</span>
   <span class='kw'>self</span><span class='period'>.</span><span class='id identifier rubyid_table'>table</span>
@@ -2990,7 +3744,7 @@ such as the Shroud of Deception, and handles them accordingly.</p>
       <div class="method_details ">
   <h3 class="signature " id="upsert_batch-class_method">
   
-    .<strong>upsert_batch</strong>(*blob)  &#x21d2; <tt>void</tt>, <tt>Symbol</tt> 
+    .<strong>upsert_batch</strong>(*blob)  &#x21d2; <tt>Symbol</tt><sup>?</sup> 
   
 
   
@@ -2998,11 +3752,10 @@ such as the Shroud of Deception, and handles them accordingly.</p>
   
 </h3><div class="docstring">
   <div class="discussion">
-    <p>Batch inserts or updates multiple key-value pairs in a single SQL statement.</p>
-<p>Accepts a hash (or multiple hashes) where only keys not already in the cache
-(or with pending failed writes) are inserted. Values are cached immediately;
-the write is queued asynchronously. Returns :noop if no new keys are found.
-Only Integer and String values are supported in batch mode.</p>
+    <p>Inserts or replaces multiple key-value pairs in a single batch write for performance.
+Accepts a Hash or an array of [key, value] pairs. Only accepts Integer and String values.
+Returns :noop if all pairs are already cached with identical values.
+Updates the cache and queues a single INSERT OR REPLACE statement.</p>
 
   </div>
 </div>
@@ -3012,7 +3765,7 @@ Only Integer and String values are supported in batch mode.</p>
     <h4 class="tag_title">Examples:</h4>
     
       
-      <pre class="example code"><code><span class='const'><span class='object_link'><a href="" title="Lich::Gemstone::Infomon (module)">Infomon</a></span></span><span class='period'>.</span><span class='id identifier rubyid_upsert_batch'>upsert_batch</span><span class='lparen'>(</span><span class='lbrace'>{</span><span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>exp_pool</span><span class='tstring_end'>&quot;</span></span> <span class='op'>=&gt;</span> <span class='int'>500</span><span class='comma'>,</span> <span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>death_count</span><span class='tstring_end'>&quot;</span></span> <span class='op'>=&gt;</span> <span class='int'>2</span><span class='rbrace'>}</span><span class='rparen'>)</span></code></pre>
+      <pre class="example code"><code><span class='const'><span class='object_link'><a href="" title="Lich::Gemstone::Infomon (module)">Infomon</a></span></span><span class='period'>.</span><span class='id identifier rubyid_upsert_batch'>upsert_batch</span><span class='lparen'>(</span><span class='lbrace'>{</span><span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>spell_1</span><span class='tstring_end'>&quot;</span></span> <span class='op'>=&gt;</span> <span class='int'>10</span><span class='comma'>,</span> <span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>spell_2</span><span class='tstring_end'>&quot;</span></span> <span class='op'>=&gt;</span> <span class='int'>15</span><span class='rbrace'>}</span><span class='rparen'>)</span></code></pre>
     
   </div>
 <p class="tag_title">Parameters:</p>
@@ -3023,12 +3776,12 @@ Only Integer and String values are supported in batch mode.</p>
         <span class='name'>blob</span>
       
       
-        <span class='type'>(<tt><span class='object_link'><a href="../../Hash.html" title="Hash (class)">Hash</a></span></tt>)</span>
+        <span class='type'>(<tt>Array</tt>)</span>
       
       
       
         &mdash;
-        <div class='inline'><p>one or more hashes of key =&gt; value pairs</p></div>
+        <div class='inline'><p>a single-argument Hash like => value1, "key2" => value2</p></div>
       
     </li>
   
@@ -3040,12 +3793,12 @@ Only Integer and String values are supported in batch mode.</p>
     <li>
       
       
-        <span class='type'>(<tt>void</tt>, <tt>Symbol</tt>)</span>
+        <span class='type'>(<tt>Symbol</tt>, <tt>nil</tt>)</span>
       
       
       
         &mdash;
-        <div class='inline'><p>void if queued, or :noop if all keys are cached</p></div>
+        <div class='inline'><p>returns :noop if no write was necessary; otherwise nil</p></div>
       
     </li>
   
@@ -3073,23 +3826,23 @@ Only Integer and String values are supported in batch mode.</p>
       <pre class="lines">
 
 
-431
-432
-433
-434
-435
-436
-437
-438
-439
-440
-441
-442
-443
-444</pre>
+464
+465
+466
+467
+468
+469
+470
+471
+472
+473
+474
+475
+476
+477</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'documented/gemstone/infomon.rb', line 431</span>
+      <pre class="code"><span class="info file"># File 'documented/gemstone/infomon.rb', line 464</span>
 
 <span class='kw'>def</span> <span class='kw'>self</span><span class='period'>.</span><span class='id identifier rubyid_upsert_batch'>upsert_batch</span><span class='lparen'>(</span><span class='op'>*</span><span class='id identifier rubyid_blob'>blob</span><span class='rparen'>)</span>
   <span class='id identifier rubyid_updated'>updated</span> <span class='op'>=</span> <span class='lparen'>(</span><span class='id identifier rubyid_blob'>blob</span><span class='period'>.</span><span class='id identifier rubyid_first'>first</span><span class='period'>.</span><span class='id identifier rubyid_map'>map</span> <span class='lbrace'>{</span> <span class='op'>|</span><span class='id identifier rubyid_k'>k</span><span class='comma'>,</span> <span class='id identifier rubyid_v'>v</span><span class='op'>|</span> <span class='lbracket'>[</span><span class='kw'>self</span><span class='period'>.</span><span class='id identifier rubyid__key'>_key</span><span class='lparen'>(</span><span class='id identifier rubyid_k'>k</span><span class='rparen'>)</span><span class='comma'>,</span> <span class='kw'>self</span><span class='period'>.</span><span class='id identifier rubyid__validate!'>_validate!</span><span class='lparen'>(</span><span class='id identifier rubyid_k'>k</span><span class='comma'>,</span> <span class='id identifier rubyid_v'>v</span><span class='rparen'>)</span><span class='rbracket'>]</span> <span class='rbrace'>}</span> <span class='op'>-</span> <span class='kw'>self</span><span class='period'>.</span><span class='id identifier rubyid_cache'>cache</span><span class='period'>.</span><span class='id identifier rubyid_to_a'>to_a</span><span class='period'>.</span><span class='id identifier rubyid_reject'>reject</span> <span class='lbrace'>{</span> <span class='op'>|</span><span class='id identifier rubyid_k'>k</span><span class='comma'>,</span> <span class='id identifier rubyid__'>_</span><span class='op'>|</span> <span class='ivar'>@unpersisted</span><span class='period'>.</span><span class='id identifier rubyid_key?'>key?</span><span class='lparen'>(</span><span class='id identifier rubyid_k'>k</span><span class='rparen'>)</span> <span class='rbrace'>}</span><span class='rparen'>)</span>
@@ -3135,28 +3888,28 @@ Follows the ActiveSpell.watch! pattern for lifecycle management</p>
       <pre class="lines">
 
 
-496
-497
-498
-499
-500
-501
-502
-503
-504
-505
-506
-507
-508
-509
-510
-511
-512
-513
-514</pre>
+630
+631
+632
+633
+634
+635
+636
+637
+638
+639
+640
+641
+642
+643
+644
+645
+646
+647
+648</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'documented/gemstone/infomon.rb', line 496</span>
+      <pre class="code"><span class="info file"># File 'documented/gemstone/infomon.rb', line 630</span>
 
 <span class='kw'>def</span> <span class='kw'>self</span><span class='period'>.</span><span class='id identifier rubyid_watch!'>watch!</span>
   <span class='ivar'>@init_thread</span> <span class='op'>||=</span> <span class='const'>Thread</span><span class='period'>.</span><span class='id identifier rubyid_new'>new</span> <span class='kw'>do</span>
@@ -3182,14 +3935,118 @@ Follows the ActiveSpell.watch! pattern for lifecycle management</p>
 </table>
 </div>
     
+      <div class="method_details ">
+  <h3 class="signature " id="with_mutex-class_method">
+  
+    .<strong>with_mutex</strong>(&amp;block)  &#x21d2; <tt>Object</tt> 
+  
+
+  
+
+  
+</h3><div class="docstring">
+  <div class="discussion">
+    <p>Runs the block holding the Infomon mutex. Re-entrant: a caller that already
+owns it (the parser holds it across a section) keeps it afterwards.</p>
+
+  </div>
+</div>
+<div class="tags">
+  
+
+</div><table class="source_code">
+  <tr>
+    <td>
+      <pre class="lines">
+
+
+139
+140
+141
+142
+143</pre>
+    </td>
+    <td>
+      <pre class="code"><span class="info file"># File 'documented/gemstone/infomon.rb', line 139</span>
+
+<span class='kw'>def</span> <span class='kw'>self</span><span class='period'>.</span><span class='id identifier rubyid_with_mutex'>with_mutex</span><span class='lparen'>(</span><span class='op'>&amp;</span><span class='id identifier rubyid_block'>block</span><span class='rparen'>)</span>
+  <span class='kw'>return</span> <span class='kw'>yield</span> <span class='kw'>if</span> <span class='kw'>self</span><span class='period'>.</span><span class='id identifier rubyid_mutex'>mutex</span><span class='period'>.</span><span class='id identifier rubyid_owned?'>owned?</span>
+
+  <span class='kw'>self</span><span class='period'>.</span><span class='id identifier rubyid_mutex'>mutex</span><span class='period'>.</span><span class='id identifier rubyid_synchronize'>synchronize</span><span class='lparen'>(</span><span class='op'>&amp;</span><span class='id identifier rubyid_block'>block</span><span class='rparen'>)</span>
+<span class='kw'>end</span></pre>
+    </td>
+  </tr>
+</table>
+</div>
+    
+      <div class="method_details ">
+  <h3 class="signature " id="write_cooling_down?-class_method">
+  
+    .<strong>write_cooling_down?</strong>  &#x21d2; <tt>Boolean</tt> 
+  
+
+  
+
+  
+</h3><div class="docstring">
+  <div class="discussion">
+    <p class="note private">
+  <strong>This method is part of a private API.</strong>
+  You should avoid using this method if possible, as it may be removed or be changed in the future.
+</p>
+<p>Returns true if writes are currently held back due to database busy backoff.
+Used by the writer thread to decide whether to retry deferred writes.</p>
+
+  </div>
+</div>
+<div class="tags">
+  
+<p class="tag_title">Returns:</p>
+<ul class="return">
+  
+    <li>
+      
+      
+        <span class='type'>(<tt>Boolean</tt>)</span>
+      
+      
+      
+        &mdash;
+        <div class='inline'><p>true if the backoff deadline has not yet passed</p></div>
+      
+    </li>
+  
+</ul>
+
+</div><table class="source_code">
+  <tr>
+    <td>
+      <pre class="lines">
+
+
+506
+507
+508</pre>
+    </td>
+    <td>
+      <pre class="code"><span class="info file"># File 'documented/gemstone/infomon.rb', line 506</span>
+
+<span class='kw'>def</span> <span class='kw'>self</span><span class='period'>.</span><span class='id identifier rubyid_write_cooling_down?'>write_cooling_down?</span>
+  <span class='op'>!</span><span class='ivar'>@busy_until</span><span class='period'>.</span><span class='id identifier rubyid_nil?'>nil?</span> <span class='op'>&amp;&amp;</span> <span class='kw'>self</span><span class='period'>.</span><span class='id identifier rubyid_monotonic_now'>monotonic_now</span> <span class='op'>&lt;</span> <span class='ivar'>@busy_until</span>
+<span class='kw'>end</span></pre>
+    </td>
+  </tr>
+</table>
+</div>
+    
   </div>
 
 </div>
 
       <div id="footer">
-  Generated on Wed Oct 28 05:27:11 2026 by
+  Generated on Sun Dec  6 03:45:53 2026 by
   <a href="https://yardoc.org" title="Yay! A Ruby Documentation Tool" target="_parent">yard</a>
-  0.9.45 (ruby-3.2.11).
+  0.9.46 (ruby-3.2.11).
 </div>
 
     </div>

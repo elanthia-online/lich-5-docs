@@ -127,7 +127,7 @@
   <span class="private note title">private</span>
 
   
-    <span class="summary_desc"><div class='inline'><p>Returns the frontend identifier from command-line flags.</p></div></span>
+    <span class="summary_desc"><div class='inline'><p>Determines the frontend client name from ARGV flags (--stormfront, --wizard, --avalon, --frostbite, --saga).</p></div></span>
   
 </li>
 
@@ -149,7 +149,7 @@
   <span class="private note title">private</span>
 
   
-    <span class="summary_desc"><div class='inline'><p>Configures game server host and port based on command-line flags.</p></div></span>
+    <span class="summary_desc"><div class='inline'><p>Routes game connection configuration based on command-line flags (--shattered, --fallen, -g, etc.).</p></div></span>
   
 </li>
 
@@ -171,7 +171,7 @@
   <span class="private note title">private</span>
 
   
-    <span class="summary_desc"><div class='inline'><p>Configures connection to the main DragonRealms server.</p></div></span>
+    <span class="summary_desc"><div class='inline'><p>Configures DragonRealms connection: sets host to dr.simutronics.net, determines port from --platinum, --test, and frontend flags, and sets the frontend.</p></div></span>
   
 </li>
 
@@ -193,7 +193,7 @@
   <span class="private note title">private</span>
 
   
-    <span class="summary_desc"><div class='inline'><p>Configures an explicit game server from the -g/--game flag argument.</p></div></span>
+    <span class="summary_desc"><div class='inline'><p>Configures game connection from an explicit -g or --game argument and sets the frontend.</p></div></span>
   
 </li>
 
@@ -215,7 +215,7 @@
   <span class="private note title">private</span>
 
   
-    <span class="summary_desc"><div class='inline'><p>Configures connection to the Fallen realm (DragonRealms test).</p></div></span>
+    <span class="summary_desc"><div class='inline'><p>Configures Fallen connection (DragonRealms event realm): sets host to dr.simutronics.net and port to 11324, then determines the frontend.</p></div></span>
   
 </li>
 
@@ -237,7 +237,7 @@
   <span class="private note title">private</span>
 
   
-    <span class="summary_desc"><div class='inline'><p>Configures connection to the main GemStone IV server.</p></div></span>
+    <span class="summary_desc"><div class='inline'><p>Configures GemStone IV connection: sets host to storm.gs4.game.play.net, determines port from --platinum, --test, and frontend flags, and sets the frontend.</p></div></span>
   
 </li>
 
@@ -259,7 +259,7 @@
   <span class="private note title">private</span>
 
   
-    <span class="summary_desc"><div class='inline'><p>Configures connection to the Shattered realm (GemStone IV test).</p></div></span>
+    <span class="summary_desc"><div class='inline'><p>Configures Shattered connection (GemStone IV test realm): sets host to storm.gs4.game.play.net and port to 10324, then determines the frontend.</p></div></span>
   
 </li>
 
@@ -289,10 +289,9 @@
   <strong>This method is part of a private API.</strong>
   You should avoid using this method if possible, as it may be removed or be changed in the future.
 </p>
-<p>Returns the frontend identifier from command-line flags.</p>
-<p>Searches ARGV in precedence order for frontend flags: -s/--stormfront,
--w/--wizard, --avalon, --frostbite, --saga. Returns the matched frontend
-name, or 'unknown' if none are found.</p>
+<p>Determines the frontend client name from ARGV flags (--stormfront, --wizard, --avalon, --frostbite, --saga).</p>
+<p>Checks for single-character flags (-s, -w) and long form (--stormfront, --wizard, --avalon, --frostbite, --saga)
+and returns the matched frontend name. If no recognized frontend flag is found, returns 'unknown'.</p>
 
   </div>
 </div>
@@ -309,7 +308,7 @@ name, or 'unknown' if none are found.</p>
       
       
         &mdash;
-        <div class='inline'><p>one of &quot;stormfront&quot;, &quot;wizard&quot;, &quot;avalon&quot;, &quot;frostbite&quot;, &quot;saga&quot;, or &quot;unknown&quot;</p></div>
+        <div class='inline'><p>one of 'stormfront', 'wizard', 'avalon', 'frostbite', 'saga', or 'unknown'</p></div>
       
     </li>
   
@@ -321,24 +320,24 @@ name, or 'unknown' if none are found.</p>
       <pre class="lines">
 
 
+569
+570
+571
+572
+573
+574
+575
+576
+577
 578
 579
 580
 581
 582
-583
-584
-585
-586
-587
-588
-589
-590
-591
-592</pre>
+583</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'documented/main/argv_options.rb', line 578</span>
+      <pre class="code"><span class="info file"># File 'documented/main/argv_options.rb', line 569</span>
 
 <span class='kw'>def</span> <span class='kw'>self</span><span class='period'>.</span><span class='id identifier rubyid_determine_frontend'>determine_frontend</span>
   <span class='kw'>if</span> <span class='const'>ARGV</span><span class='period'>.</span><span class='id identifier rubyid_any?'>any?</span> <span class='lbrace'>{</span> <span class='op'>|</span><span class='id identifier rubyid_a'>a</span><span class='op'>|</span> <span class='id identifier rubyid_a'>a</span> <span class='op'>==</span> <span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_content'>-s</span><span class='tstring_end'>&#39;</span></span> <span class='op'>||</span> <span class='id identifier rubyid_a'>a</span> <span class='op'>==</span> <span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_content'>--stormfront</span><span class='tstring_end'>&#39;</span></span> <span class='rbrace'>}</span>
@@ -375,17 +374,11 @@ name, or 'unknown' if none are found.</p>
   <strong>This method is part of a private API.</strong>
   You should avoid using this method if possible, as it may be removed or be changed in the future.
 </p>
-<p>Configures game server host and port based on command-line flags.</p>
-<p>Routes to specialized handlers:</p>
-<pre class="code ruby"><code class="ruby">- Explicit -g/--game flag: uses the next ARGV element as host:port
-- --shattered: connects to Shattered (GemStone IV test realm)
-- --fallen: connects to Fallen (DragonRealms test realm)
-- --gemstone or -g flag: connects to main GemStone IV server
-- --dragonrealms or -d flag: connects to main DragonRealms server
-- None of the above: sets game_host and game_port to nil and logs info
-</code></pre>
-<p>Also sets $platinum and $frontend based on detected flags (--platinum,
---stormfront, --avalon, --frostbite, --saga, --wizard, --genie).</p>
+<p>Routes game connection configuration based on command-line flags (--shattered, --fallen, -g, etc.).</p>
+<p>Determines whether to handle an explicit game connection (-g or --game followed by host:port),
+a special realm (--shattered, --fallen), or a game flag (GemStone, DragonRealms, with optional
+--platinum, --test, frontend selectors). Sets :game_host and :game_port in processed_options;
+if no flag is detected, leaves both nil and logs 'info: no force-mode info given'.</p>
 
   </div>
 </div>
@@ -403,7 +396,7 @@ name, or 'unknown' if none are found.</p>
       
       
         &mdash;
-        <div class='inline'><p>the options hash to modify</p></div>
+        <div class='inline'><p>the options hash to mutate with :game_host and :game_port</p></div>
       
     </li>
   
@@ -420,7 +413,7 @@ name, or 'unknown' if none are found.</p>
       
       
         &mdash;
-        <div class='inline'><p>the same processed_options with :game_host, :game_port set</p></div>
+        <div class='inline'><p>processed_options, mutated</p></div>
       
     </li>
   
@@ -432,6 +425,10 @@ name, or 'unknown' if none are found.</p>
       <pre class="lines">
 
 
+399
+400
+401
+402
 403
 404
 405
@@ -445,14 +442,10 @@ name, or 'unknown' if none are found.</p>
 413
 414
 415
-416
-417
-418
-419
-420</pre>
+416</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'documented/main/argv_options.rb', line 403</span>
+      <pre class="code"><span class="info file"># File 'documented/main/argv_options.rb', line 399</span>
 
 <span class='kw'>def</span> <span class='kw'>self</span><span class='period'>.</span><span class='id identifier rubyid_execute'>execute</span><span class='lparen'>(</span><span class='id identifier rubyid_processed_options'>processed_options</span><span class='rparen'>)</span>
   <span class='kw'>if</span> <span class='lparen'>(</span><span class='id identifier rubyid_arg'>arg</span> <span class='op'>=</span> <span class='const'>ARGV</span><span class='period'>.</span><span class='id identifier rubyid_find'>find</span> <span class='lbrace'>{</span> <span class='op'>|</span><span class='id identifier rubyid_a'>a</span><span class='op'>|</span> <span class='id identifier rubyid_a'>a</span> <span class='op'>==</span> <span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_content'>-g</span><span class='tstring_end'>&#39;</span></span> <span class='op'>||</span> <span class='id identifier rubyid_a'>a</span> <span class='op'>==</span> <span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_content'>--game</span><span class='tstring_end'>&#39;</span></span> <span class='rbrace'>}</span><span class='rparen'>)</span>
@@ -492,11 +485,10 @@ name, or 'unknown' if none are found.</p>
   <strong>This method is part of a private API.</strong>
   You should avoid using this method if possible, as it may be removed or be changed in the future.
 </p>
-<p class="note returns_void">This method returns an undefined value.</p><p>Configures connection to the main DragonRealms server.</p>
-<p>Sets game_host to dr.simutronics.net and determines game_port based on flags:
-11124 for Platinum, 11024 for standard, 11624 for --test.
-Determines frontend preference from flags (--stormfront, --genie, --avalon,
---frostbite, --saga) with --wizard as fallback. Sets $platinum flag accordingly.</p>
+<p class="note returns_void">This method returns an undefined value.</p><p>Configures DragonRealms connection: sets host to dr.simutronics.net, determines port
+from --platinum, --test, and frontend flags, and sets the frontend.</p>
+<p>Platinum accounts connect to port 11124; free accounts connect to 11024 or 11624 (--test).
+Frontend selection priority: --stormfront → --genie → (--avalon, --frostbite, --saga, or default 'wizard').</p>
 
   </div>
 </div>
@@ -514,7 +506,7 @@ Determines frontend preference from flags (--stormfront, --genie, --avalon,
       
       
         &mdash;
-        <div class='inline'><p>the options hash to modify</p></div>
+        <div class='inline'><p>the options hash to mutate with :game_host and :game_port</p></div>
       
     </li>
   
@@ -527,6 +519,14 @@ Determines frontend preference from flags (--stormfront, --genie, --avalon,
       <pre class="lines">
 
 
+528
+529
+530
+531
+532
+533
+534
+535
 536
 537
 538
@@ -551,18 +551,10 @@ Determines frontend preference from flags (--stormfront, --genie, --avalon,
 557
 558
 559
-560
-561
-562
-563
-564
-565
-566
-567
-568</pre>
+560</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'documented/main/argv_options.rb', line 536</span>
+      <pre class="code"><span class="info file"># File 'documented/main/argv_options.rb', line 528</span>
 
 <span class='kw'>def</span> <span class='kw'>self</span><span class='period'>.</span><span class='id identifier rubyid_handle_dragonrealms_connection'>handle_dragonrealms_connection</span><span class='lparen'>(</span><span class='id identifier rubyid_processed_options'>processed_options</span><span class='rparen'>)</span>
   <span class='kw'>if</span> <span class='const'>ARGV</span><span class='period'>.</span><span class='id identifier rubyid_include?'>include?</span><span class='lparen'>(</span><span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_content'>--platinum</span><span class='tstring_end'>&#39;</span></span><span class='rparen'>)</span>
@@ -617,10 +609,10 @@ Determines frontend preference from flags (--stormfront, --genie, --avalon,
   <strong>This method is part of a private API.</strong>
   You should avoid using this method if possible, as it may be removed or be changed in the future.
 </p>
-<p class="note returns_void">This method returns an undefined value.</p><p>Configures an explicit game server from the -g/--game flag argument.</p>
-<p>Retrieves the argument immediately following -g or --game in ARGV, splits it
-on ':', and stores the host and port (converted to Integer). Determines the
-frontend and calls Frontend.init_from_parent unless --detachable-client is set.</p>
+<p class="note returns_void">This method returns an undefined value.</p><p>Configures game connection from an explicit -g or --game argument and sets the frontend.</p>
+<p>Splits the next ARGV element (expected format &quot;host:port&quot;) into :game_host and :game_port;
+determines :frontend via determine_frontend. Unless --detachable-client is present,
+initializes the frontend from the parent process ID via Lich::Common::Frontend.init_from_parent.</p>
 
   </div>
 </div>
@@ -638,7 +630,7 @@ frontend and calls Frontend.init_from_parent unless --detachable-client is set.<
       
       
         &mdash;
-        <div class='inline'><p>the matched -g or --game flag</p></div>
+        <div class='inline'><p>the -g or --game flag itself (unused, present for consistency)</p></div>
       
     </li>
   
@@ -652,7 +644,7 @@ frontend and calls Frontend.init_from_parent unless --detachable-client is set.<
       
       
         &mdash;
-        <div class='inline'><p>the options hash to modify with :game_host, :game_port</p></div>
+        <div class='inline'><p>the options hash to mutate with :game_host and :game_port</p></div>
       
     </li>
   
@@ -665,18 +657,18 @@ frontend and calls Frontend.init_from_parent unless --detachable-client is set.<
       <pre class="lines">
 
 
+428
+429
+430
+431
 432
 433
 434
 435
-436
-437
-438
-439
-440</pre>
+436</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'documented/main/argv_options.rb', line 432</span>
+      <pre class="code"><span class="info file"># File 'documented/main/argv_options.rb', line 428</span>
 
 <span class='kw'>def</span> <span class='kw'>self</span><span class='period'>.</span><span class='id identifier rubyid_handle_explicit_game_connection'>handle_explicit_game_connection</span><span class='lparen'>(</span><span class='id identifier rubyid_arg'>arg</span><span class='comma'>,</span> <span class='id identifier rubyid_processed_options'>processed_options</span><span class='rparen'>)</span>
   <span class='id identifier rubyid_processed_options'>processed_options</span><span class='lbracket'>[</span><span class='symbol'>:game_host</span><span class='rbracket'>]</span><span class='comma'>,</span> <span class='id identifier rubyid_processed_options'>processed_options</span><span class='lbracket'>[</span><span class='symbol'>:game_port</span><span class='rbracket'>]</span> <span class='op'>=</span> <span class='const'>ARGV</span><span class='lbracket'>[</span><span class='const'>ARGV</span><span class='period'>.</span><span class='id identifier rubyid_index'>index</span><span class='lparen'>(</span><span class='id identifier rubyid_arg'>arg</span><span class='rparen'>)</span> <span class='op'>+</span> <span class='int'>1</span><span class='rbracket'>]</span><span class='period'>.</span><span class='id identifier rubyid_split'>split</span><span class='lparen'>(</span><span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_content'>:</span><span class='tstring_end'>&#39;</span></span><span class='rparen'>)</span>
@@ -707,10 +699,9 @@ frontend and calls Frontend.init_from_parent unless --detachable-client is set.<
   <strong>This method is part of a private API.</strong>
   You should avoid using this method if possible, as it may be removed or be changed in the future.
 </p>
-<p class="note returns_void">This method returns an undefined value.</p><p>Configures connection to the Fallen realm (DragonRealms test).</p>
-<p>Sets game_host to dr.simutronics.net and game_port to 11324.
-Determines frontend preference from flags (--stormfront, --genie, --avalon,
---frostbite, --saga) with --wizard as fallback. Sets $platinum to false.</p>
+<p class="note returns_void">This method returns an undefined value.</p><p>Configures Fallen connection (DragonRealms event realm): sets host to dr.simutronics.net
+and port to 11324, then determines the frontend.</p>
+<p>Frontend selection priority: --stormfront → --genie → (--avalon, --frostbite, --saga, or default 'wizard').</p>
 
   </div>
 </div>
@@ -728,7 +719,7 @@ Determines frontend preference from flags (--stormfront, --genie, --avalon,
       
       
         &mdash;
-        <div class='inline'><p>the options hash to modify</p></div>
+        <div class='inline'><p>the options hash to mutate with :game_host and :game_port</p></div>
       
     </li>
   
@@ -741,6 +732,13 @@ Determines frontend preference from flags (--stormfront, --genie, --avalon,
       <pre class="lines">
 
 
+502
+503
+504
+505
+506
+507
+508
 509
 510
 511
@@ -749,17 +747,10 @@ Determines frontend preference from flags (--stormfront, --genie, --avalon,
 514
 515
 516
-517
-518
-519
-520
-521
-522
-523
-524</pre>
+517</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'documented/main/argv_options.rb', line 509</span>
+      <pre class="code"><span class="info file"># File 'documented/main/argv_options.rb', line 502</span>
 
 <span class='kw'>def</span> <span class='kw'>self</span><span class='period'>.</span><span class='id identifier rubyid_handle_fallen_connection'>handle_fallen_connection</span><span class='lparen'>(</span><span class='id identifier rubyid_processed_options'>processed_options</span><span class='rparen'>)</span>
   <span class='gvar'>$platinum</span> <span class='op'>=</span> <span class='kw'>false</span>
@@ -797,11 +788,10 @@ Determines frontend preference from flags (--stormfront, --genie, --avalon,
   <strong>This method is part of a private API.</strong>
   You should avoid using this method if possible, as it may be removed or be changed in the future.
 </p>
-<p class="note returns_void">This method returns an undefined value.</p><p>Configures connection to the main GemStone IV server.</p>
-<p>Sets game_host to storm.gs4.game.play.net and determines game_port based on
-flags: 10124 for Platinum, 10024 for standard, 10624 for --test.
-Determines frontend preference from flags (--stormfront, --avalon, --frostbite,
---saga) with --wizard as fallback. Sets $platinum flag accordingly.</p>
+<p class="note returns_void">This method returns an undefined value.</p><p>Configures GemStone IV connection: sets host to storm.gs4.game.play.net, determines port
+from --platinum, --test, and frontend flags, and sets the frontend.</p>
+<p>Platinum accounts connect to port 10124; free accounts connect to 10024 or 10624 (--test).
+Frontend selection priority: --stormfront → (--avalon, --frostbite, --saga, or default 'wizard').</p>
 
   </div>
 </div>
@@ -819,7 +809,7 @@ Determines frontend preference from flags (--stormfront, --avalon, --frostbite,
       
       
         &mdash;
-        <div class='inline'><p>the options hash to modify</p></div>
+        <div class='inline'><p>the options hash to mutate with :game_host and :game_port</p></div>
       
     </li>
   
@@ -832,6 +822,11 @@ Determines frontend preference from flags (--stormfront, --avalon, --frostbite,
       <pre class="lines">
 
 
+447
+448
+449
+450
+451
 452
 453
 454
@@ -851,15 +846,10 @@ Determines frontend preference from flags (--stormfront, --avalon, --frostbite,
 468
 469
 470
-471
-472
-473
-474
-475
-476</pre>
+471</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'documented/main/argv_options.rb', line 452</span>
+      <pre class="code"><span class="info file"># File 'documented/main/argv_options.rb', line 447</span>
 
 <span class='kw'>def</span> <span class='kw'>self</span><span class='period'>.</span><span class='id identifier rubyid_handle_gemstone_connection'>handle_gemstone_connection</span><span class='lparen'>(</span><span class='id identifier rubyid_processed_options'>processed_options</span><span class='rparen'>)</span>
   <span class='kw'>if</span> <span class='const'>ARGV</span><span class='period'>.</span><span class='id identifier rubyid_include?'>include?</span><span class='lparen'>(</span><span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_content'>--platinum</span><span class='tstring_end'>&#39;</span></span><span class='rparen'>)</span>
@@ -906,10 +896,9 @@ Determines frontend preference from flags (--stormfront, --avalon, --frostbite,
   <strong>This method is part of a private API.</strong>
   You should avoid using this method if possible, as it may be removed or be changed in the future.
 </p>
-<p class="note returns_void">This method returns an undefined value.</p><p>Configures connection to the Shattered realm (GemStone IV test).</p>
-<p>Sets game_host to storm.gs4.game.play.net and game_port to 10324.
-Determines frontend preference from flags (--stormfront, --avalon, --frostbite,
---saga) with --wizard as fallback. Sets $platinum to false.</p>
+<p class="note returns_void">This method returns an undefined value.</p><p>Configures Shattered connection (GemStone IV test realm): sets host to storm.gs4.game.play.net
+and port to 10324, then determines the frontend.</p>
+<p>Frontend selection priority: --stormfront → (--avalon, --frostbite, --saga, or default 'wizard').</p>
 
   </div>
 </div>
@@ -927,7 +916,7 @@ Determines frontend preference from flags (--stormfront, --avalon, --frostbite,
       
       
         &mdash;
-        <div class='inline'><p>the options hash to modify</p></div>
+        <div class='inline'><p>the options hash to mutate with :game_host and :game_port</p></div>
       
     </li>
   
@@ -940,21 +929,21 @@ Determines frontend preference from flags (--stormfront, --avalon, --frostbite,
       <pre class="lines">
 
 
+481
+482
+483
+484
+485
+486
 487
 488
 489
 490
 491
-492
-493
-494
-495
-496
-497
-498</pre>
+492</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'documented/main/argv_options.rb', line 487</span>
+      <pre class="code"><span class="info file"># File 'documented/main/argv_options.rb', line 481</span>
 
 <span class='kw'>def</span> <span class='kw'>self</span><span class='period'>.</span><span class='id identifier rubyid_handle_shattered_connection'>handle_shattered_connection</span><span class='lparen'>(</span><span class='id identifier rubyid_processed_options'>processed_options</span><span class='rparen'>)</span>
   <span class='gvar'>$platinum</span> <span class='op'>=</span> <span class='kw'>false</span>
@@ -978,9 +967,9 @@ Determines frontend preference from flags (--stormfront, --avalon, --frostbite,
 </div>
 
       <div id="footer">
-  Generated on Wed Oct 28 05:27:12 2026 by
+  Generated on Sun Dec  6 03:45:53 2026 by
   <a href="https://yardoc.org" title="Yay! A Ruby Documentation Tool" target="_parent">yard</a>
-  0.9.45 (ruby-3.2.11).
+  0.9.46 (ruby-3.2.11).
 </div>
 
     </div>

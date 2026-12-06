@@ -64,7 +64,7 @@
       <div id="content"><h1>Module: Lich::Gemstone::Infomon::XMLParser
   
   
-  
+  <span class="private note title">Private</span>
 </h1>
 <div class="box_info">
   
@@ -88,7 +88,11 @@
 
 <h2>Overview</h2><div class="docstring">
   <div class="discussion">
-    <p>this module handles all of the logic for parsing game lines that infomon depends on</p>
+    <p class="note private">
+  <strong>This module is part of a private API.</strong>
+  You should avoid using this module if possible, as it may be removed or be changed in the future.
+</p>
+<p>this module handles all of the logic for parsing game lines that infomon depends on</p>
 
   </div>
 </div>
@@ -134,10 +138,10 @@
   
   
   
-  
+  <span class="private note title">private</span>
 
   
-    <span class="summary_desc"><div class='inline'><p>Parses a single line or multi-line block of game server XML output and dispatches to appropriate handlers.</p></div></span>
+    <span class="summary_desc"><div class='inline'><p>Parses a game server XML line and updates game state if the line matches a recognized pattern.</p></div></span>
   
 </li>
 
@@ -163,32 +167,46 @@
   
 </h3><div class="docstring">
   <div class="discussion">
-    
+    <p class="note private">
+  <strong>This method is part of a private API.</strong>
+  You should avoid using this method if possible, as it may be removed or be changed in the future.
+</p>
+
   <div class="note notetag">
     <strong>Note:</strong>
-    <div class='inline'><p>Errors are logged to <span class='object_link'><a href="../../../Lich.html#log-class_method" title="Lich.log (method)">Lich.log</a></span> and also printed as server responses.</p></div>
+    <div class='inline'><p>Errors during parsing are logged to Lich.log and reported via respond; the method returns nil on exception</p></div>
   </div>
 
-<p>Parses a single line or multi-line block of game server XML output and dispatches to appropriate handlers.</p>
-<p>Uses an optimized two-tier strategy: for single-line input or buffered blocks with no
-embedded newlines, attempts anchored patterns (line-start ^) only at \A and scans just
-mid-line patterns via AllMidline. For multi-line strings (e.g. buffered combat blocks),
-falls back to the full union All so inner-line anchors (e.g. NPC death messages) still
-match. Recognized patterns trigger side effects (NPC status updates, group notifications,
-container/item roster updates, parser state transitions) and return a status symbol.</p>
-<p>Matches trigger:</p>
-<ul>
-<li>Death messages: update NPC status to 'dead'</li>
-<li>Group/arrival: notify <span class='object_link'><a href="../Group/Observer.html" title="Lich::Gemstone::Group::Observer (module)">Group::Observer</a></span>, append player nouns to XMLData.arrival_pcs</li>
-<li>Overwatch: delegate to <span class='object_link'><a href="../Overwatch/Observer.html" title="Lich::Gemstone::Overwatch::Observer (module)">Overwatch::Observer</a></span></li>
-<li>STOW/READY output: populate <span class='object_link'><a href="../StowList.html" title="Lich::Gemstone::StowList (class)">StowList</a></span> or <span class='object_link'><a href="../ReadyList.html" title="Lich::Gemstone::ReadyList (class)">ReadyList</a></span>, set &quot;checked&quot; flag</li>
-<li>Status prompt: transition parser state to <span class='object_link'><a href="Parser/State.html#Ready-constant" title="Lich::Gemstone::Infomon::Parser::State::Ready (constant)">Parser::State::Ready</a></span></li>
-</ul>
+<p>Parses a game server XML line and updates game state if the line matches a recognized pattern.</p>
+<p>This parser recognizes NPC death messages, character arrivals, stow/ready container updates, and game state prompts.
+For multi-line input (containing internal newlines), falls back to full pattern matching so inner-line anchors
+(e.g., death messages on buffered lines) still match; for single-line input, optimizes by checking anchored
+patterns only at line start and scanning mid-line patterns separately.</p>
 
   </div>
 </div>
 <div class="tags">
-  <p class="tag_title">Parameters:</p>
+  
+  <div class="examples">
+    <h4 class="tag_title">Examples:</h4>
+    
+      
+        <h5 class="example_title"><div class='inline'><p>Parse an NPC death message</p></div></h5>
+      
+      <pre class="example code"><code><span class='const'><span class='object_link'><a href="" title="Lich::Gemstone::Infomon::XMLParser (module)">XMLParser</a></span></span><span class='period'>.</span><span class='id identifier rubyid_parse'>parse</span><span class='lparen'>(</span><span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>The fire in the &lt;a exist=\&quot;123\&quot; noun=\&quot;ogre\&quot;&gt;ogre&lt;/a&gt; falls to the ground and dies.\r\n</span><span class='tstring_end'>&quot;</span></span><span class='rparen'>)</span> <span class='comment'>#=&gt; :ok</span></code></pre>
+    
+      
+        <h5 class="example_title"><div class='inline'><p>Parse a stow container update</p></div></h5>
+      
+      <pre class="example code"><code><span class='const'><span class='object_link'><a href="" title="Lich::Gemstone::Infomon::XMLParser (module)">XMLParser</a></span></span><span class='period'>.</span><span class='id identifier rubyid_parse'>parse</span><span class='lparen'>(</span><span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>Set \&quot;an oaken box\&quot; to be your STOW BOX container.\r\n</span><span class='tstring_end'>&quot;</span></span><span class='rparen'>)</span> <span class='comment'>#=&gt; :ok</span></code></pre>
+    
+      
+        <h5 class="example_title"><div class='inline'><p>Non-matching line returns :noop</p></div></h5>
+      
+      <pre class="example code"><code><span class='const'><span class='object_link'><a href="" title="Lich::Gemstone::Infomon::XMLParser (module)">XMLParser</a></span></span><span class='period'>.</span><span class='id identifier rubyid_parse'>parse</span><span class='lparen'>(</span><span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>You feel tired.\r\n</span><span class='tstring_end'>&quot;</span></span><span class='rparen'>)</span> <span class='comment'>#=&gt; :noop</span></code></pre>
+    
+  </div>
+<p class="tag_title">Parameters:</p>
 <ul class="param">
   
     <li>
@@ -201,7 +219,7 @@ container/item roster updates, parser state transitions) and return a status sym
       
       
         &mdash;
-        <div class='inline'><p>a line or block of XML text from the game server</p></div>
+        <div class='inline'><p>a single line or buffered multi-line string from the XML stream, may include CRLF</p></div>
       
     </li>
   
@@ -218,35 +236,11 @@ container/item roster updates, parser state transitions) and return a status sym
       
       
         &mdash;
-        <div class='inline'><p>:ok if a pattern matched and was processed, :noop if no pattern matched,
-or on error during processing</p></div>
+        <div class='inline'><p><code>:ok</code> if a pattern matched and state was updated; <code>:noop</code> if no pattern matched or processing was skipped</p></div>
       
     </li>
   
 </ul>
-<p class="tag_title">Raises:</p>
-<ul class="raise">
-  
-    <li>
-      
-      
-        <span class='type'></span>
-      
-      
-      
-        
-        <div class='inline'><p>none; all errors are logged and return :ok to prevent stream disruption</p></div>
-      
-    </li>
-  
-</ul>
-
-  <p class="tag_title">See Also:</p>
-  <ul class="see">
-    
-      <li>NpcDeathMessage, Group::Observer, Overwatch::Observer, StowList, ReadyList</li>
-    
-  </ul>
 
 </div><table class="source_code">
   <tr>
@@ -254,6 +248,15 @@ or on error during processing</p></div>
       <pre class="lines">
 
 
+573
+574
+575
+576
+577
+578
+579
+580
+581
 582
 583
 584
@@ -326,20 +329,10 @@ or on error during processing</p></div>
 651
 652
 653
-654
-655
-656
-657
-658
-659
-660
-661
-662
-663
-664</pre>
+654</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'documented/gemstone/infomon/xmlparser.rb', line 582</span>
+      <pre class="code"><span class="info file"># File 'documented/gemstone/infomon/xmlparser.rb', line 573</span>
 
 <span class='kw'>def</span> <span class='kw'>self</span><span class='period'>.</span><span class='id identifier rubyid_parse'>parse</span><span class='lparen'>(</span><span class='id identifier rubyid_line'>line</span><span class='rparen'>)</span>
   <span class='comment'># Fast path: attempt the anchored union only at line start and scan just
@@ -363,9 +356,8 @@ or on error during processing</p></div>
         <span class='id identifier rubyid_npc'>npc</span><span class='period'>.</span><span class='id identifier rubyid_status'>status</span> <span class='op'>=</span> <span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_content'>dead</span><span class='tstring_end'>&#39;</span></span>
       <span class='kw'>end</span>
       <span class='symbol'>:ok</span>
-    <span class='kw'>when</span> <span class='const'><span class='object_link'><a href="XMLParser/Pattern.html" title="Lich::Gemstone::Infomon::XMLParser::Pattern (module)">Pattern</a></span></span><span class='op'>::</span><span class='const'><span class='object_link'><a href="XMLParser/Pattern.html#Group_Short-constant" title="Lich::Gemstone::Infomon::XMLParser::Pattern::Group_Short (constant)">Group_Short</a></span></span>
-      <span class='kw'>return</span> <span class='symbol'>:noop</span> <span class='kw'>unless</span> <span class='lparen'>(</span><span class='id identifier rubyid_match_data'>match_data</span> <span class='op'>=</span> <span class='const'><span class='object_link'><a href="../Group.html" title="Lich::Gemstone::Group (class)">Group</a></span></span><span class='op'>::</span><span class='const'><span class='object_link'><a href="../Group/Observer.html" title="Lich::Gemstone::Group::Observer (module)">Observer</a></span></span><span class='period'>.</span><span class='id identifier rubyid_wants?'><span class='object_link'><a href="../Group/Observer.html#wants%3F-class_method" title="Lich::Gemstone::Group::Observer.wants? (method)">wants?</a></span></span><span class='lparen'>(</span><span class='id identifier rubyid_line'>line</span><span class='rparen'>)</span><span class='rparen'>)</span>
-      <span class='const'><span class='object_link'><a href="../Group.html" title="Lich::Gemstone::Group (class)">Group</a></span></span><span class='op'>::</span><span class='const'><span class='object_link'><a href="../Group/Observer.html" title="Lich::Gemstone::Group::Observer (module)">Observer</a></span></span><span class='period'>.</span><span class='id identifier rubyid_consume'><span class='object_link'><a href="../Group/Observer.html#consume-class_method" title="Lich::Gemstone::Group::Observer.consume (method)">consume</a></span></span><span class='lparen'>(</span><span class='id identifier rubyid_line'>line</span><span class='period'>.</span><span class='id identifier rubyid_strip'>strip</span><span class='comma'>,</span> <span class='id identifier rubyid_match_data'>match_data</span><span class='rparen'>)</span>
+    <span class='kw'>when</span> <span class='const'><span class='object_link'><a href="XMLParser/Pattern.html" title="Lich::Gemstone::Infomon::XMLParser::Pattern (module)">Pattern</a></span></span><span class='op'>::</span><span class='const'><span class='object_link'><a href="XMLParser/Pattern.html#Group_Wanted-constant" title="Lich::Gemstone::Infomon::XMLParser::Pattern::Group_Wanted (constant)">Group_Wanted</a></span></span>
+      <span class='const'><span class='object_link'><a href="../Group.html" title="Lich::Gemstone::Group (class)">Group</a></span></span><span class='op'>::</span><span class='const'><span class='object_link'><a href="../Group/Observer.html" title="Lich::Gemstone::Group::Observer (module)">Observer</a></span></span><span class='period'>.</span><span class='id identifier rubyid_consume'><span class='object_link'><a href="../Group/Observer.html#consume-class_method" title="Lich::Gemstone::Group::Observer.consume (method)">consume</a></span></span><span class='lparen'>(</span><span class='id identifier rubyid_line'>line</span><span class='period'>.</span><span class='id identifier rubyid_strip'>strip</span><span class='comma'>,</span> <span class='const'><span class='object_link'><a href="../Group.html" title="Lich::Gemstone::Group (class)">Group</a></span></span><span class='op'>::</span><span class='const'><span class='object_link'><a href="../Group/Observer.html" title="Lich::Gemstone::Group::Observer (module)">Observer</a></span></span><span class='period'>.</span><span class='id identifier rubyid_wants?'><span class='object_link'><a href="../Group/Observer.html#wants%3F-class_method" title="Lich::Gemstone::Group::Observer.wants? (method)">wants?</a></span></span><span class='lparen'>(</span><span class='id identifier rubyid_line'>line</span><span class='rparen'>)</span><span class='rparen'>)</span>
       <span class='symbol'>:ok</span>
     <span class='kw'>when</span> <span class='const'><span class='object_link'><a href="XMLParser/Pattern.html" title="Lich::Gemstone::Infomon::XMLParser::Pattern (module)">Pattern</a></span></span><span class='op'>::</span><span class='const'><span class='object_link'><a href="XMLParser/Pattern.html#Overwatch_Short-constant" title="Lich::Gemstone::Infomon::XMLParser::Pattern::Overwatch_Short (constant)">Overwatch_Short</a></span></span>
       <span class='kw'>return</span> <span class='symbol'>:noop</span> <span class='kw'>unless</span> <span class='lparen'>(</span><span class='id identifier rubyid_match_data'>match_data</span> <span class='op'>=</span> <span class='const'><span class='object_link'><a href="../Overwatch.html" title="Lich::Gemstone::Overwatch (class)">Overwatch</a></span></span><span class='op'>::</span><span class='const'><span class='object_link'><a href="../Overwatch/Observer.html" title="Lich::Gemstone::Overwatch::Observer (module)">Observer</a></span></span><span class='period'>.</span><span class='id identifier rubyid_wants?'><span class='object_link'><a href="../Overwatch/Observer.html#wants%3F-class_method" title="Lich::Gemstone::Overwatch::Observer.wants? (method)">wants?</a></span></span><span class='lparen'>(</span><span class='id identifier rubyid_line'>line</span><span class='rparen'>)</span><span class='rparen'>)</span>
@@ -434,9 +426,9 @@ or on error during processing</p></div>
 </div>
 
       <div id="footer">
-  Generated on Wed Oct 28 05:27:16 2026 by
+  Generated on Sun Dec  6 03:46:00 2026 by
   <a href="https://yardoc.org" title="Yay! A Ruby Documentation Tool" target="_parent">yard</a>
-  0.9.45 (ruby-3.2.11).
+  0.9.46 (ruby-3.2.11).
 </div>
 
     </div>

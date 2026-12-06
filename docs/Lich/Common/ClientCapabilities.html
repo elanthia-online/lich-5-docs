@@ -98,11 +98,19 @@ listener takes many), so each client connection carries its own set of
 those three capabilities, resolved highest priority first:</p>
 <ol>
 <li>what the client declared with a <code>SET_FRONTEND_CAPS</code> line
-(see docs/frontends/capability-declaration.md);</li>
+(see <a href="https://github.com/elanthia-online/lich-5/wiki/Front-End-Capability-Declaration">https://github.com/elanthia-online/lich-5/wiki/Front-End-Capability-Declaration</a>);</li>
 <li>the session's <code>--frontend-caps=</code> launch flag;</li>
 <li>the frontend catalog's capabilities for <code>$frontend</code> (what every
 client got before declarations existed).</li>
 </ol>
+<p>The same line also asks for feeds (FEEDS): extra lines Lich sends the
+client, such as the running-script list (ScriptListFeed). Feeds never
+change the stream, and each category is resolved on its own: a line
+replaces a client's rewrite set only when it names a rewrite, and its
+feed set only when it names a feed, so asking for a feed never changes
+the rewrites. A line that names nothing Lich knows (a bare
+SET_FRONTEND_CAPS) replaces both with the empty set. The launch flag
+follows the same rule.</p>
 <p>Only these three rewrites follow the client. Everything else Lich does
 to the stream for a front end (Wizard's GSL codes, the origin sentinel,
 mono, the room-number display, the Genie and Frostbite subtitle edits)
@@ -127,7 +135,7 @@ every client there gets the session's set.</p>
         <dt id="DECLARABLE-constant" class="">DECLARABLE =
           <div class="docstring">
   <div class="discussion">
-    <p>The capabilities a client can declare, in canonical order.</p>
+    <p>The rewrites a client can declare, in canonical order.</p>
 
   </div>
 </div>
@@ -137,6 +145,20 @@ every client there gets the session's set.</p>
 </div>
         </dt>
         <dd><pre class="code"><span class='qsymbols_beg'>%i[</span><span class='tstring_content'>room_element</span><span class='words_sep'> </span><span class='tstring_content'>game_links</span><span class='words_sep'> </span><span class='tstring_content'>double_bold</span><span class='tstring_end'>]</span></span><span class='period'>.</span><span class='id identifier rubyid_freeze'>freeze</span></pre></dd>
+      
+        <dt id="FEEDS-constant" class="">FEEDS =
+          <div class="docstring">
+  <div class="discussion">
+    <p>The feeds a client can ask for, in canonical order.</p>
+
+  </div>
+</div>
+<div class="tags">
+  
+
+</div>
+        </dt>
+        <dd><pre class="code"><span class='qsymbols_beg'>%i[</span><span class='tstring_content'>script_list</span><span class='tstring_end'>]</span></span><span class='period'>.</span><span class='id identifier rubyid_freeze'>freeze</span></pre></dd>
       
     </dl>
   
@@ -172,6 +194,31 @@ every client there gets the session's set.</p>
 </li>
 
     
+      <li class="public ">
+  <span class="summary_signature">
+    
+      <a href="#launch_feeds-class_method" title="launch_feeds (class method)">.<strong>launch_feeds</strong>  &#x21d2; Array&lt;Symbol&gt;<sup>?</sup> </a>
+    
+
+    
+  </span>
+  
+  
+  
+    
+    
+  
+  
+  
+  
+  
+
+  
+    <span class="summary_desc"><div class='inline'><p>The session's feeds from --frontend-caps=, or nil when it named none.</p></div></span>
+  
+</li>
+
+    
   </ul>
 
 
@@ -184,6 +231,28 @@ every client there gets the session's set.</p>
     </h2>
 
     <ul class="summary">
+      
+        <li class="public ">
+  <span class="summary_signature">
+    
+      <a href="#apply_launch_list-class_method" title="apply_launch_list (class method)">.<strong>apply_launch_list</strong>(names)  &#x21d2; Array&lt;String&gt; </a>
+    
+
+    
+  </span>
+  
+  
+  
+  
+  
+  
+  
+
+  
+    <span class="summary_desc"><div class='inline'><p>Applies a --frontend-caps= list: like a declaration, it sets the session's rewrite set only when it names a rewrite (or names nothing known), and its feed set only when it names a feed.</p></div></span>
+  
+</li>
+
       
         <li class="public ">
   <span class="summary_signature">
@@ -225,6 +294,28 @@ every client there gets the session's set.</p>
 
   
     <span class="summary_desc"><div class='inline'><p>Applies a capability declaration to the client that sent it.</p></div></span>
+  
+</li>
+
+      
+        <li class="public ">
+  <span class="summary_signature">
+    
+      <a href="#feeds_for-class_method" title="feeds_for (class method)">.<strong>feeds_for</strong>(client)  &#x21d2; Array&lt;Symbol&gt; </a>
+    
+
+    
+  </span>
+  
+  
+  
+  
+  
+  
+  
+
+  
+    <span class="summary_desc"><div class='inline'><p>The feeds a client gets: the ones it asked for, else the session's.</p></div></span>
   
 </li>
 
@@ -276,6 +367,28 @@ every client there gets the session's set.</p>
         <li class="public ">
   <span class="summary_signature">
     
+      <a href="#parse_all-class_method" title="parse_all (class method)">.<strong>parse_all</strong>(names)  &#x21d2; Array(Array&lt;Symbol&gt;, Array&lt;Symbol&gt;, Array&lt;String&gt;) </a>
+    
+
+    
+  </span>
+  
+  
+  
+  
+  
+  
+  
+
+  
+    <span class="summary_desc"><div class='inline'><p>Splits a list of names into rewrites, feeds and the rest.</p></div></span>
+  
+</li>
+
+      
+        <li class="public ">
+  <span class="summary_signature">
+    
       <a href="#session_default-class_method" title="session_default (class method)">.<strong>session_default</strong>(frontend = $frontend)  &#x21d2; Array&lt;Symbol&gt; </a>
     
 
@@ -291,6 +404,28 @@ every client there gets the session's set.</p>
 
   
     <span class="summary_desc"><div class='inline'><p>The set a client gets when it has not declared one: the launch flag's, else the catalog's for the session's front end.</p></div></span>
+  
+</li>
+
+      
+        <li class="public ">
+  <span class="summary_signature">
+    
+      <a href="#session_feeds-class_method" title="session_feeds (class method)">.<strong>session_feeds</strong>(frontend = $frontend)  &#x21d2; Array&lt;Symbol&gt; </a>
+    
+
+    
+  </span>
+  
+  
+  
+  
+  
+  
+  
+
+  
+    <span class="summary_desc"><div class='inline'><p>The feeds a client gets when it has not asked for any: the launch flag's, else the catalog's for the session's front end (no built-in front end has one).</p></div></span>
   
 </li>
 
@@ -342,15 +477,69 @@ every client there gets the session's set.</p>
       <pre class="lines">
 
 
-91
-92
-93</pre>
+145
+146
+147</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'documented/common/client_capabilities.rb', line 91</span>
+      <pre class="code"><span class="info file"># File 'documented/common/client_capabilities.rb', line 145</span>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_launch_capabilities'>launch_capabilities</span>
   <span class='ivar'>@launch_capabilities</span>
+<span class='kw'>end</span></pre>
+    </td>
+  </tr>
+</table>
+</div>
+    
+      
+      <span id="launch_feeds=-class_method"></span>
+      <div class="method_details ">
+  <h3 class="signature " id="launch_feeds-class_method">
+  
+    .<strong>launch_feeds</strong>  &#x21d2; <tt>Array&lt;Symbol&gt;</tt><sup>?</sup> 
+  
+
+  
+
+  
+</h3><div class="docstring">
+  <div class="discussion">
+    <p>The session's feeds from --frontend-caps=, or nil when it named none.</p>
+
+  </div>
+</div>
+<div class="tags">
+  
+<p class="tag_title">Returns:</p>
+<ul class="return">
+  
+    <li>
+      
+      
+        <span class='type'>(<tt>Array&lt;Symbol&gt;</tt>, <tt>nil</tt>)</span>
+      
+      
+      
+    </li>
+  
+</ul>
+
+</div><table class="source_code">
+  <tr>
+    <td>
+      <pre class="lines">
+
+
+156
+157
+158</pre>
+    </td>
+    <td>
+      <pre class="code"><span class="info file"># File 'documented/common/client_capabilities.rb', line 156</span>
+
+<span class='kw'>def</span> <span class='id identifier rubyid_launch_feeds'>launch_feeds</span>
+  <span class='ivar'>@launch_feeds</span>
 <span class='kw'>end</span></pre>
     </td>
   </tr>
@@ -365,7 +554,87 @@ every client there gets the session's set.</p>
 
     
       <div class="method_details first">
-  <h3 class="signature first" id="declaration?-class_method">
+  <h3 class="signature first" id="apply_launch_list-class_method">
+  
+    .<strong>apply_launch_list</strong>(names)  &#x21d2; <tt>Array&lt;<span class='object_link'><a href="../../String.html" title="String (class)">String</a></span>&gt;</tt> 
+  
+
+  
+
+  
+</h3><div class="docstring">
+  <div class="discussion">
+    <p>Applies a --frontend-caps= list: like a declaration, it sets the
+session's rewrite set only when it names a rewrite (or names nothing
+known), and its feed set only when it names a feed.</p>
+
+  </div>
+</div>
+<div class="tags">
+  <p class="tag_title">Parameters:</p>
+<ul class="param">
+  
+    <li>
+      
+        <span class='name'>names</span>
+      
+      
+        <span class='type'>(<tt><span class='object_link'><a href="../../String.html" title="String (class)">String</a></span></tt>, <tt>nil</tt>)</span>
+      
+      
+      
+    </li>
+  
+</ul>
+
+<p class="tag_title">Returns:</p>
+<ul class="return">
+  
+    <li>
+      
+      
+        <span class='type'>(<tt>Array&lt;<span class='object_link'><a href="../../String.html" title="String (class)">String</a></span>&gt;</tt>)</span>
+      
+      
+      
+        &mdash;
+        <div class='inline'><p>the unknown names, for the caller to report</p></div>
+      
+    </li>
+  
+</ul>
+
+</div><table class="source_code">
+  <tr>
+    <td>
+      <pre class="lines">
+
+
+135
+136
+137
+138
+139
+140
+141</pre>
+    </td>
+    <td>
+      <pre class="code"><span class="info file"># File 'documented/common/client_capabilities.rb', line 135</span>
+
+<span class='kw'>def</span> <span class='id identifier rubyid_apply_launch_list'>apply_launch_list</span><span class='lparen'>(</span><span class='id identifier rubyid_names'>names</span><span class='rparen'>)</span>
+  <span class='id identifier rubyid_capabilities'>capabilities</span><span class='comma'>,</span> <span class='id identifier rubyid_feeds'>feeds</span><span class='comma'>,</span> <span class='id identifier rubyid_unknown'>unknown</span> <span class='op'>=</span> <span class='id identifier rubyid_parse_all'>parse_all</span><span class='lparen'>(</span><span class='id identifier rubyid_names'>names</span><span class='rparen'>)</span>
+  <span class='id identifier rubyid_nothing_known'>nothing_known</span> <span class='op'>=</span> <span class='id identifier rubyid_capabilities'>capabilities</span><span class='period'>.</span><span class='id identifier rubyid_empty?'>empty?</span> <span class='op'>&amp;&amp;</span> <span class='id identifier rubyid_feeds'>feeds</span><span class='period'>.</span><span class='id identifier rubyid_empty?'>empty?</span>
+  <span class='kw'>self</span><span class='period'>.</span><span class='id identifier rubyid_launch_capabilities'>launch_capabilities</span> <span class='op'>=</span> <span class='id identifier rubyid_capabilities'>capabilities</span> <span class='kw'>if</span> <span class='id identifier rubyid_nothing_known'>nothing_known</span> <span class='op'>||</span> <span class='op'>!</span><span class='id identifier rubyid_capabilities'>capabilities</span><span class='period'>.</span><span class='id identifier rubyid_empty?'>empty?</span>
+  <span class='kw'>self</span><span class='period'>.</span><span class='id identifier rubyid_launch_feeds'>launch_feeds</span> <span class='op'>=</span> <span class='id identifier rubyid_feeds'>feeds</span> <span class='kw'>if</span> <span class='id identifier rubyid_nothing_known'>nothing_known</span> <span class='op'>||</span> <span class='op'>!</span><span class='id identifier rubyid_feeds'>feeds</span><span class='period'>.</span><span class='id identifier rubyid_empty?'>empty?</span>
+  <span class='id identifier rubyid_unknown'>unknown</span>
+<span class='kw'>end</span></pre>
+    </td>
+  </tr>
+</table>
+</div>
+    
+      <div class="method_details ">
+  <h3 class="signature " id="declaration?-class_method">
   
     .<strong>declaration?</strong>(line)  &#x21d2; <tt>Boolean</tt> 
   
@@ -419,12 +688,12 @@ every client there gets the session's set.</p>
       <pre class="lines">
 
 
-51
-52
-53</pre>
+69
+70
+71</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'documented/common/client_capabilities.rb', line 51</span>
+      <pre class="code"><span class="info file"># File 'documented/common/client_capabilities.rb', line 69</span>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_declaration?'>declaration?</span><span class='lparen'>(</span><span class='id identifier rubyid_line'>line</span><span class='rparen'>)</span>
   <span class='id identifier rubyid_line'>line</span><span class='period'>.</span><span class='id identifier rubyid_is_a?'>is_a?</span><span class='lparen'>(</span><span class='const'><span class='object_link'><a href="../../String.html" title="String (class)">String</a></span></span><span class='rparen'>)</span> <span class='op'>&amp;&amp;</span> <span class='const'>DECLARATION</span><span class='period'>.</span><span class='id identifier rubyid_match?'>match?</span><span class='lparen'>(</span><span class='id identifier rubyid_line'>line</span><span class='rparen'>)</span>
@@ -446,10 +715,13 @@ every client there gets the session's set.</p>
 </h3><div class="docstring">
   <div class="discussion">
     <p>Applies a capability declaration to the client that sent it.</p>
-<p>The declared set replaces any earlier declaration from that client.
-Names Lich does not know are ignored, so a newer client can declare
-capabilities an older Lich lacks; a declaration with no known name
-(or none at all) declares the empty set, the full legacy rewrite.</p>
+<p>The rewrites named replace the client's earlier rewrite set, and the
+feeds named replace its earlier feed set; a category the line does
+not name is left as it was, so a client can turn on a feed without
+restating its rewrites. Names Lich does not know are ignored, so a
+newer client can declare capabilities an older Lich lacks; a
+declaration with no known name (or none at all) declares the empty
+set for both, the full legacy rewrite and no feeds.</p>
 
   </div>
 </div>
@@ -462,12 +734,13 @@ capabilities an older Lich lacks; a declaration with no known name
         <span class='name'>client</span>
       
       
-        <span class='type'>(<tt>#declared_capabilities=</tt>, <tt>nil</tt>)</span>
+        <span class='type'>(<tt>#declared_capabilities=</tt>, <tt>#declared_feeds=</tt>, <tt>nil</tt>)</span>
       
       
       
         &mdash;
-        <div class='inline'><p>the client connection</p></div>
+        <div class='inline'><p>the
+client connection</p></div>
       
     </li>
   
@@ -511,29 +784,108 @@ caller must then not forward to the game</p></div>
       <pre class="lines">
 
 
-66
-67
-68
-69
-70
-71
-72
-73
-74
-75</pre>
+88
+89
+90
+91
+92
+93
+94
+95
+96
+97
+98
+99
+100
+101
+102</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'documented/common/client_capabilities.rb', line 66</span>
+      <pre class="code"><span class="info file"># File 'documented/common/client_capabilities.rb', line 88</span>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_declare'>declare</span><span class='lparen'>(</span><span class='id identifier rubyid_client'>client</span><span class='comma'>,</span> <span class='id identifier rubyid_line'>line</span><span class='rparen'>)</span>
   <span class='id identifier rubyid_match'><span class='object_link'><a href="../../top-level-namespace.html#match-instance_method" title="#match (method)">match</a></span></span> <span class='op'>=</span> <span class='id identifier rubyid_line'>line</span><span class='period'>.</span><span class='id identifier rubyid_is_a?'>is_a?</span><span class='lparen'>(</span><span class='const'><span class='object_link'><a href="../../String.html" title="String (class)">String</a></span></span><span class='rparen'>)</span> <span class='op'>&amp;&amp;</span> <span class='const'>DECLARATION</span><span class='period'>.</span><span class='id identifier rubyid_match'>match</span><span class='lparen'>(</span><span class='id identifier rubyid_line'>line</span><span class='rparen'>)</span>
   <span class='kw'>return</span> <span class='kw'>false</span> <span class='kw'>unless</span> <span class='id identifier rubyid_match'><span class='object_link'><a href="../../top-level-namespace.html#match-instance_method" title="#match (method)">match</a></span></span>
 
-  <span class='id identifier rubyid_capabilities'>capabilities</span><span class='comma'>,</span> <span class='id identifier rubyid_unknown'>unknown</span> <span class='op'>=</span> <span class='id identifier rubyid_parse'>parse</span><span class='lparen'>(</span><span class='id identifier rubyid_match'><span class='object_link'><a href="../../top-level-namespace.html#match-instance_method" title="#match (method)">match</a></span></span><span class='lbracket'>[</span><span class='symbol'>:names</span><span class='rbracket'>]</span><span class='rparen'>)</span>
-  <span class='id identifier rubyid_client'>client</span><span class='period'>.</span><span class='id identifier rubyid_declared_capabilities'>declared_capabilities</span> <span class='op'>=</span> <span class='id identifier rubyid_capabilities'>capabilities</span> <span class='kw'>if</span> <span class='id identifier rubyid_client'>client</span><span class='period'>.</span><span class='id identifier rubyid_respond_to?'>respond_to?</span><span class='lparen'>(</span><span class='symbol'>:declared_capabilities=</span><span class='rparen'>)</span>
-  <span class='id identifier rubyid_log'>log</span><span class='lparen'>(</span><span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>info: client declared capabilities [</span><span class='embexpr_beg'>#{</span><span class='id identifier rubyid_capabilities'>capabilities</span><span class='period'>.</span><span class='id identifier rubyid_join'>join</span><span class='lparen'>(</span><span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_content'> </span><span class='tstring_end'>&#39;</span></span><span class='rparen'>)</span><span class='embexpr_end'>}</span><span class='tstring_content'>]</span><span class='tstring_end'>&quot;</span></span> \
+  <span class='id identifier rubyid_capabilities'>capabilities</span><span class='comma'>,</span> <span class='id identifier rubyid_feeds'>feeds</span><span class='comma'>,</span> <span class='id identifier rubyid_unknown'>unknown</span> <span class='op'>=</span> <span class='id identifier rubyid_parse_all'>parse_all</span><span class='lparen'>(</span><span class='id identifier rubyid_match'><span class='object_link'><a href="../../top-level-namespace.html#match-instance_method" title="#match (method)">match</a></span></span><span class='lbracket'>[</span><span class='symbol'>:names</span><span class='rbracket'>]</span><span class='rparen'>)</span>
+  <span class='id identifier rubyid_nothing_known'>nothing_known</span> <span class='op'>=</span> <span class='id identifier rubyid_capabilities'>capabilities</span><span class='period'>.</span><span class='id identifier rubyid_empty?'>empty?</span> <span class='op'>&amp;&amp;</span> <span class='id identifier rubyid_feeds'>feeds</span><span class='period'>.</span><span class='id identifier rubyid_empty?'>empty?</span>
+  <span class='kw'>if</span> <span class='lparen'>(</span><span class='id identifier rubyid_nothing_known'>nothing_known</span> <span class='op'>||</span> <span class='op'>!</span><span class='id identifier rubyid_capabilities'>capabilities</span><span class='period'>.</span><span class='id identifier rubyid_empty?'>empty?</span><span class='rparen'>)</span> <span class='op'>&amp;&amp;</span> <span class='id identifier rubyid_client'>client</span><span class='period'>.</span><span class='id identifier rubyid_respond_to?'>respond_to?</span><span class='lparen'>(</span><span class='symbol'>:declared_capabilities=</span><span class='rparen'>)</span>
+    <span class='id identifier rubyid_client'>client</span><span class='period'>.</span><span class='id identifier rubyid_declared_capabilities'>declared_capabilities</span> <span class='op'>=</span> <span class='id identifier rubyid_capabilities'>capabilities</span>
+  <span class='kw'>end</span>
+  <span class='id identifier rubyid_client'>client</span><span class='period'>.</span><span class='id identifier rubyid_declared_feeds'>declared_feeds</span> <span class='op'>=</span> <span class='id identifier rubyid_feeds'>feeds</span> <span class='kw'>if</span> <span class='lparen'>(</span><span class='id identifier rubyid_nothing_known'>nothing_known</span> <span class='op'>||</span> <span class='op'>!</span><span class='id identifier rubyid_feeds'>feeds</span><span class='period'>.</span><span class='id identifier rubyid_empty?'>empty?</span><span class='rparen'>)</span> <span class='op'>&amp;&amp;</span> <span class='id identifier rubyid_client'>client</span><span class='period'>.</span><span class='id identifier rubyid_respond_to?'>respond_to?</span><span class='lparen'>(</span><span class='symbol'>:declared_feeds=</span><span class='rparen'>)</span>
+  <span class='id identifier rubyid_log'>log</span><span class='lparen'>(</span><span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>info: client declared capabilities [</span><span class='embexpr_beg'>#{</span><span class='lparen'>(</span><span class='id identifier rubyid_capabilities'>capabilities</span> <span class='op'>+</span> <span class='id identifier rubyid_feeds'>feeds</span><span class='rparen'>)</span><span class='period'>.</span><span class='id identifier rubyid_join'>join</span><span class='lparen'>(</span><span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_content'> </span><span class='tstring_end'>&#39;</span></span><span class='rparen'>)</span><span class='embexpr_end'>}</span><span class='tstring_content'>]</span><span class='tstring_end'>&quot;</span></span> \
       <span class='tstring'><span class='tstring_beg'>&quot;</span><span class='embexpr_beg'>#{</span><span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'> (ignored unknown: </span><span class='embexpr_beg'>#{</span><span class='id identifier rubyid_unknown'>unknown</span><span class='period'>.</span><span class='id identifier rubyid_join'>join</span><span class='lparen'>(</span><span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_content'> </span><span class='tstring_end'>&#39;</span></span><span class='rparen'>)</span><span class='embexpr_end'>}</span><span class='tstring_content'>)</span><span class='tstring_end'>&quot;</span></span> <span class='kw'>unless</span> <span class='id identifier rubyid_unknown'>unknown</span><span class='period'>.</span><span class='id identifier rubyid_empty?'>empty?</span><span class='embexpr_end'>}</span><span class='tstring_end'>&quot;</span></span><span class='rparen'>)</span>
+  <span class='const'><span class='object_link'><a href="ScriptListFeed.html" title="Lich::Common::ScriptListFeed (module)">ScriptListFeed</a></span></span><span class='period'>.</span><span class='id identifier rubyid_client_ready'><span class='object_link'><a href="ScriptListFeed.html#client_ready-class_method" title="Lich::Common::ScriptListFeed.client_ready (method)">client_ready</a></span></span><span class='lparen'>(</span><span class='id identifier rubyid_client'>client</span><span class='rparen'>)</span> <span class='kw'>if</span> <span class='kw'>defined?</span><span class='lparen'>(</span><span class='const'><span class='object_link'><a href="ScriptListFeed.html" title="Lich::Common::ScriptListFeed (module)">ScriptListFeed</a></span></span><span class='rparen'>)</span>
   <span class='kw'>true</span>
+<span class='kw'>end</span></pre>
+    </td>
+  </tr>
+</table>
+</div>
+    
+      <div class="method_details ">
+  <h3 class="signature " id="feeds_for-class_method">
+  
+    .<strong>feeds_for</strong>(client)  &#x21d2; <tt>Array&lt;Symbol&gt;</tt> 
+  
+
+  
+
+  
+</h3><div class="docstring">
+  <div class="discussion">
+    <p>The feeds a client gets: the ones it asked for, else the session's.
+Unlike the rewrites, a GSL session honours a client's feeds: they
+add lines of their own and touch no conversion state.</p>
+
+  </div>
+</div>
+<div class="tags">
+  <p class="tag_title">Parameters:</p>
+<ul class="param">
+  
+    <li>
+      
+        <span class='name'>client</span>
+      
+      
+        <span class='type'>(<tt>Object</tt>, <tt>nil</tt>)</span>
+      
+      
+      
+    </li>
+  
+</ul>
+
+<p class="tag_title">Returns:</p>
+<ul class="return">
+  
+    <li>
+      
+      
+        <span class='type'>(<tt>Array&lt;Symbol&gt;</tt>)</span>
+      
+      
+      
+    </li>
+  
+</ul>
+
+</div><table class="source_code">
+  <tr>
+    <td>
+      <pre class="lines">
+
+
+181
+182
+183</pre>
+    </td>
+    <td>
+      <pre class="code"><span class="info file"># File 'documented/common/client_capabilities.rb', line 181</span>
+
+<span class='kw'>def</span> <span class='id identifier rubyid_feeds_for'>feeds_for</span><span class='lparen'>(</span><span class='id identifier rubyid_client'>client</span><span class='rparen'>)</span>
+  <span class='lparen'>(</span><span class='id identifier rubyid_client'>client</span><span class='period'>.</span><span class='id identifier rubyid_declared_feeds'>declared_feeds</span> <span class='kw'>if</span> <span class='id identifier rubyid_client'>client</span><span class='period'>.</span><span class='id identifier rubyid_respond_to?'>respond_to?</span><span class='lparen'>(</span><span class='symbol'>:declared_feeds</span><span class='rparen'>)</span><span class='rparen'>)</span> <span class='op'>||</span> <span class='id identifier rubyid_session_feeds'>session_feeds</span>
 <span class='kw'>end</span></pre>
     </td>
   </tr>
@@ -601,15 +953,15 @@ runs through the client pipeline (whose state it may update)</p></div>
       <pre class="lines">
 
 
-116
-117
-118
-119
-120
-121</pre>
+201
+202
+203
+204
+205
+206</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'documented/common/client_capabilities.rb', line 116</span>
+      <pre class="code"><span class="info file"># File 'documented/common/client_capabilities.rb', line 201</span>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_group'>group</span><span class='lparen'>(</span><span class='id identifier rubyid_clients'>clients</span><span class='rparen'>)</span>
   <span class='id identifier rubyid_session'>session</span> <span class='op'>=</span> <span class='id identifier rubyid_session_default'>session_default</span>
@@ -681,21 +1033,102 @@ DECLARABLE order, and the unknown names as given</p></div>
       <pre class="lines">
 
 
-82
-83
-84
-85
-86
-87</pre>
+109
+110
+111
+112</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'documented/common/client_capabilities.rb', line 82</span>
+      <pre class="code"><span class="info file"># File 'documented/common/client_capabilities.rb', line 109</span>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_parse'>parse</span><span class='lparen'>(</span><span class='id identifier rubyid_names'>names</span><span class='rparen'>)</span>
+  <span class='id identifier rubyid_capabilities'>capabilities</span><span class='comma'>,</span> <span class='id identifier rubyid__feeds'>_feeds</span><span class='comma'>,</span> <span class='id identifier rubyid_unknown'>unknown</span> <span class='op'>=</span> <span class='id identifier rubyid_parse_all'>parse_all</span><span class='lparen'>(</span><span class='id identifier rubyid_names'>names</span><span class='rparen'>)</span>
+  <span class='lbracket'>[</span><span class='id identifier rubyid_capabilities'>capabilities</span><span class='comma'>,</span> <span class='id identifier rubyid_unknown'>unknown</span><span class='rbracket'>]</span>
+<span class='kw'>end</span></pre>
+    </td>
+  </tr>
+</table>
+</div>
+    
+      <div class="method_details ">
+  <h3 class="signature " id="parse_all-class_method">
+  
+    .<strong>parse_all</strong>(names)  &#x21d2; <tt>Array(Array&lt;Symbol&gt;, Array&lt;Symbol&gt;, Array&lt;<span class='object_link'><a href="../../String.html" title="String (class)">String</a></span>&gt;)</tt> 
+  
+
+  
+
+  
+</h3><div class="docstring">
+  <div class="discussion">
+    <p>Splits a list of names into rewrites, feeds and the rest.</p>
+
+  </div>
+</div>
+<div class="tags">
+  <p class="tag_title">Parameters:</p>
+<ul class="param">
+  
+    <li>
+      
+        <span class='name'>names</span>
+      
+      
+        <span class='type'>(<tt><span class='object_link'><a href="../../String.html" title="String (class)">String</a></span></tt>, <tt>nil</tt>)</span>
+      
+      
+      
+        &mdash;
+        <div class='inline'><p>names separated by spaces, tabs or commas</p></div>
+      
+    </li>
+  
+</ul>
+
+<p class="tag_title">Returns:</p>
+<ul class="return">
+  
+    <li>
+      
+      
+        <span class='type'>(<tt>Array(Array&lt;Symbol&gt;, Array&lt;Symbol&gt;, Array&lt;<span class='object_link'><a href="../../String.html" title="String (class)">String</a></span>&gt;)</tt>)</span>
+      
+      
+      
+        &mdash;
+        <div class='inline'><p>the
+frozen rewrite set in DECLARABLE order, the frozen feed set in
+FEEDS order, and the unknown names as given</p></div>
+      
+    </li>
+  
+</ul>
+
+</div><table class="source_code">
+  <tr>
+    <td>
+      <pre class="lines">
+
+
+120
+121
+122
+123
+124
+125
+126
+127</pre>
+    </td>
+    <td>
+      <pre class="code"><span class="info file"># File 'documented/common/client_capabilities.rb', line 120</span>
+
+<span class='kw'>def</span> <span class='id identifier rubyid_parse_all'>parse_all</span><span class='lparen'>(</span><span class='id identifier rubyid_names'>names</span><span class='rparen'>)</span>
   <span class='id identifier rubyid_tokens'>tokens</span> <span class='op'>=</span> <span class='id identifier rubyid_names'>names</span><span class='period'>.</span><span class='id identifier rubyid_to_s'>to_s</span><span class='period'>.</span><span class='id identifier rubyid_split'>split</span><span class='lparen'>(</span><span class='const'>SEPARATOR</span><span class='rparen'>)</span><span class='period'>.</span><span class='id identifier rubyid_reject'>reject</span><span class='lparen'>(</span><span class='op'>&amp;</span><span class='symbol'>:empty?</span><span class='rparen'>)</span>
-  <span class='id identifier rubyid_known'>known</span><span class='comma'>,</span> <span class='id identifier rubyid_unknown'>unknown</span> <span class='op'>=</span> <span class='id identifier rubyid_tokens'>tokens</span><span class='period'>.</span><span class='id identifier rubyid_partition'>partition</span> <span class='lbrace'>{</span> <span class='op'>|</span><span class='id identifier rubyid_token'>token</span><span class='op'>|</span> <span class='const'><span class='object_link'><a href="#DECLARABLE-constant" title="Lich::Common::ClientCapabilities::DECLARABLE (constant)">DECLARABLE</a></span></span><span class='period'>.</span><span class='id identifier rubyid_include?'>include?</span><span class='lparen'>(</span><span class='id identifier rubyid_token'>token</span><span class='period'>.</span><span class='id identifier rubyid_downcase'>downcase</span><span class='period'>.</span><span class='id identifier rubyid_to_sym'>to_sym</span><span class='rparen'>)</span> <span class='rbrace'>}</span>
-  <span class='id identifier rubyid_wanted'>wanted</span> <span class='op'>=</span> <span class='id identifier rubyid_known'>known</span><span class='period'>.</span><span class='id identifier rubyid_map'>map</span> <span class='lbrace'>{</span> <span class='op'>|</span><span class='id identifier rubyid_token'>token</span><span class='op'>|</span> <span class='id identifier rubyid_token'>token</span><span class='period'>.</span><span class='id identifier rubyid_downcase'>downcase</span><span class='period'>.</span><span class='id identifier rubyid_to_sym'>to_sym</span> <span class='rbrace'>}</span>
-  <span class='lbracket'>[</span><span class='const'><span class='object_link'><a href="#DECLARABLE-constant" title="Lich::Common::ClientCapabilities::DECLARABLE (constant)">DECLARABLE</a></span></span><span class='period'>.</span><span class='id identifier rubyid_select'>select</span> <span class='lbrace'>{</span> <span class='op'>|</span><span class='id identifier rubyid_capability'>capability</span><span class='op'>|</span> <span class='id identifier rubyid_wanted'>wanted</span><span class='period'>.</span><span class='id identifier rubyid_include?'>include?</span><span class='lparen'>(</span><span class='id identifier rubyid_capability'>capability</span><span class='rparen'>)</span> <span class='rbrace'>}</span><span class='period'>.</span><span class='id identifier rubyid_freeze'>freeze</span><span class='comma'>,</span> <span class='id identifier rubyid_unknown'>unknown</span><span class='rbracket'>]</span>
+  <span class='id identifier rubyid_wanted'>wanted</span> <span class='op'>=</span> <span class='id identifier rubyid_tokens'>tokens</span><span class='period'>.</span><span class='id identifier rubyid_map'>map</span> <span class='lbrace'>{</span> <span class='op'>|</span><span class='id identifier rubyid_token'>token</span><span class='op'>|</span> <span class='id identifier rubyid_token'>token</span><span class='period'>.</span><span class='id identifier rubyid_downcase'>downcase</span><span class='period'>.</span><span class='id identifier rubyid_to_sym'>to_sym</span> <span class='rbrace'>}</span>
+  <span class='id identifier rubyid_unknown'>unknown</span> <span class='op'>=</span> <span class='id identifier rubyid_tokens'>tokens</span><span class='period'>.</span><span class='id identifier rubyid_reject'>reject</span> <span class='lbrace'>{</span> <span class='op'>|</span><span class='id identifier rubyid_token'>token</span><span class='op'>|</span> <span class='lparen'>(</span><span class='const'><span class='object_link'><a href="#DECLARABLE-constant" title="Lich::Common::ClientCapabilities::DECLARABLE (constant)">DECLARABLE</a></span></span> <span class='op'>+</span> <span class='const'><span class='object_link'><a href="#FEEDS-constant" title="Lich::Common::ClientCapabilities::FEEDS (constant)">FEEDS</a></span></span><span class='rparen'>)</span><span class='period'>.</span><span class='id identifier rubyid_include?'>include?</span><span class='lparen'>(</span><span class='id identifier rubyid_token'>token</span><span class='period'>.</span><span class='id identifier rubyid_downcase'>downcase</span><span class='period'>.</span><span class='id identifier rubyid_to_sym'>to_sym</span><span class='rparen'>)</span> <span class='rbrace'>}</span>
+  <span class='lbracket'>[</span><span class='const'><span class='object_link'><a href="#DECLARABLE-constant" title="Lich::Common::ClientCapabilities::DECLARABLE (constant)">DECLARABLE</a></span></span><span class='period'>.</span><span class='id identifier rubyid_select'>select</span> <span class='lbrace'>{</span> <span class='op'>|</span><span class='id identifier rubyid_capability'>capability</span><span class='op'>|</span> <span class='id identifier rubyid_wanted'>wanted</span><span class='period'>.</span><span class='id identifier rubyid_include?'>include?</span><span class='lparen'>(</span><span class='id identifier rubyid_capability'>capability</span><span class='rparen'>)</span> <span class='rbrace'>}</span><span class='period'>.</span><span class='id identifier rubyid_freeze'>freeze</span><span class='comma'>,</span>
+   <span class='const'><span class='object_link'><a href="#FEEDS-constant" title="Lich::Common::ClientCapabilities::FEEDS (constant)">FEEDS</a></span></span><span class='period'>.</span><span class='id identifier rubyid_select'>select</span> <span class='lbrace'>{</span> <span class='op'>|</span><span class='id identifier rubyid_feed'>feed</span><span class='op'>|</span> <span class='id identifier rubyid_wanted'>wanted</span><span class='period'>.</span><span class='id identifier rubyid_include?'>include?</span><span class='lparen'>(</span><span class='id identifier rubyid_feed'>feed</span><span class='rparen'>)</span> <span class='rbrace'>}</span><span class='period'>.</span><span class='id identifier rubyid_freeze'>freeze</span><span class='comma'>,</span>
+   <span class='id identifier rubyid_unknown'>unknown</span><span class='rbracket'>]</span>
 <span class='kw'>end</span></pre>
     </td>
   </tr>
@@ -763,15 +1196,92 @@ else the catalog's for the session's front end.</p>
       <pre class="lines">
 
 
-105
-106
-107</pre>
+190
+191
+192</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'documented/common/client_capabilities.rb', line 105</span>
+      <pre class="code"><span class="info file"># File 'documented/common/client_capabilities.rb', line 190</span>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_session_default'>session_default</span><span class='lparen'>(</span><span class='id identifier rubyid_frontend'>frontend</span> <span class='op'>=</span> <span class='gvar'>$frontend</span><span class='rparen'>)</span>
   <span class='id identifier rubyid_launch_capabilities'>launch_capabilities</span> <span class='op'>||</span> <span class='const'><span class='object_link'><a href="#DECLARABLE-constant" title="Lich::Common::ClientCapabilities::DECLARABLE (constant)">DECLARABLE</a></span></span><span class='period'>.</span><span class='id identifier rubyid_select'>select</span> <span class='lbrace'>{</span> <span class='op'>|</span><span class='id identifier rubyid_capability'>capability</span><span class='op'>|</span> <span class='const'><span class='object_link'><a href="Frontend.html" title="Lich::Common::Frontend (module)">Frontend</a></span></span><span class='period'>.</span><span class='id identifier rubyid_has_capability?'><span class='object_link'><a href="Frontend.html#has_capability%3F-class_method" title="Lich::Common::Frontend.has_capability? (method)">has_capability?</a></span></span><span class='lparen'>(</span><span class='id identifier rubyid_frontend'>frontend</span><span class='comma'>,</span> <span class='id identifier rubyid_capability'>capability</span><span class='rparen'>)</span> <span class='rbrace'>}</span><span class='period'>.</span><span class='id identifier rubyid_freeze'>freeze</span>
+<span class='kw'>end</span></pre>
+    </td>
+  </tr>
+</table>
+</div>
+    
+      <div class="method_details ">
+  <h3 class="signature " id="session_feeds-class_method">
+  
+    .<strong>session_feeds</strong>(frontend = $frontend)  &#x21d2; <tt>Array&lt;Symbol&gt;</tt> 
+  
+
+  
+
+  
+</h3><div class="docstring">
+  <div class="discussion">
+    <p>The feeds a client gets when it has not asked for any: the launch
+flag's, else the catalog's for the session's front end (no built-in
+front end has one).</p>
+
+  </div>
+</div>
+<div class="tags">
+  <p class="tag_title">Parameters:</p>
+<ul class="param">
+  
+    <li>
+      
+        <span class='name'>frontend</span>
+      
+      
+        <span class='type'>(<tt><span class='object_link'><a href="../../String.html" title="String (class)">String</a></span></tt>, <tt>nil</tt>)</span>
+      
+      
+        <em class="default">(defaults to: <tt>$frontend</tt>)</em>
+      
+      
+        &mdash;
+        <div class='inline'><p>the session's front end</p></div>
+      
+    </li>
+  
+</ul>
+
+<p class="tag_title">Returns:</p>
+<ul class="return">
+  
+    <li>
+      
+      
+        <span class='type'>(<tt>Array&lt;Symbol&gt;</tt>)</span>
+      
+      
+      
+        &mdash;
+        <div class='inline'><p>frozen, in FEEDS order</p></div>
+      
+    </li>
+  
+</ul>
+
+</div><table class="source_code">
+  <tr>
+    <td>
+      <pre class="lines">
+
+
+171
+172
+173</pre>
+    </td>
+    <td>
+      <pre class="code"><span class="info file"># File 'documented/common/client_capabilities.rb', line 171</span>
+
+<span class='kw'>def</span> <span class='id identifier rubyid_session_feeds'>session_feeds</span><span class='lparen'>(</span><span class='id identifier rubyid_frontend'>frontend</span> <span class='op'>=</span> <span class='gvar'>$frontend</span><span class='rparen'>)</span>
+  <span class='id identifier rubyid_launch_feeds'>launch_feeds</span> <span class='op'>||</span> <span class='const'><span class='object_link'><a href="#FEEDS-constant" title="Lich::Common::ClientCapabilities::FEEDS (constant)">FEEDS</a></span></span><span class='period'>.</span><span class='id identifier rubyid_select'>select</span> <span class='lbrace'>{</span> <span class='op'>|</span><span class='id identifier rubyid_feed'>feed</span><span class='op'>|</span> <span class='const'><span class='object_link'><a href="Frontend.html" title="Lich::Common::Frontend (module)">Frontend</a></span></span><span class='period'>.</span><span class='id identifier rubyid_has_capability?'><span class='object_link'><a href="Frontend.html#has_capability%3F-class_method" title="Lich::Common::Frontend.has_capability? (method)">has_capability?</a></span></span><span class='lparen'>(</span><span class='id identifier rubyid_frontend'>frontend</span><span class='comma'>,</span> <span class='id identifier rubyid_feed'>feed</span><span class='rparen'>)</span> <span class='rbrace'>}</span><span class='period'>.</span><span class='id identifier rubyid_freeze'>freeze</span>
 <span class='kw'>end</span></pre>
     </td>
   </tr>
@@ -783,9 +1293,9 @@ else the catalog's for the session's front end.</p>
 </div>
 
       <div id="footer">
-  Generated on Wed Oct 28 05:27:15 2026 by
+  Generated on Sun Dec  6 03:45:59 2026 by
   <a href="https://yardoc.org" title="Yay! A Ruby Documentation Tool" target="_parent">yard</a>
-  0.9.45 (ruby-3.2.11).
+  0.9.46 (ruby-3.2.11).
 </div>
 
     </div>

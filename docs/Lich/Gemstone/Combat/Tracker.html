@@ -154,10 +154,25 @@ downstream hooks to process game output and track combat events.</p>
 </span>  <span class='label'>max_threads:</span> <span class='int'>2</span><span class='comma'>,</span>           <span class='comment'># Keep threading for performance
 </span>  <span class='label'>debug:</span> <span class='kw'>false</span><span class='comma'>,</span>
   <span class='label'>buffer_size:</span> <span class='int'>200</span><span class='comma'>,</span>         <span class='comment'># Increase for large combat chunks
-</span>  <span class='label'>fallback_max_hp:</span> <span class='int'>350</span><span class='comma'>,</span>     <span class='comment'># Default max HP when template unavailable
-</span>  <span class='label'>cleanup_interval:</span> <span class='int'>100</span><span class='comma'>,</span>    <span class='comment'># Cleanup creature registry every N chunks
-</span>  <span class='label'>cleanup_max_age:</span> <span class='int'>600</span>      <span class='comment'># Remove creatures older than N seconds (10 minutes)
+</span>  <span class='label'>fallback_max_hp:</span> <span class='int'>350</span>      <span class='comment'># Default max HP when template unavailable
 </span><span class='rbrace'>}</span><span class='period'>.</span><span class='id identifier rubyid_freeze'>freeze</span></pre></dd>
+      
+        <dt id="RETIRED_SETTINGS-constant" class="">RETIRED_SETTINGS =
+          <div class="docstring">
+  <div class="discussion">
+    <p>Settings this tracker no longer reads. Dropped from persisted
+settings on load so they neither linger in stats nor get re-saved.
+Creature registry retention now lives on the registry itself:
+Creature.configure(cleanup_max_age:).</p>
+
+  </div>
+</div>
+<div class="tags">
+  
+
+</div>
+        </dt>
+        <dd><pre class="code"><span class='qsymbols_beg'>%i[</span><span class='tstring_content'>cleanup_interval</span><span class='words_sep'> </span><span class='tstring_content'>cleanup_max_age</span><span class='tstring_end'>]</span></span><span class='period'>.</span><span class='id identifier rubyid_freeze'>freeze</span></pre></dd>
       
         <dt id="DEBUG_LEVELS-constant" class="">DEBUG_LEVELS =
           <div class="docstring">
@@ -195,6 +210,7 @@ literals compiles to an efficient multi-substring search.</p>
 </span>  <span class='comment'># has no &quot;points of&quot; - chunks holding
 </span>  <span class='comment'># only these were dropped entirely
 </span>  <span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_content'>&lt;pushBold/&gt;</span><span class='tstring_end'>&#39;</span></span><span class='comma'>,</span>              <span class='comment'># Creatures
+</span>  <span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>&lt;nav rm=</span><span class='tstring_end'>&quot;</span></span><span class='comma'>,</span>                 <span class='comment'># A move: forgets running spells
 </span>  <span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_content'>**</span><span class='tstring_end'>&#39;</span></span><span class='comma'>,</span>                       <span class='comment'># Flares
 </span>  <span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_content'>AS:</span><span class='tstring_end'>&#39;</span></span><span class='comma'>,</span>                      <span class='comment'># Attack rolls
 </span>  <span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_content'>swing</span><span class='tstring_end'>&#39;</span></span><span class='comma'>,</span> <span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_content'>thrust</span><span class='tstring_end'>&#39;</span></span><span class='comma'>,</span> <span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_content'>cast</span><span class='tstring_end'>&#39;</span></span><span class='comma'>,</span> <span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_content'>gesture</span><span class='tstring_end'>&#39;</span></span><span class='comma'>,</span>
@@ -206,9 +222,10 @@ literals compiles to an efficient multi-substring search.</p>
         <dt id="COMBAT_RESOLUTION_PATTERN-constant" class="">COMBAT_RESOLUTION_PATTERN =
           <div class="docstring">
   <div class="discussion">
-    <p>Pattern matching combat resolution outcomes: hit, miss, parry, block, or dodge.</p>
-<p>Case-insensitive word-boundary match used to detect attack resolution lines
-in game output when the full COMBAT_RELEVANT_PATTERN is too broad.</p>
+    <p>Matches combat resolution keywords that may appear in an attack line.</p>
+<p>Case-insensitive pattern that identifies the outcome of a melee swing or
+ability (hit, miss, parry, block, dodge). Used by #combat_relevant? to
+filter lines without iterating substring matches.</p>
 
   </div>
 </div>
@@ -218,8 +235,8 @@ in game output when the full COMBAT_RELEVANT_PATTERN is too broad.</p>
     <h4 class="tag_title">Examples:</h4>
     
       
-      <pre class="example code"><code><span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>You hit the goblin.</span><span class='tstring_end'>&quot;</span></span> <span class='comment'>#=&gt; match
-</span><span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>Your swing misses.</span><span class='tstring_end'>&quot;</span></span> <span class='comment'>#=&gt; match</span></code></pre>
+      <pre class="example code"><code><span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>You swing at an orc and hit.</span><span class='tstring_end'>&quot;</span></span> <span class='op'>=~</span> <span class='const'>COMBAT_RESOLUTION_PATTERN</span>  <span class='comment'>#=&gt; match
+</span><span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>You swing at an orc and block an incoming strike.</span><span class='tstring_end'>&quot;</span></span> <span class='op'>=~</span> <span class='const'>COMBAT_RESOLUTION_PATTERN</span>  <span class='comment'>#=&gt; match</span></code></pre>
     
   </div>
 
@@ -227,9 +244,9 @@ in game output when the full COMBAT_RELEVANT_PATTERN is too broad.</p>
   <p class="tag_title">See Also:</p>
   <ul class="see">
     
-      <li><span class='object_link'><a href="#COMBAT_RELEVANT_PATTERN-constant" title="Lich::Gemstone::Combat::Tracker::COMBAT_RELEVANT_PATTERN (constant)">COMBAT_RELEVANT_PATTERN</a></span></li>
+      <li>#combat_relevant?</li>
     
-      <li><span class='object_link'><a href="#combat_relevant%3F-class_method" title="Lich::Gemstone::Combat::Tracker.combat_relevant? (method)">combat_relevant?</a></span></li>
+      <li><span class='object_link'><a href="#COMBAT_RELEVANT_PATTERN-constant" title="Lich::Gemstone::Combat::Tracker::COMBAT_RELEVANT_PATTERN (constant)">COMBAT_RELEVANT_PATTERN</a></span></li>
     
   </ul>
 
@@ -312,6 +329,28 @@ in game output when the full COMBAT_RELEVANT_PATTERN is too broad.</p>
     </h2>
 
     <ul class="summary">
+      
+        <li class="public ">
+  <span class="summary_signature">
+    
+      <a href="#closing_line%3F-class_method" title="closing_line? (class method)">.<strong>closing_line?</strong>(line)  &#x21d2; Boolean </a>
+    
+
+    
+  </span>
+  
+  
+  
+  
+  
+  
+  
+
+  
+    <span class="summary_desc"><div class='inline'><p>The closing line of a sequence (a running spell, a volley, a multi-strike).</p></div></span>
+  
+</li>
+
       
         <li class="public ">
   <span class="summary_signature">
@@ -506,7 +545,7 @@ in game output when the full COMBAT_RELEVANT_PATTERN is too broad.</p>
   
 
   
-    <span class="summary_desc"><div class='inline'><p>Returns the configured fallback max HP for creatures without templates.</p></div></span>
+    <span class="summary_desc"><div class='inline'><p>Returns the fallback maximum HP value used for creatures without templates.</p></div></span>
   
 </li>
 
@@ -514,7 +553,7 @@ in game output when the full COMBAT_RELEVANT_PATTERN is too broad.</p>
         <li class="public ">
   <span class="summary_signature">
     
-      <a href="#off-class_method" title="off (class method)">.<strong>off</strong>(handler_or_name)  &#x21d2; Object </a>
+      <a href="#observation_context-class_method" title="observation_context (class method)">.<strong>observation_context</strong>  &#x21d2; Hash<sup>?</sup> </a>
     
 
     
@@ -528,7 +567,7 @@ in game output when the full COMBAT_RELEVANT_PATTERN is too broad.</p>
   
 
   
-    <span class="summary_desc"><div class='inline'><p>Unsubscribe a handler returned by <span class='object_link'><a href="#on-class_method" title="Lich::Gemstone::Combat::Tracker.on (method)">Tracker.on</a></span>, or by its name:.</p></div></span>
+    <span class="summary_desc"><div class='inline'><p>Binding-only observation.</p></div></span>
   
 </li>
 
@@ -536,7 +575,7 @@ in game output when the full COMBAT_RELEVANT_PATTERN is too broad.</p>
         <li class="public ">
   <span class="summary_signature">
     
-      <a href="#on-class_method" title="on (class method)">.<strong>on</strong>(*types, name: nil, &amp;block)  &#x21d2; Proc </a>
+      <a href="#off-class_method" title="off (class method)">.<strong>off</strong>(name_or_block)  &#x21d2; Object </a>
     
 
     
@@ -550,7 +589,7 @@ in game output when the full COMBAT_RELEVANT_PATTERN is too broad.</p>
   
 
   
-    <span class="summary_desc"><div class='inline'><p>Subscribe to parsed combat events (see Combat::Observers for event types, payloads, and the subscriber contract - callbacks may run on worker threads; never send game commands from one).</p></div></span>
+    <span class="summary_desc"><div class='inline'><p>Unsubscribe by the name returned from <span class='object_link'><a href="#on-class_method" title="Lich::Gemstone::Combat::Tracker.on (method)">Tracker.on</a></span> (or the block given to it).</p></div></span>
   
 </li>
 
@@ -558,7 +597,29 @@ in game output when the full COMBAT_RELEVANT_PATTERN is too broad.</p>
         <li class="public ">
   <span class="summary_signature">
     
-      <a href="#process-class_method" title="process (class method)">.<strong>process</strong>(chunk)  &#x21d2; void </a>
+      <a href="#on-class_method" title="on (class method)">.<strong>on</strong>(*types, name: nil, persist: false, &amp;block)  &#x21d2; String </a>
+    
+
+    
+  </span>
+  
+  
+  
+  
+  
+  
+  
+
+  
+    <span class="summary_desc"><div class='inline'><p>Subscribe to parsed combat events.</p></div></span>
+  
+</li>
+
+      
+        <li class="public ">
+  <span class="summary_signature">
+    
+      <a href="#process-class_method" title="process (class method)">.<strong>process</strong>(chunk, source: nil)  &#x21d2; void </a>
     
 
     
@@ -573,6 +634,28 @@ in game output when the full COMBAT_RELEVANT_PATTERN is too broad.</p>
 
   
     <span class="summary_desc"><div class='inline'><p>Process a chunk of game lines.</p></div></span>
+  
+</li>
+
+      
+        <li class="public ">
+  <span class="summary_signature">
+    
+      <a href="#reload_defs!-class_method" title="reload_defs! (class method)">.<strong>reload_defs!</strong>  &#x21d2; Array&lt;String&gt; </a>
+    
+
+    
+  </span>
+  
+  
+  
+  
+  
+  
+  
+
+  
+    <span class="summary_desc"><div class='inline'><p>Hot-reloads the combat definitions with the player's supplement file (DATA_DIR/combat/defs.yaml) re-read: the in-session path after editing that file, equivalent to <code>;hmr combat/defs/</code> but quiet.</p></div></span>
   
 </li>
 
@@ -655,12 +738,12 @@ in game output when the full COMBAT_RELEVANT_PATTERN is too broad.</p>
       <pre class="lines">
 
 
-68
-69
-70</pre>
+79
+80
+81</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'documented/gemstone/combat/tracker.rb', line 68</span>
+      <pre class="code"><span class="info file"># File 'documented/gemstone/combat/tracker.rb', line 79</span>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_buffer'>buffer</span>
   <span class='ivar'>@buffer</span>
@@ -696,12 +779,12 @@ in game output when the full COMBAT_RELEVANT_PATTERN is too broad.</p>
       <pre class="lines">
 
 
-68
-69
-70</pre>
+79
+80
+81</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'documented/gemstone/combat/tracker.rb', line 68</span>
+      <pre class="code"><span class="info file"># File 'documented/gemstone/combat/tracker.rb', line 79</span>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_settings'>settings</span>
   <span class='ivar'>@settings</span>
@@ -719,7 +802,78 @@ in game output when the full COMBAT_RELEVANT_PATTERN is too broad.</p>
 
     
       <div class="method_details first">
-  <h3 class="signature first" id="combat_relevant?-class_method">
+  <h3 class="signature first" id="closing_line?-class_method">
+  
+    .<strong>closing_line?</strong>(line)  &#x21d2; <tt>Boolean</tt> 
+  
+
+  
+
+  
+</h3><div class="docstring">
+  <div class="discussion">
+    <p>The closing line of a sequence (a running spell, a volley, a
+multi-strike). It names no creature and carries no combat word,
+so a chunk holding only it was dropped and the spell ran its full
+window in the processor (GS4 logs 2026-11: 9 of 11 volley, 4 of 4
+Sandstorm, 4 of 8 Meteor Swarm closing chunks).</p>
+
+  </div>
+</div>
+<div class="tags">
+  <p class="tag_title">Parameters:</p>
+<ul class="param">
+  
+    <li>
+      
+        <span class='name'>line</span>
+      
+      
+        <span class='type'>(<tt><span class='object_link'><a href="../../../String.html" title="String (class)">String</a></span></tt>)</span>
+      
+      
+      
+    </li>
+  
+</ul>
+
+<p class="tag_title">Returns:</p>
+<ul class="return">
+  
+    <li>
+      
+      
+        <span class='type'>(<tt>Boolean</tt>)</span>
+      
+      
+      
+    </li>
+  
+</ul>
+
+</div><table class="source_code">
+  <tr>
+    <td>
+      <pre class="lines">
+
+
+381
+382
+383</pre>
+    </td>
+    <td>
+      <pre class="code"><span class="info file"># File 'documented/gemstone/combat/tracker.rb', line 381</span>
+
+<span class='kw'>def</span> <span class='id identifier rubyid_closing_line?'>closing_line?</span><span class='lparen'>(</span><span class='id identifier rubyid_line'>line</span><span class='rparen'>)</span>
+  <span class='op'>!</span><span class='const'><span class='object_link'><a href="Definitions.html" title="Lich::Gemstone::Combat::Definitions (module)">Definitions</a></span></span><span class='op'>::</span><span class='const'><span class='object_link'><a href="Definitions/Sequences.html" title="Lich::Gemstone::Combat::Definitions::Sequences (module)">Sequences</a></span></span><span class='period'>.</span><span class='id identifier rubyid_parse_end'><span class='object_link'><a href="Definitions/Sequences.html#parse_end-class_method" title="Lich::Gemstone::Combat::Definitions::Sequences.parse_end (method)">parse_end</a></span></span><span class='lparen'>(</span><span class='id identifier rubyid_line'>line</span><span class='rparen'>)</span><span class='period'>.</span><span class='id identifier rubyid_nil?'>nil?</span>
+<span class='kw'>end</span></pre>
+    </td>
+  </tr>
+</table>
+</div>
+    
+      <div class="method_details ">
+  <h3 class="signature " id="combat_relevant?-class_method">
   
     .<strong>combat_relevant?</strong>(line)  &#x21d2; <tt>Boolean</tt> 
   
@@ -777,15 +931,19 @@ in game output when the full COMBAT_RELEVANT_PATTERN is too broad.</p>
       <pre class="lines">
 
 
-277
-278
-279</pre>
+391
+392
+393
+394
+395</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'documented/gemstone/combat/tracker.rb', line 277</span>
+      <pre class="code"><span class="info file"># File 'documented/gemstone/combat/tracker.rb', line 391</span>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_combat_relevant?'>combat_relevant?</span><span class='lparen'>(</span><span class='id identifier rubyid_line'>line</span><span class='rparen'>)</span>
-  <span class='const'><span class='object_link'><a href="#COMBAT_RELEVANT_PATTERN-constant" title="Lich::Gemstone::Combat::Tracker::COMBAT_RELEVANT_PATTERN (constant)">COMBAT_RELEVANT_PATTERN</a></span></span><span class='period'>.</span><span class='id identifier rubyid_match?'>match?</span><span class='lparen'>(</span><span class='id identifier rubyid_line'>line</span><span class='rparen'>)</span> <span class='op'>||</span> <span class='const'><span class='object_link'><a href="#COMBAT_RESOLUTION_PATTERN-constant" title="Lich::Gemstone::Combat::Tracker::COMBAT_RESOLUTION_PATTERN (constant)">COMBAT_RESOLUTION_PATTERN</a></span></span><span class='period'>.</span><span class='id identifier rubyid_match?'>match?</span><span class='lparen'>(</span><span class='id identifier rubyid_line'>line</span><span class='rparen'>)</span>
+  <span class='const'><span class='object_link'><a href="#COMBAT_RELEVANT_PATTERN-constant" title="Lich::Gemstone::Combat::Tracker::COMBAT_RELEVANT_PATTERN (constant)">COMBAT_RELEVANT_PATTERN</a></span></span><span class='period'>.</span><span class='id identifier rubyid_match?'>match?</span><span class='lparen'>(</span><span class='id identifier rubyid_line'>line</span><span class='rparen'>)</span> <span class='op'>||</span> <span class='const'><span class='object_link'><a href="#COMBAT_RESOLUTION_PATTERN-constant" title="Lich::Gemstone::Combat::Tracker::COMBAT_RESOLUTION_PATTERN (constant)">COMBAT_RESOLUTION_PATTERN</a></span></span><span class='period'>.</span><span class='id identifier rubyid_match?'>match?</span><span class='lparen'>(</span><span class='id identifier rubyid_line'>line</span><span class='rparen'>)</span> <span class='op'>||</span>
+    <span class='const'><span class='object_link'><a href="Definitions.html" title="Lich::Gemstone::Combat::Definitions (module)">Definitions</a></span></span><span class='op'>::</span><span class='const'><span class='object_link'><a href="Definitions/Attacks.html" title="Lich::Gemstone::Combat::Definitions::Attacks (module)">Attacks</a></span></span><span class='period'>.</span><span class='id identifier rubyid_running_round_line?'><span class='object_link'><a href="Definitions/Attacks.html#running_round_line%3F-class_method" title="Lich::Gemstone::Combat::Definitions::Attacks.running_round_line? (method)">running_round_line?</a></span></span><span class='lparen'>(</span><span class='id identifier rubyid_line'>line</span><span class='rparen'>)</span> <span class='op'>||</span> <span class='id identifier rubyid_closing_line?'>closing_line?</span><span class='lparen'>(</span><span class='id identifier rubyid_line'>line</span><span class='rparen'>)</span> <span class='op'>||</span>
+    <span class='const'><span class='object_link'><a href="Processor.html" title="Lich::Gemstone::Combat::Processor (module)">Processor</a></span></span><span class='period'>.</span><span class='id identifier rubyid_cast_memory_line?'><span class='object_link'><a href="Processor.html#cast_memory_line%3F-class_method" title="Lich::Gemstone::Combat::Processor.cast_memory_line? (method)">cast_memory_line?</a></span></span><span class='lparen'>(</span><span class='id identifier rubyid_line'>line</span><span class='rparen'>)</span>
 <span class='kw'>end</span></pre>
     </td>
   </tr>
@@ -924,24 +1082,28 @@ Reinitializes processor if thread count changes.</p>
       <pre class="lines">
 
 
-295
-296
-297
-298
-299
-300
-301
-302
-303
-304
-305
-306
-307
-308
-309</pre>
+411
+412
+413
+414
+415
+416
+417
+418
+419
+420
+421
+422
+423
+424
+425
+426
+427
+428
+429</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'documented/gemstone/combat/tracker.rb', line 295</span>
+      <pre class="code"><span class="info file"># File 'documented/gemstone/combat/tracker.rb', line 411</span>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_configure'>configure</span><span class='lparen'>(</span><span class='id identifier rubyid_new_settings'>new_settings</span> <span class='op'>=</span> <span class='lbrace'>{</span><span class='rbrace'>}</span><span class='rparen'>)</span>
   <span class='id identifier rubyid_initialize!'>initialize!</span> <span class='kw'>unless</span> <span class='ivar'>@initialized</span>
@@ -952,8 +1114,12 @@ Reinitializes processor if thread count changes.</p>
 
   <span class='comment'># Reinitialize processor if thread count changed
 </span>  <span class='kw'>if</span> <span class='id identifier rubyid_new_settings'>new_settings</span><span class='period'>.</span><span class='id identifier rubyid_key?'>key?</span><span class='lparen'>(</span><span class='symbol'>:max_threads</span><span class='rparen'>)</span>
-    <span class='id identifier rubyid_shutdown_processor'>shutdown_processor</span>
-    <span class='id identifier rubyid_initialize_processor'>initialize_processor</span>
+    <span class='comment'># Under the ingestion lock so a chunk arriving mid-swap goes to
+</span>    <span class='comment'># the new worker rather than behind the old one&#39;s sentinel.
+</span>    <span class='ivar'>@reload_lock</span><span class='period'>.</span><span class='id identifier rubyid_synchronize'>synchronize</span> <span class='kw'>do</span>
+      <span class='id identifier rubyid_shutdown_processor'>shutdown_processor</span>
+      <span class='id identifier rubyid_initialize_processor'>initialize_processor</span>
+    <span class='kw'>end</span>
   <span class='kw'>end</span>
 
   <span class='id identifier rubyid_respond'><span class='object_link'><a href="../../../top-level-namespace.html#respond-instance_method" title="#respond (method)">respond</a></span></span> <span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>[Combat] Settings updated: </span><span class='embexpr_beg'>#{</span><span class='ivar'>@settings</span><span class='embexpr_end'>}</span><span class='tstring_end'>&quot;</span></span> <span class='kw'>if</span> <span class='id identifier rubyid_debug?'>debug?</span>
@@ -1025,16 +1191,16 @@ existing <code>if Tracker.debug?</code> guard working unchanged.</p>
       <pre class="lines">
 
 
-151
-152
-153
-154
-155
-156
-157</pre>
+236
+237
+238
+239
+240
+241
+242</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'documented/gemstone/combat/tracker.rb', line 151</span>
+      <pre class="code"><span class="info file"># File 'documented/gemstone/combat/tracker.rb', line 236</span>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_debug?'>debug?</span><span class='lparen'>(</span><span class='id identifier rubyid_level'>level</span> <span class='op'>=</span> <span class='kw'>nil</span><span class='rparen'>)</span>
   <span class='id identifier rubyid_current'>current</span> <span class='op'>=</span> <span class='ivar'>@settings</span><span class='lbracket'>[</span><span class='symbol'>:debug</span><span class='rbracket'>]</span> <span class='op'>||</span> <span class='gvar'>$combat_debug</span>
@@ -1073,21 +1239,23 @@ existing <code>if Tracker.debug?</code> guard working unchanged.</p>
       <pre class="lines">
 
 
-126
-127
-128
-129
-130
-131
-132
-133
-134
-135
-136
-137</pre>
+209
+210
+211
+212
+213
+214
+215
+216
+217
+218
+219
+220
+221
+222</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'documented/gemstone/combat/tracker.rb', line 126</span>
+      <pre class="code"><span class="info file"># File 'documented/gemstone/combat/tracker.rb', line 209</span>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_disable!'>disable!</span>
   <span class='kw'>return</span> <span class='kw'>unless</span> <span class='ivar'>@enabled</span>
@@ -1097,7 +1265,9 @@ existing <code>if Tracker.debug?</code> guard working unchanged.</p>
   <span class='ivar'>@settings</span><span class='lbracket'>[</span><span class='symbol'>:enabled</span><span class='rbracket'>]</span> <span class='op'>=</span> <span class='kw'>false</span>
   <span class='id identifier rubyid_save_settings'>save_settings</span> <span class='comment'># Persist disabled state
 </span>  <span class='id identifier rubyid_remove_downstream_hook'>remove_downstream_hook</span>
-  <span class='id identifier rubyid_shutdown_processor'>shutdown_processor</span>
+  <span class='comment'># Same race as reload_defs!: a chunk that read the worker before
+</span>  <span class='comment'># this drains it must not land behind the shutdown sentinel.
+</span>  <span class='ivar'>@reload_lock</span><span class='period'>.</span><span class='id identifier rubyid_synchronize'>synchronize</span> <span class='lbrace'>{</span> <span class='id identifier rubyid_shutdown_processor'>shutdown_processor</span> <span class='rbrace'>}</span>
 
   <span class='id identifier rubyid_respond'><span class='object_link'><a href="../../../top-level-namespace.html#respond-instance_method" title="#respond (method)">respond</a></span></span> <span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>[Combat] Combat tracking disabled</span><span class='tstring_end'>&quot;</span></span> <span class='kw'>if</span> <span class='id identifier rubyid_debug?'>debug?</span>
 <span class='kw'>end</span></pre>
@@ -1131,16 +1301,16 @@ existing <code>if Tracker.debug?</code> guard working unchanged.</p>
       <pre class="lines">
 
 
-189
-190
-191
-192
-193
-194
-195</pre>
+274
+275
+276
+277
+278
+279
+280</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'documented/gemstone/combat/tracker.rb', line 189</span>
+      <pre class="code"><span class="info file"># File 'documented/gemstone/combat/tracker.rb', line 274</span>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_disable_debug!'>disable_debug!</span>
   <span class='id identifier rubyid_initialize!'>initialize!</span> <span class='kw'>unless</span> <span class='ivar'>@initialized</span>
@@ -1180,21 +1350,24 @@ Persists enabled state to DB.</p>
       <pre class="lines">
 
 
-108
-109
-110
-111
-112
-113
-114
-115
-116
-117
-118
-119</pre>
+188
+189
+190
+191
+192
+193
+194
+195
+196
+197
+198
+199
+200
+201
+202</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'documented/gemstone/combat/tracker.rb', line 108</span>
+      <pre class="code"><span class="info file"># File 'documented/gemstone/combat/tracker.rb', line 188</span>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_enable!'>enable!</span>
   <span class='kw'>return</span> <span class='kw'>if</span> <span class='ivar'>@enabled</span>
@@ -1203,7 +1376,10 @@ Persists enabled state to DB.</p>
   <span class='ivar'>@enabled</span> <span class='op'>=</span> <span class='kw'>true</span>
   <span class='ivar'>@settings</span><span class='lbracket'>[</span><span class='symbol'>:enabled</span><span class='rbracket'>]</span> <span class='op'>=</span> <span class='kw'>true</span> <span class='comment'># Force enabled in settings
 </span>  <span class='id identifier rubyid_save_settings'>save_settings</span> <span class='comment'># Persist enabled state
-</span>  <span class='id identifier rubyid_initialize_processor'>initialize_processor</span>
+</span>  <span class='ivar'>@reload_lock</span><span class='period'>.</span><span class='id identifier rubyid_synchronize'>synchronize</span> <span class='lbrace'>{</span> <span class='id identifier rubyid_initialize_processor'>initialize_processor</span> <span class='rbrace'>}</span>
+  <span class='comment'># Moves made while tracking was off were never seen: start the
+</span>  <span class='comment'># running spells and their room afresh (the new worker is idle).
+</span>  <span class='const'><span class='object_link'><a href="Processor.html" title="Lich::Gemstone::Combat::Processor (module)">Processor</a></span></span><span class='period'>.</span><span class='id identifier rubyid_forget_running_spells!'><span class='object_link'><a href="Processor.html#forget_running_spells!-class_method" title="Lich::Gemstone::Combat::Processor.forget_running_spells! (method)">forget_running_spells!</a></span></span>
   <span class='id identifier rubyid_add_downstream_hook'>add_downstream_hook</span>
 
   <span class='id identifier rubyid_respond'><span class='object_link'><a href="../../../top-level-namespace.html#respond-instance_method" title="#respond (method)">respond</a></span></span> <span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>[Combat] Combat tracking enabled</span><span class='tstring_end'>&quot;</span></span> <span class='kw'>if</span> <span class='id identifier rubyid_debug?'>debug?</span>
@@ -1261,24 +1437,24 @@ instead of interleaving from the async worker.</p>
       <pre class="lines">
 
 
-168
-169
-170
-171
-172
-173
-174
-175
-176
-177
-178
-179
-180
-181
-182</pre>
+253
+254
+255
+256
+257
+258
+259
+260
+261
+262
+263
+264
+265
+266
+267</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'documented/gemstone/combat/tracker.rb', line 168</span>
+      <pre class="code"><span class="info file"># File 'documented/gemstone/combat/tracker.rb', line 253</span>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_enable_debug!'>enable_debug!</span><span class='lparen'>(</span><span class='id identifier rubyid_level'>level</span> <span class='op'>=</span> <span class='symbol'>:verbose</span><span class='rparen'>)</span>
   <span class='id identifier rubyid_level'>level</span> <span class='op'>=</span> <span class='symbol'>:verbose</span> <span class='kw'>if</span> <span class='id identifier rubyid_level'>level</span> <span class='op'>==</span> <span class='kw'>true</span>
@@ -1341,18 +1517,18 @@ instead of interleaving from the async worker.</p>
       <pre class="lines">
 
 
-92
-93
-94
-95
-96
-97
-98
-99
-100</pre>
+172
+173
+174
+175
+176
+177
+178
+179
+180</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'documented/gemstone/combat/tracker.rb', line 92</span>
+      <pre class="code"><span class="info file"># File 'documented/gemstone/combat/tracker.rb', line 172</span>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_enabled?'>enabled?</span>
   <span class='comment'># Before login data is available we can&#39;t load per-character
@@ -1379,7 +1555,8 @@ instead of interleaving from the async worker.</p>
   
 </h3><div class="docstring">
   <div class="discussion">
-    <p>Returns the configured fallback max HP for creatures without templates.</p>
+    <p>Returns the fallback maximum HP value used for creatures without templates.</p>
+<p>Lazy-initializes the tracker on first call if not already initialized.</p>
 
   </div>
 </div>
@@ -1396,11 +1573,20 @@ instead of interleaving from the async worker.</p>
       
       
         &mdash;
-        <div class='inline'><p>the fallback max HP value</p></div>
+        <div class='inline'><p>the configured fallback max HP value</p></div>
       
     </li>
   
 </ul>
+
+  <p class="tag_title">See Also:</p>
+  <ul class="see">
+    
+      <li>#set_fallback_hp</li>
+    
+      <li><span class='object_link'><a href="#DEFAULT_SETTINGS-constant" title="Lich::Gemstone::Combat::Tracker::DEFAULT_SETTINGS (constant)">DEFAULT_SETTINGS</a></span></li>
+    
+  </ul>
 
 </div><table class="source_code">
   <tr>
@@ -1408,13 +1594,13 @@ instead of interleaving from the async worker.</p>
       <pre class="lines">
 
 
-209
-210
-211
-212</pre>
+298
+299
+300
+301</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'documented/gemstone/combat/tracker.rb', line 209</span>
+      <pre class="code"><span class="info file"># File 'documented/gemstone/combat/tracker.rb', line 298</span>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_fallback_hp'>fallback_hp</span>
   <span class='id identifier rubyid_initialize!'>initialize!</span> <span class='kw'>unless</span> <span class='ivar'>@initialized</span>
@@ -1426,48 +1612,9 @@ instead of interleaving from the async worker.</p>
 </div>
     
       <div class="method_details ">
-  <h3 class="signature " id="off-class_method">
+  <h3 class="signature " id="observation_context-class_method">
   
-    .<strong>off</strong>(handler_or_name)  &#x21d2; <tt>Object</tt> 
-  
-
-  
-
-  
-</h3><div class="docstring">
-  <div class="discussion">
-    <p>Unsubscribe a handler returned by <span class='object_link'><a href="#on-class_method" title="Lich::Gemstone::Combat::Tracker.on (method)">on</a></span>, or by its name:.</p>
-
-  </div>
-</div>
-<div class="tags">
-  
-
-</div><table class="source_code">
-  <tr>
-    <td>
-      <pre class="lines">
-
-
-83
-84
-85</pre>
-    </td>
-    <td>
-      <pre class="code"><span class="info file"># File 'documented/gemstone/combat/tracker.rb', line 83</span>
-
-<span class='kw'>def</span> <span class='id identifier rubyid_off'>off</span><span class='lparen'>(</span><span class='id identifier rubyid_handler_or_name'>handler_or_name</span><span class='rparen'>)</span>
-  <span class='const'>Observers</span><span class='period'>.</span><span class='id identifier rubyid_off'>off</span><span class='lparen'>(</span><span class='id identifier rubyid_handler_or_name'>handler_or_name</span><span class='rparen'>)</span>
-<span class='kw'>end</span></pre>
-    </td>
-  </tr>
-</table>
-</div>
-    
-      <div class="method_details ">
-  <h3 class="signature " id="on-class_method">
-  
-    .<strong>on</strong>(*types, name: nil, &amp;block)  &#x21d2; <tt>Proc</tt> 
+    .<strong>observation_context</strong>  &#x21d2; <tt><span class='object_link'><a href="../../../Hash.html" title="Hash (class)">Hash</a></span></tt><sup>?</sup> 
   
 
   
@@ -1475,35 +1622,27 @@ instead of interleaving from the async worker.</p>
   
 </h3><div class="docstring">
   <div class="discussion">
-    <p>Subscribe to parsed combat events (see Combat::Observers for
-event types, payloads, and the subscriber contract - callbacks
-may run on worker threads; never send game commands from one).</p>
+    <p>Binding-only observation. Never initializes/enables the tracker or
+stamps delayed parser work. Game.thread is the stream parser owner.</p>
 
   </div>
 </div>
 <div class="tags">
   
-  <div class="examples">
-    <h4 class="tag_title">Examples:</h4>
-    
-      
-      <pre class="example code"><code>Combat::Tracker.on(:damage) { |type, data| queue &lt;&lt; data }
-Combat::Tracker.on(:damage, name: &#39;mybar&#39;) { ... } # idempotent</code></pre>
-    
-  </div>
-
 <p class="tag_title">Returns:</p>
 <ul class="return">
   
     <li>
       
       
-        <span class='type'>(<tt>Proc</tt>)</span>
+        <span class='type'>(<tt><span class='object_link'><a href="../../../Hash.html" title="Hash (class)">Hash</a></span></tt>, <tt>nil</tt>)</span>
       
       
       
         &mdash;
-        <div class='inline'><p>handler; pass to <span class='object_link'><a href="#off-class_method" title="Lich::Gemstone::Combat::Tracker.off (method)">off</a></span> to unsubscribe</p></div>
+        <div class='inline'><p>frozen connection/game/character/room binding,
+or nil when unavailable or changed during observation; not a receipt
+timestamp or proof that any combat event belongs to this context</p></div>
       
     </li>
   
@@ -1515,15 +1654,204 @@ Combat::Tracker.on(:damage, name: &#39;mybar&#39;) { ... } # idempotent</code></
       <pre class="lines">
 
 
-78
-79
-80</pre>
+158
+159
+160
+161
+162
+163
+164
+165</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'documented/gemstone/combat/tracker.rb', line 78</span>
+      <pre class="code"><span class="info file"># File 'documented/gemstone/combat/tracker.rb', line 158</span>
 
-<span class='kw'>def</span> <span class='id identifier rubyid_on'>on</span><span class='lparen'>(</span><span class='op'>*</span><span class='id identifier rubyid_types'>types</span><span class='comma'>,</span> <span class='label'>name:</span> <span class='kw'>nil</span><span class='comma'>,</span> <span class='op'>&amp;</span><span class='id identifier rubyid_block'>block</span><span class='rparen'>)</span>
-  <span class='const'>Observers</span><span class='period'>.</span><span class='id identifier rubyid_on'>on</span><span class='lparen'>(</span><span class='op'>*</span><span class='id identifier rubyid_types'>types</span><span class='comma'>,</span> <span class='label'>name:</span> <span class='id identifier rubyid_name'>name</span><span class='comma'>,</span> <span class='op'>&amp;</span><span class='id identifier rubyid_block'>block</span><span class='rparen'>)</span>
+<span class='kw'>def</span> <span class='id identifier rubyid_observation_context'>observation_context</span>
+  <span class='id identifier rubyid_first'>first</span> <span class='op'>=</span> <span class='id identifier rubyid_observation_binding'>observation_binding</span>
+  <span class='kw'>return</span> <span class='kw'>nil</span> <span class='kw'>unless</span> <span class='id identifier rubyid_first'>first</span> <span class='op'>&amp;&amp;</span> <span class='id identifier rubyid_first'>first</span> <span class='op'>==</span> <span class='id identifier rubyid_observation_binding'>observation_binding</span>
+
+  <span class='id identifier rubyid_first'>first</span><span class='period'>.</span><span class='id identifier rubyid_freeze'>freeze</span>
+<span class='kw'>rescue</span> <span class='const'>StandardError</span>
+  <span class='kw'>nil</span>
+<span class='kw'>end</span></pre>
+    </td>
+  </tr>
+</table>
+</div>
+    
+      <div class="method_details ">
+  <h3 class="signature " id="off-class_method">
+  
+    .<strong>off</strong>(name_or_block)  &#x21d2; <tt>Object</tt> 
+  
+
+  
+
+  
+</h3><div class="docstring">
+  <div class="discussion">
+    <p>Unsubscribe by the name returned from <span class='object_link'><a href="#on-class_method" title="Lich::Gemstone::Combat::Tracker.on (method)">on</a></span> (or the block given to it).</p>
+
+  </div>
+</div>
+<div class="tags">
+  
+
+</div><table class="source_code">
+  <tr>
+    <td>
+      <pre class="lines">
+
+
+149
+150
+151</pre>
+    </td>
+    <td>
+      <pre class="code"><span class="info file"># File 'documented/gemstone/combat/tracker.rb', line 149</span>
+
+<span class='kw'>def</span> <span class='id identifier rubyid_off'>off</span><span class='lparen'>(</span><span class='id identifier rubyid_name_or_block'>name_or_block</span><span class='rparen'>)</span>
+  <span class='const'><span class='object_link'><a href="../../../Lich.html" title="Lich (module)">Lich</a></span></span><span class='op'>::</span><span class='const'><span class='object_link'><a href="../../Common.html" title="Lich::Common (module)">Common</a></span></span><span class='op'>::</span><span class='const'><span class='object_link'><a href="../../Common/Events.html" title="Lich::Common::Events (module)">Events</a></span></span><span class='period'>.</span><span class='id identifier rubyid_off'><span class='object_link'><a href="../../Common/Events.html#off-class_method" title="Lich::Common::Events.off (method)">off</a></span></span><span class='lparen'>(</span><span class='id identifier rubyid_name_or_block'>name_or_block</span><span class='rparen'>)</span>
+<span class='kw'>end</span></pre>
+    </td>
+  </tr>
+</table>
+</div>
+    
+      <div class="method_details ">
+  <h3 class="signature " id="on-class_method">
+  
+    .<strong>on</strong>(*types, name: nil, persist: false, &amp;block)  &#x21d2; <tt><span class='object_link'><a href="../../../String.html" title="String (class)">String</a></span></tt> 
+  
+
+  
+
+  
+</h3><div class="docstring">
+  <div class="discussion">
+    <p>Subscribe to parsed combat events. Every event is the topic
+combat.<type> on Lich::Common::Events; this is the same as
+Events.on('combat.damage') with the Symbol types spelled for you.
+Message events (:disarm_seen, :ambusher, :bolted ... see
+Combat::Messages) subscribe the same way and need the tracker
+neither enabled nor scanning creatures: their hook goes up with
+the first subscription.</p>
+<p>Contract for subscribers:</p>
+<pre class="code ruby"><code class="ruby">- Callbacks may run on AsyncProcessor worker threads. They must be
+cheap and non-blocking, and must NEVER send game commands (fput /
+Spell#cast / PSMS.use) - queue work for your own script thread.
+- A raising subscriber is isolated and logged; it never breaks other
+subscribers or the processor.
+</code></pre>
+<p>Event types (topic combat.<type>) and payloads (all include :id, :name of the creature):</p>
+<pre class="code ruby"><code class="ruby">:damage     { id:, name:, attack:, amount: }
+:wound      { id:, name:, attack:, location:, body_part:, rank: }
+:fatal_crit { id:, name:, attack:, location: }
+:status     { id:, name:, status:, action: :add | :remove }
+:ucs        { id:, name:, kind: :position|:position_inbound|:tierup|:smite_on|:smite_off, value:, tier: }
+            (:position_inbound = the creature&#39;s tier against US,
+            per-swing metadata printed inside its UCS attack block.
+            tier: 1..3 for decent/good/excellent on the two position
+            kinds, nil otherwise - the numeric form the recorder keeps)
+:spell_loss { id:, name:, spell:, spell_name:, cause: } - a spell
+            wearing off the subject (creature OR player in view;
+            player ids are negative, id is nil in plain-text logs).
+            cause: :dispel (a dispel-family flare struck this
+            chunk), :death (subject already known dead - stack
+            cleanup, not meaningful expiry), or nil (natural
+            expiry, or cause not visible in this chunk)
+:recorded_attack { protocol:, recorder_id:, database:, file_identity:,
+                 session_id:, attack_id:, source: } - emitted by
+            Combat::Recorder only after the complete attack transaction
+            commits. Local observers can use the opaque IDs and trusted
+            local database identity to read that exact row. source is
+            validated ingestion provenance when available, otherwise nil.
+</code></pre>
+<p>Message events (defs/messages.rb, delivered by Combat::Messages; every
+payload also carries :raw, the line). Scanned only while subscribed:</p>
+<pre class="code ruby"><code class="ruby">:disarm_seen  { kind: :recover|:telekinetic_recover|:recover_weapon_webbing, noun: }
+:sanctum_transform { noun: }
+:itchy_curse, :infected_wound, :entangled   {}
+:hive_trap    { kind: :apparatus|:ground }
+:ambusher     { noun: }  (nil for the shadowy figure)
+:bolted       {}
+:rooted / :unrooted  { id: } (the snake&#39;s), :item_limit {}
+:bless_shrugged / :bless_expired  { id:, noun: }
+:arrow_stuck  { id:, where: }, :aiming { where: } (nil when cleared),
+:bond_return  { what: }
+:haze_703 / :rebuke_1614  { id:, on: }, :swift_justice { charges: },
+:arcane_reflex { active: }, :weapon_reaction { reaction: }</code></pre>
+
+  </div>
+</div>
+<div class="tags">
+  
+  <div class="examples">
+    <h4 class="tag_title">Examples:</h4>
+    
+      
+      <pre class="example code"><code>Combat::Tracker.on(:damage) { |topic, data| queue &lt;&lt; data }
+Combat::Tracker.on(:damage, name: &#39;mybar&#39;) { ... } # idempotent</code></pre>
+    
+  </div>
+<p class="tag_title">Parameters:</p>
+<ul class="param">
+  
+    <li>
+      
+        <span class='name'>persist</span>
+      
+      
+        <span class='type'>(<tt>Boolean</tt>)</span>
+      
+      
+        <em class="default">(defaults to: <tt>false</tt>)</em>
+      
+      
+        &mdash;
+        <div class='inline'><p>keep the subscription after the calling
+script dies (default: removed with the script)</p></div>
+      
+    </li>
+  
+</ul>
+
+<p class="tag_title">Returns:</p>
+<ul class="return">
+  
+    <li>
+      
+      
+        <span class='type'>(<tt><span class='object_link'><a href="../../../String.html" title="String (class)">String</a></span></tt>)</span>
+      
+      
+      
+        &mdash;
+        <div class='inline'><p>subscription name; pass to <span class='object_link'><a href="#off-class_method" title="Lich::Gemstone::Combat::Tracker.off (method)">off</a></span> to unsubscribe</p></div>
+      
+    </li>
+  
+</ul>
+
+</div><table class="source_code">
+  <tr>
+    <td>
+      <pre class="lines">
+
+
+142
+143
+144
+145
+146</pre>
+    </td>
+    <td>
+      <pre class="code"><span class="info file"># File 'documented/gemstone/combat/tracker.rb', line 142</span>
+
+<span class='kw'>def</span> <span class='id identifier rubyid_on'>on</span><span class='lparen'>(</span><span class='op'>*</span><span class='id identifier rubyid_types'>types</span><span class='comma'>,</span> <span class='label'>name:</span> <span class='kw'>nil</span><span class='comma'>,</span> <span class='label'>persist:</span> <span class='kw'>false</span><span class='comma'>,</span> <span class='op'>&amp;</span><span class='id identifier rubyid_block'>block</span><span class='rparen'>)</span>
+  <span class='id identifier rubyid_types'>types</span> <span class='op'>=</span> <span class='lbracket'>[</span><span class='symbol'>:any</span><span class='rbracket'>]</span> <span class='kw'>if</span> <span class='id identifier rubyid_types'>types</span><span class='period'>.</span><span class='id identifier rubyid_empty?'>empty?</span>
+  <span class='id identifier rubyid_topics'>topics</span> <span class='op'>=</span> <span class='id identifier rubyid_types'>types</span><span class='period'>.</span><span class='id identifier rubyid_map'>map</span> <span class='lbrace'>{</span> <span class='op'>|</span><span class='id identifier rubyid_t'>t</span><span class='op'>|</span> <span class='id identifier rubyid_t'>t</span><span class='period'>.</span><span class='id identifier rubyid_to_sym'>to_sym</span> <span class='op'>==</span> <span class='symbol'>:any</span> <span class='op'>?</span> <span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_content'>combat.*</span><span class='tstring_end'>&#39;</span></span> <span class='op'>:</span> <span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>combat.</span><span class='embexpr_beg'>#{</span><span class='id identifier rubyid_t'>t</span><span class='embexpr_end'>}</span><span class='tstring_end'>&quot;</span></span> <span class='rbrace'>}</span>
+  <span class='const'><span class='object_link'><a href="../../../Lich.html" title="Lich (module)">Lich</a></span></span><span class='op'>::</span><span class='const'><span class='object_link'><a href="../../Common.html" title="Lich::Common (module)">Common</a></span></span><span class='op'>::</span><span class='const'><span class='object_link'><a href="../../Common/Events.html" title="Lich::Common::Events (module)">Events</a></span></span><span class='period'>.</span><span class='id identifier rubyid_on'><span class='object_link'><a href="../../Common/Events.html#on-class_method" title="Lich::Common::Events.on (method)">on</a></span></span><span class='lparen'>(</span><span class='op'>*</span><span class='id identifier rubyid_topics'>topics</span><span class='comma'>,</span> <span class='label'>name:</span> <span class='id identifier rubyid_name'>name</span><span class='comma'>,</span> <span class='label'>persist:</span> <span class='id identifier rubyid_persist'>persist</span><span class='comma'>,</span> <span class='op'>&amp;</span><span class='id identifier rubyid_block'>block</span><span class='rparen'>)</span>
 <span class='kw'>end</span></pre>
     </td>
   </tr>
@@ -1533,7 +1861,7 @@ Combat::Tracker.on(:damage, name: &#39;mybar&#39;) { ... } # idempotent</code></
       <div class="method_details ">
   <h3 class="signature " id="process-class_method">
   
-    .<strong>process</strong>(chunk)  &#x21d2; <tt>void</tt> 
+    .<strong>process</strong>(chunk, source: nil)  &#x21d2; <tt>void</tt> 
   
 
   
@@ -1542,8 +1870,10 @@ Combat::Tracker.on(:damage, name: &#39;mybar&#39;) { ... } # idempotent</code></
 </h3><div class="docstring">
   <div class="discussion">
     <p class="note returns_void">This method returns an undefined value.</p><p>Process a chunk of game lines</p>
-<p>Filters for combat-relevant lines and processes them.
-Triggers periodic cleanup of old creature instances.</p>
+<p>Filters for combat-relevant lines and processes them. Creature
+registry housekeeping is not done here: the registry sweeps
+itself on a wall-clock throttle (CreatureBase::ClassMethods#housekeep),
+so it stays bounded whether or not tracking is enabled.</p>
 
   </div>
 </div>
@@ -1565,6 +1895,23 @@ Triggers periodic cleanup of old creature instances.</p>
       
     </li>
   
+    <li>
+      
+        <span class='name'>source</span>
+      
+      
+        <span class='type'>(<tt><span class='object_link'><a href="../../../Hash.html" title="Hash (class)">Hash</a></span></tt>, <tt>nil</tt>)</span>
+      
+      
+        <em class="default">(defaults to: <tt>nil</tt>)</em>
+      
+      
+        &mdash;
+        <div class='inline'><p>optional ingestion context forwarded to the
+processor; omission preserves the legacy unverified-source path</p></div>
+      
+    </li>
+  
 </ul>
 
 
@@ -1574,49 +1921,156 @@ Triggers periodic cleanup of old creature instances.</p>
       <pre class="lines">
 
 
-221
-222
-223
-224
-225
-226
-227
-228
-229
-230
-231
-232
-233
-234
-235
-236
-237
-238
-239
-240</pre>
+314
+315
+316
+317
+318
+319
+320
+321
+322
+323
+324
+325
+326
+327
+328
+329
+330
+331
+332
+333
+334
+335
+336
+337
+338
+339
+340</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'documented/gemstone/combat/tracker.rb', line 221</span>
+      <pre class="code"><span class="info file"># File 'documented/gemstone/combat/tracker.rb', line 314</span>
 
-<span class='kw'>def</span> <span class='id identifier rubyid_process'>process</span><span class='lparen'>(</span><span class='id identifier rubyid_chunk'>chunk</span><span class='rparen'>)</span>
+<span class='kw'>def</span> <span class='id identifier rubyid_process'>process</span><span class='lparen'>(</span><span class='id identifier rubyid_chunk'>chunk</span><span class='comma'>,</span> <span class='label'>source:</span> <span class='kw'>nil</span><span class='rparen'>)</span>
   <span class='kw'>return</span> <span class='kw'>unless</span> <span class='id identifier rubyid_enabled?'>enabled?</span>
   <span class='kw'>return</span> <span class='kw'>if</span> <span class='id identifier rubyid_chunk'>chunk</span><span class='period'>.</span><span class='id identifier rubyid_empty?'>empty?</span>
 
   <span class='comment'># Quick filter - only process if combat-related content present
 </span>  <span class='kw'>return</span> <span class='kw'>unless</span> <span class='id identifier rubyid_chunk'>chunk</span><span class='period'>.</span><span class='id identifier rubyid_any?'>any?</span> <span class='lbrace'>{</span> <span class='op'>|</span><span class='id identifier rubyid_line'>line</span><span class='op'>|</span> <span class='id identifier rubyid_combat_relevant?'>combat_relevant?</span><span class='lparen'>(</span><span class='id identifier rubyid_line'>line</span><span class='rparen'>)</span> <span class='rbrace'>}</span>
 
-  <span class='kw'>if</span> <span class='ivar'>@async_processor</span>
-    <span class='ivar'>@async_processor</span><span class='period'>.</span><span class='id identifier rubyid_process_async'>process_async</span><span class='lparen'>(</span><span class='id identifier rubyid_chunk'>chunk</span><span class='rparen'>)</span>
-  <span class='kw'>else</span>
-    <span class='const'><span class='object_link'><a href="Processor.html" title="Lich::Gemstone::Combat::Processor (module)">Processor</a></span></span><span class='period'>.</span><span class='id identifier rubyid_process'><span class='object_link'><a href="Processor.html#process-class_method" title="Lich::Gemstone::Combat::Processor.process (method)">process</a></span></span><span class='lparen'>(</span><span class='id identifier rubyid_chunk'>chunk</span><span class='rparen'>)</span>
-  <span class='kw'>end</span>
+  <span class='comment'># Read the worker and enqueue as one step, under the lock
+</span>  <span class='comment'># reload_defs! takes around the swap: without it a chunk read
+</span>  <span class='comment'># @async_processor, then the reload drained and replaced that
+</span>  <span class='comment'># worker, and the push landed behind the shutdown sentinel of a
+</span>  <span class='comment'># queue nothing would drain again. The lock spans the push, not
+</span>  <span class='comment'># the parse -- that stays on the worker thread.
+</span>  <span class='id identifier rubyid_handled'>handled</span> <span class='op'>=</span> <span class='ivar'>@reload_lock</span><span class='period'>.</span><span class='id identifier rubyid_synchronize'>synchronize</span> <span class='kw'>do</span>
+    <span class='comment'># Re-checked under the lock: a chunk that passed the check
+</span>    <span class='comment'># above and then parked here through a disable! must not
+</span>    <span class='comment'># come out the other side and parse.
+</span>    <span class='kw'>next</span> <span class='symbol'>:disabled</span> <span class='kw'>unless</span> <span class='id identifier rubyid_enabled?'>enabled?</span>
 
-  <span class='comment'># Periodic cleanup of old creature instances
-</span>  <span class='ivar'>@chunks_processed</span> <span class='op'>+=</span> <span class='int'>1</span>
-  <span class='kw'>if</span> <span class='ivar'>@chunks_processed</span> <span class='op'>&gt;=</span> <span class='ivar'>@settings</span><span class='lbracket'>[</span><span class='symbol'>:cleanup_interval</span><span class='rbracket'>]</span>
-    <span class='id identifier rubyid_cleanup_creatures'>cleanup_creatures</span>
-    <span class='ivar'>@chunks_processed</span> <span class='op'>=</span> <span class='int'>0</span>
+    <span class='ivar'>@async_processor</span><span class='op'>&amp;.</span><span class='id identifier rubyid_tap'>tap</span> <span class='lbrace'>{</span> <span class='op'>|</span><span class='id identifier rubyid_w'><span class='object_link'><a href="../../../top-level-namespace.html#w-instance_method" title="#w (method)">w</a></span></span><span class='op'>|</span> <span class='id identifier rubyid_w'><span class='object_link'><a href="../../../top-level-namespace.html#w-instance_method" title="#w (method)">w</a></span></span><span class='period'>.</span><span class='id identifier rubyid_process_async'>process_async</span><span class='lparen'>(</span><span class='id identifier rubyid_chunk'>chunk</span><span class='comma'>,</span> <span class='label'>source:</span> <span class='id identifier rubyid_source'>source</span><span class='rparen'>)</span> <span class='rbrace'>}</span>
   <span class='kw'>end</span>
+  <span class='kw'>return</span> <span class='kw'>if</span> <span class='id identifier rubyid_handled'>handled</span>
+
+  <span class='comment'># No async worker configured (max_threads &lt;= 0): parse inline,
+</span>  <span class='comment'># outside the lock, so a reload never waits on a parse.
+</span>  <span class='const'><span class='object_link'><a href="Processor.html" title="Lich::Gemstone::Combat::Processor (module)">Processor</a></span></span><span class='period'>.</span><span class='id identifier rubyid_process'><span class='object_link'><a href="Processor.html#process-class_method" title="Lich::Gemstone::Combat::Processor.process (method)">process</a></span></span><span class='lparen'>(</span><span class='id identifier rubyid_chunk'>chunk</span><span class='comma'>,</span> <span class='label'>source:</span> <span class='id identifier rubyid_source'>source</span><span class='rparen'>)</span>
+<span class='kw'>end</span></pre>
+    </td>
+  </tr>
+</table>
+</div>
+    
+      <div class="method_details ">
+  <h3 class="signature " id="reload_defs!-class_method">
+  
+    .<strong>reload_defs!</strong>  &#x21d2; <tt>Array&lt;<span class='object_link'><a href="../../../String.html" title="String (class)">String</a></span>&gt;</tt> 
+  
+
+  
+
+  
+</h3><div class="docstring">
+  <div class="discussion">
+    <p>Hot-reloads the combat definitions with the player's supplement
+file (DATA_DIR/combat/defs.yaml) re-read: the in-session path
+after editing that file, equivalent to <code>;hmr combat/defs/</code> but
+quiet. The async worker is drained first so no chunk is mid-parse
+while the tables rebind, then restarted if tracking is on.</p>
+
+  </div>
+</div>
+<div class="tags">
+  
+<p class="tag_title">Returns:</p>
+<ul class="return">
+  
+    <li>
+      
+      
+        <span class='type'>(<tt>Array&lt;<span class='object_link'><a href="../../../String.html" title="String (class)">String</a></span>&gt;</tt>)</span>
+      
+      
+      
+        &mdash;
+        <div class='inline'><p>the def files that reloaded cleanly</p></div>
+      
+    </li>
+  
+</ul>
+
+</div><table class="source_code">
+  <tr>
+    <td>
+      <pre class="lines">
+
+
+457
+458
+459
+460
+461
+462
+463
+464
+465
+466
+467
+468
+469
+470
+471
+472
+473
+474
+475
+476</pre>
+    </td>
+    <td>
+      <pre class="code"><span class="info file"># File 'documented/gemstone/combat/tracker.rb', line 457</span>
+
+<span class='kw'>def</span> <span class='id identifier rubyid_reload_defs!'>reload_defs!</span>
+  <span class='id identifier rubyid_reloaded'>reloaded</span> <span class='op'>=</span> <span class='kw'>nil</span>
+  <span class='comment'># Ingestion parks on this lock for the drain and the swap, so a
+</span>  <span class='comment'># chunk arriving mid-reload is enqueued on the NEW worker rather
+</span>  <span class='comment'># than stranded behind the old one&#39;s shutdown sentinel. The
+</span>  <span class='comment'># drain is bounded by the queue it is already draining.
+</span>  <span class='ivar'>@reload_lock</span><span class='period'>.</span><span class='id identifier rubyid_synchronize'>synchronize</span> <span class='kw'>do</span>
+    <span class='id identifier rubyid_was_running'>was_running</span> <span class='op'>=</span> <span class='op'>!</span><span class='ivar'>@async_processor</span><span class='period'>.</span><span class='id identifier rubyid_nil?'>nil?</span>
+    <span class='id identifier rubyid_shutdown_processor'>shutdown_processor</span>
+    <span class='id identifier rubyid_reloaded'>reloaded</span> <span class='op'>=</span> <span class='const'><span class='object_link'><a href="Definitions.html" title="Lich::Gemstone::Combat::Definitions (module)">Definitions</a></span></span><span class='op'>::</span><span class='const'><span class='object_link'><a href="Definitions/Supplements.html" title="Lich::Gemstone::Combat::Definitions::Supplements (module)">Supplements</a></span></span><span class='period'>.</span><span class='id identifier rubyid_reload_defs!'><span class='object_link'><a href="Definitions/Supplements.html#reload_defs!-class_method" title="Lich::Gemstone::Combat::Definitions::Supplements.reload_defs! (method)">reload_defs!</a></span></span><span class='lparen'>(</span><span class='label'>notify:</span> <span class='kw'>false</span><span class='rparen'>)</span>
+    <span class='id identifier rubyid_initialize_processor'>initialize_processor</span> <span class='kw'>if</span> <span class='id identifier rubyid_was_running'>was_running</span> <span class='op'>&amp;&amp;</span> <span class='id identifier rubyid_enabled?'>enabled?</span>
+  <span class='kw'>end</span>
+  <span class='comment'># Subscribers to :definitions_reloaded run here, after the lock is
+</span>  <span class='comment'># released: under it, a slow handler would stall the game-stream
+</span>  <span class='comment'># hook thread for its duration, and one that called back into
+</span>  <span class='comment'># reload_defs! would hit recursive locking.
+</span>  <span class='const'><span class='object_link'><a href="Definitions.html" title="Lich::Gemstone::Combat::Definitions (module)">Definitions</a></span></span><span class='op'>::</span><span class='const'><span class='object_link'><a href="Definitions/Supplements.html" title="Lich::Gemstone::Combat::Definitions::Supplements (module)">Supplements</a></span></span><span class='period'>.</span><span class='id identifier rubyid_notify_reloaded'><span class='object_link'><a href="Definitions/Supplements.html#notify_reloaded-class_method" title="Lich::Gemstone::Combat::Definitions::Supplements.notify_reloaded (method)">notify_reloaded</a></span></span><span class='lparen'>(</span><span class='id identifier rubyid_reloaded'>reloaded</span><span class='rparen'>)</span>
+  <span class='id identifier rubyid_respond'><span class='object_link'><a href="../../../top-level-namespace.html#respond-instance_method" title="#respond (method)">respond</a></span></span> <span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>[Combat] Reloaded </span><span class='embexpr_beg'>#{</span><span class='id identifier rubyid_reloaded'>reloaded</span><span class='period'>.</span><span class='id identifier rubyid_size'>size</span><span class='embexpr_end'>}</span><span class='tstring_content'> def files; supplements: </span><span class='embexpr_beg'>#{</span><span class='const'><span class='object_link'><a href="Definitions.html" title="Lich::Gemstone::Combat::Definitions (module)">Definitions</a></span></span><span class='op'>::</span><span class='const'><span class='object_link'><a href="Definitions/Supplements.html" title="Lich::Gemstone::Combat::Definitions::Supplements (module)">Supplements</a></span></span><span class='period'>.</span><span class='id identifier rubyid_summary'><span class='object_link'><a href="Definitions/Supplements.html#summary-class_method" title="Lich::Gemstone::Combat::Definitions::Supplements.summary (method)">summary</a></span></span><span class='embexpr_end'>}</span><span class='tstring_end'>&quot;</span></span> <span class='kw'>if</span> <span class='id identifier rubyid_debug?'>debug?</span>
+  <span class='id identifier rubyid_reloaded'>reloaded</span>
 <span class='kw'>end</span></pre>
     </td>
   </tr>
@@ -1665,13 +2119,13 @@ Triggers periodic cleanup of old creature instances.</p>
       <pre class="lines">
 
 
-201
-202
-203
-204</pre>
+286
+287
+288
+289</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'documented/gemstone/combat/tracker.rb', line 201</span>
+      <pre class="code"><span class="info file"># File 'documented/gemstone/combat/tracker.rb', line 286</span>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_set_fallback_hp'>set_fallback_hp</span><span class='lparen'>(</span><span class='id identifier rubyid_hp_value'>hp_value</span><span class='rparen'>)</span>
   <span class='id identifier rubyid_configure'>configure</span><span class='lparen'>(</span><span class='label'>fallback_max_hp:</span> <span class='id identifier rubyid_hp_value'>hp_value</span><span class='period'>.</span><span class='id identifier rubyid_to_i'>to_i</span><span class='rparen'>)</span>
@@ -1722,24 +2176,24 @@ Triggers periodic cleanup of old creature instances.</p>
       <pre class="lines">
 
 
-314
-315
-316
-317
-318
-319
-320
-321
-322
-323
-324
-325
-326
-327
-328</pre>
+434
+435
+436
+437
+438
+439
+440
+441
+442
+443
+444
+445
+446
+447
+448</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'documented/gemstone/combat/tracker.rb', line 314</span>
+      <pre class="code"><span class="info file"># File 'documented/gemstone/combat/tracker.rb', line 434</span>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_stats'>stats</span>
   <span class='kw'>return</span> <span class='lbrace'>{</span> <span class='label'>enabled:</span> <span class='kw'>false</span> <span class='rbrace'>}</span> <span class='kw'>unless</span> <span class='id identifier rubyid_enabled?'>enabled?</span>
@@ -1766,9 +2220,9 @@ Triggers periodic cleanup of old creature instances.</p>
 </div>
 
       <div id="footer">
-  Generated on Wed Oct 28 05:27:14 2026 by
+  Generated on Sun Dec  6 03:45:57 2026 by
   <a href="https://yardoc.org" title="Yay! A Ruby Documentation Tool" target="_parent">yard</a>
-  0.9.45 (ruby-3.2.11).
+  0.9.46 (ruby-3.2.11).
 </div>
 
     </div>

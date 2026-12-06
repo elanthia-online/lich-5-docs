@@ -109,18 +109,13 @@
 
 <h2>Overview</h2><div class="docstring">
   <div class="discussion">
-    <p>Manages YAML configuration file loading, caching, and cascading merge for Lich scripts.</p>
-<p>Supports:</p>
-<ul>
-<li>Base YAML files (base.yaml, base-empty.yaml)</li>
-<li>Character-specific YAML files (character-setup.yaml)</li>
-<li>Include files with recursive resolution and circular dependency protection</li>
-<li>Automatic caching with content-hash (SHA256) freshness checking</li>
-<li>Deep-clone protection against in-memory mutation</li>
-</ul>
-<p>Caching decisions are based on file content digest, not mtime, to handle rapid
-rewrites and source-path changes correctly. Files are deep-cloned on access to
-prevent scripts from mutating cached settings.</p>
+    <p>Loads, caches, and merges YAML configuration files for lich scripts.</p>
+<p>Supports base files (base.yaml, base-empty.yaml), character-specific profiles
+(character-setup.yaml), and include files with recursive resolution and
+circular dependency protection. Files are cached with content-hash freshness
+checking, and cached data is deep-cloned to prevent in-memory mutation.</p>
+<p>This class is thread-safe (includes MonitorMixin) and defers thread kills and
+raises while opening file descriptors to prevent handle leaks.</p>
 
   </div>
 </div>
@@ -254,7 +249,7 @@ prevent scripts from mutating cached settings.</p>
   
 
   
-    <span class="summary_desc"><div class='inline'><p>Creates a SetupFiles instance with optional debug logging.</p></div></span>
+    <span class="summary_desc"><div class='inline'><p>Creates a SetupFiles loader.</p></div></span>
   
 </li>
 
@@ -262,7 +257,7 @@ prevent scripts from mutating cached settings.</p>
         <li class="public ">
   <span class="summary_signature">
     
-      <a href="#reload-instance_method" title="#reload (instance method)">#<strong>reload</strong>  &#x21d2; Object </a>
+      <a href="#reload-instance_method" title="#reload (instance method)">#<strong>reload</strong>  &#x21d2; Hash{String =&gt; String} </a>
     
 
     
@@ -284,7 +279,7 @@ prevent scripts from mutating cached settings.</p>
         <li class="public ">
   <span class="summary_signature">
     
-      <a href="#safe_load_yaml-instance_method" title="#safe_load_yaml (instance method)">#<strong>safe_load_yaml</strong>(filepath)  &#x21d2; Hash </a>
+      <a href="#safe_load_yaml-instance_method" title="#safe_load_yaml (instance method)">#<strong>safe_load_yaml</strong>(filepath)  &#x21d2; Hash{Symbol =&gt; Object} </a>
     
 
     
@@ -298,7 +293,7 @@ prevent scripts from mutating cached settings.</p>
   
 
   
-    <span class="summary_desc"><div class='inline'><p>Loads a YAML file and returns its content as a Hash, with error recovery.</p></div></span>
+    <span class="summary_desc"><div class='inline'><p>Loads one YAML file as a Hash.</p></div></span>
   
 </li>
 
@@ -322,7 +317,7 @@ prevent scripts from mutating cached settings.</p>
   
 </h3><div class="docstring">
   <div class="discussion">
-    <p>Creates a SetupFiles instance with optional debug logging.</p>
+    <p>Creates a SetupFiles loader.</p>
 
   </div>
 </div>
@@ -342,7 +337,7 @@ prevent scripts from mutating cached settings.</p>
       
       
         &mdash;
-        <div class='inline'><p>enable debug logging to track file loads and cache operations; defaults to false</p></div>
+        <div class='inline'><p>whether to log detailed activity; defaults to false</p></div>
       
     </li>
   
@@ -355,14 +350,14 @@ prevent scripts from mutating cached settings.</p>
       <pre class="lines">
 
 
+125
 126
 127
 128
-129
-130</pre>
+129</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'documented/common/setup_files.rb', line 126</span>
+      <pre class="code"><span class="info file"># File 'documented/common/setup_files.rb', line 125</span>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_initialize'>initialize</span><span class='lparen'>(</span><span class='id identifier rubyid_debug'><span class='object_link'><a href="../../top-level-namespace.html#debug-instance_method" title="#debug (method)">debug</a></span></span> <span class='op'>=</span> <span class='kw'>false</span><span class='rparen'>)</span>
   <span class='kw'>super</span><span class='lparen'>(</span><span class='rparen'>)</span>
@@ -424,16 +419,16 @@ class-level so FileInfo can share it.</p>
       <pre class="lines">
 
 
-210
-211
-212
-213
-214
 215
-216</pre>
+216
+217
+218
+219
+220
+221</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'documented/common/setup_files.rb', line 210</span>
+      <pre class="code"><span class="info file"># File 'documented/common/setup_files.rb', line 215</span>
 
 <span class='kw'>def</span> <span class='kw'>self</span><span class='period'>.</span><span class='id identifier rubyid_safe_log'>safe_log</span><span class='lparen'>(</span><span class='id identifier rubyid_text'>text</span><span class='rparen'>)</span>
   <span class='kw'>if</span> <span class='kw'>defined?</span><span class='lparen'>(</span><span class='const'><span class='object_link'><a href="../../Lich.html" title="Lich (module)">Lich</a></span></span><span class='rparen'>)</span> <span class='op'>&amp;&amp;</span> <span class='const'><span class='object_link'><a href="../../Lich.html" title="Lich (module)">Lich</a></span></span><span class='period'>.</span><span class='id identifier rubyid_respond_to?'>respond_to?</span><span class='lparen'>(</span><span class='symbol'>:log</span><span class='rparen'>)</span>
@@ -511,14 +506,14 @@ class-level so FileInfo can share it.</p>
       <pre class="lines">
 
 
-193
-194
 195
 196
-197</pre>
+197
+198
+199</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'documented/common/setup_files.rb', line 193</span>
+      <pre class="code"><span class="info file"># File 'documented/common/setup_files.rb', line 195</span>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_get_data'><span class='object_link'><a href="../../top-level-namespace.html#get_data-instance_method" title="#get_data (method)">get_data</a></span></span><span class='lparen'>(</span><span class='id identifier rubyid_type'>type</span><span class='rparen'>)</span>
   <span class='id identifier rubyid_filename'>filename</span> <span class='op'>=</span> <span class='id identifier rubyid_to_base_filename'>to_base_filename</span><span class='lparen'>(</span><span class='id identifier rubyid_type'>type</span><span class='rparen'>)</span>
@@ -590,8 +585,6 @@ class-level so FileInfo can share it.</p>
       <pre class="lines">
 
 
-152
-153
 154
 155
 156
@@ -625,10 +618,12 @@ class-level so FileInfo can share it.</p>
 184
 185
 186
-187</pre>
+187
+188
+189</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'documented/common/setup_files.rb', line 152</span>
+      <pre class="code"><span class="info file"># File 'documented/common/setup_files.rb', line 154</span>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_get_settings'><span class='object_link'><a href="../../top-level-namespace.html#get_settings-instance_method" title="#get_settings (method)">get_settings</a></span></span><span class='lparen'>(</span><span class='id identifier rubyid_character_suffixes'>character_suffixes</span> <span class='op'>=</span> <span class='lbracket'>[</span><span class='rbracket'>]</span><span class='rparen'>)</span>
   <span class='id identifier rubyid_character_suffixes'>character_suffixes</span> <span class='op'>=</span> <span class='lbracket'>[</span><span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_content'>setup</span><span class='tstring_end'>&#39;</span></span><span class='comma'>,</span> <span class='id identifier rubyid_character_suffixes'>character_suffixes</span><span class='rbracket'>]</span><span class='period'>.</span><span class='id identifier rubyid_flatten'>flatten</span><span class='period'>.</span><span class='id identifier rubyid_compact'>compact</span><span class='period'>.</span><span class='id identifier rubyid_uniq'>uniq</span>
@@ -674,7 +669,7 @@ class-level so FileInfo can share it.</p>
       <div class="method_details ">
   <h3 class="signature " id="reload-instance_method">
   
-    #<strong>reload</strong>  &#x21d2; <tt>Object</tt> 
+    #<strong>reload</strong>  &#x21d2; <tt><span class='object_link'><a href="../../Hash.html" title="Hash (class)">Hash</a></span>{<span class='object_link'><a href="../../String.html" title="String (class)">String</a></span> =&gt; <span class='object_link'><a href="../../String.html" title="String (class)">String</a></span>}</tt> 
   
 
   
@@ -688,6 +683,23 @@ class-level so FileInfo can share it.</p>
 </div>
 <div class="tags">
   
+<p class="tag_title">Returns:</p>
+<ul class="return">
+  
+    <li>
+      
+      
+        <span class='type'>(<tt><span class='object_link'><a href="../../Hash.html" title="Hash (class)">Hash</a></span>{<span class='object_link'><a href="../../String.html" title="String (class)">String</a></span> =&gt; <span class='object_link'><a href="../../String.html" title="String (class)">String</a></span>}</tt>)</span>
+      
+      
+      
+        &mdash;
+        <div class='inline'><p>basename =&gt; path of every data file
+found by the data-directory scan (see #load_files)</p></div>
+      
+    </li>
+  
+</ul>
 
 </div><table class="source_code">
   <tr>
@@ -695,13 +707,13 @@ class-level so FileInfo can share it.</p>
       <pre class="lines">
 
 
-200
-201
-202
-203</pre>
+205
+206
+207
+208</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'documented/common/setup_files.rb', line 200</span>
+      <pre class="code"><span class="info file"># File 'documented/common/setup_files.rb', line 205</span>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_reload'>reload</span>
   <span class='id identifier rubyid_reload_profiles'>reload_profiles</span><span class='lparen'>(</span><span class='id identifier rubyid_character_suffixes_to_filenames'>character_suffixes_to_filenames</span><span class='lparen'>(</span><span class='lbracket'>[</span><span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_content'>setup</span><span class='tstring_end'>&#39;</span></span><span class='rbracket'>]</span><span class='rparen'>)</span><span class='rparen'>)</span>
@@ -715,7 +727,7 @@ class-level so FileInfo can share it.</p>
       <div class="method_details ">
   <h3 class="signature " id="safe_load_yaml-instance_method">
   
-    #<strong>safe_load_yaml</strong>(filepath)  &#x21d2; <tt><span class='object_link'><a href="../../Hash.html" title="Hash (class)">Hash</a></span></tt> 
+    #<strong>safe_load_yaml</strong>(filepath)  &#x21d2; <tt><span class='object_link'><a href="../../Hash.html" title="Hash (class)">Hash</a></span>{Symbol =&gt; Object}</tt> 
   
 
   
@@ -723,15 +735,13 @@ class-level so FileInfo can share it.</p>
   
 </h3><div class="docstring">
   <div class="discussion">
-    
-  <div class="note notetag">
-    <strong>Note:</strong>
-    <div class='inline'><p>Errors are logged but do not interrupt processing</p></div>
-  </div>
-
-<p>Loads a YAML file and returns its content as a Hash, with error recovery.</p>
-<p>Uses unsafe_load to support Ruby objects, game-specific classes, and symbols in YAML.
-Logs parsing errors and returns an empty Hash on failure rather than raising.</p>
+    <p>Loads one YAML file as a Hash. The file must be trusted: it is parsed
+with YAML.unsafe_load, which can instantiate arbitrary Ruby objects.
+A file that cannot be read or parsed, or whose top level is a sequence
+or a scalar other than null or false, is reported to the client as
+&quot;*** ERROR PARSING YAML FILE ***&quot; plus the error message, and loads as
+an empty Hash. An empty document, or one whose top level is null or
+false, loads as an empty Hash without a report.</p>
 
   </div>
 </div>
@@ -749,7 +759,7 @@ Logs parsing errors and returns an empty Hash on failure rather than raising.</p
       
       
         &mdash;
-        <div class='inline'><p>path to the YAML file to load</p></div>
+        <div class='inline'><p>path to the YAML file</p></div>
       
     </li>
   
@@ -761,12 +771,13 @@ Logs parsing errors and returns an empty Hash on failure rather than raising.</p
     <li>
       
       
-        <span class='type'>(<tt><span class='object_link'><a href="../../Hash.html" title="Hash (class)">Hash</a></span></tt>)</span>
+        <span class='type'>(<tt><span class='object_link'><a href="../../Hash.html" title="Hash (class)">Hash</a></span>{Symbol =&gt; Object}</tt>)</span>
       
       
       
         &mdash;
-        <div class='inline'><p>parsed YAML content as a Hash, or {} on parse error</p></div>
+        <div class='inline'><p>the top-level mapping with Symbol keys,
+or {} after reporting a load error</p></div>
       
     </li>
   
@@ -778,19 +789,19 @@ Logs parsing errors and returns an empty Hash on failure rather than raising.</p
       <pre class="lines">
 
 
-140
-141
 142
 143
 144
 145
-146</pre>
+146
+147
+148</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'documented/common/setup_files.rb', line 140</span>
+      <pre class="code"><span class="info file"># File 'documented/common/setup_files.rb', line 142</span>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_safe_load_yaml'>safe_load_yaml</span><span class='lparen'>(</span><span class='id identifier rubyid_filepath'>filepath</span><span class='rparen'>)</span>
-  <span class='const'>OpenStruct</span><span class='period'>.</span><span class='id identifier rubyid_new'>new</span><span class='lparen'>(</span><span class='const'>YAML</span><span class='period'>.</span><span class='id identifier rubyid_unsafe_load_file'>unsafe_load_file</span><span class='lparen'>(</span><span class='id identifier rubyid_filepath'>filepath</span><span class='rparen'>)</span><span class='rparen'>)</span><span class='period'>.</span><span class='id identifier rubyid_to_h'>to_h</span>
+  <span class='const'>OpenStruct</span><span class='period'>.</span><span class='id identifier rubyid_new'>new</span><span class='lparen'>(</span><span class='const'>YAML</span><span class='period'>.</span><span class='id identifier rubyid_unsafe_load'>unsafe_load</span><span class='lparen'>(</span><span class='id identifier rubyid_read_yaml_file'>read_yaml_file</span><span class='lparen'>(</span><span class='id identifier rubyid_filepath'>filepath</span><span class='rparen'>)</span><span class='comma'>,</span> <span class='label'>filename:</span> <span class='id identifier rubyid_filepath'>filepath</span><span class='rparen'>)</span><span class='rparen'>)</span><span class='period'>.</span><span class='id identifier rubyid_to_h'>to_h</span>
 <span class='kw'>rescue</span> <span class='op'>=&gt;</span> <span class='id identifier rubyid_e'><span class='object_link'><a href="../../top-level-namespace.html#e-instance_method" title="#e (method)">e</a></span></span>
   <span class='id identifier rubyid_safe_message'>safe_message</span><span class='lparen'>(</span><span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>bold</span><span class='tstring_end'>&quot;</span></span><span class='comma'>,</span> <span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>*** ERROR PARSING YAML FILE ***</span><span class='tstring_end'>&quot;</span></span><span class='rparen'>)</span>
   <span class='id identifier rubyid_safe_message'>safe_message</span><span class='lparen'>(</span><span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>bold</span><span class='tstring_end'>&quot;</span></span><span class='comma'>,</span> <span class='id identifier rubyid_e'><span class='object_link'><a href="../../top-level-namespace.html#e-instance_method" title="#e (method)">e</a></span></span><span class='period'>.</span><span class='id identifier rubyid_message'>message</span><span class='rparen'>)</span>
@@ -806,9 +817,9 @@ Logs parsing errors and returns an empty Hash on failure rather than raising.</p
 </div>
 
       <div id="footer">
-  Generated on Wed Oct 28 05:27:26 2026 by
+  Generated on Sun Dec  6 03:46:16 2026 by
   <a href="https://yardoc.org" title="Yay! A Ruby Documentation Tool" target="_parent">yard</a>
-  0.9.45 (ruby-3.2.11).
+  0.9.46 (ruby-3.2.11).
 </div>
 
     </div>

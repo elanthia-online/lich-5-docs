@@ -153,11 +153,12 @@ needs no lock.</p>
           <div class="docstring">
   <div class="discussion">
     <p>The uniform display toggles: read the current value, negate it, let an
-explicit true/false argument override, report, write back. Six
-branches that differed only in accessor and message, so they are a
-table rather than six near-identical bodies.</p>
+explicit true/false argument override, report, write back. Branches
+that differed only in accessor and message, so they are a table
+rather than near-identical bodies. scriptwindow joined the original
+six later, at the end, so it keeps their registration order.</p>
 <p>Ordering note: these are registered in the same relative order the
-if/elsif chain had them. None of the six overlap each other, but
+if/elsif chain had them. None of them overlap each other, but
 ;display roomid (DR) sits between uid and exits in the original and is
 registered separately below to keep that position.</p>
 
@@ -174,7 +175,8 @@ registered separately below to keep that position.</p>
   <span class='lbracket'>[</span><span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_content'>exits?</span><span class='tstring_end'>&#39;</span></span><span class='comma'>,</span>      <span class='symbol'>:display_exits</span><span class='comma'>,</span>       <span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_content'>Room Exits of non-StringProc/Obvious exits</span><span class='tstring_end'>&#39;</span></span><span class='rbracket'>]</span><span class='comma'>,</span>
   <span class='lbracket'>[</span><span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_content'>stringprocs?</span><span class='tstring_end'>&#39;</span></span><span class='comma'>,</span> <span class='symbol'>:display_stringprocs</span><span class='comma'>,</span> <span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_content'>Room Exits of StringProcs</span><span class='tstring_end'>&#39;</span></span><span class='rbracket'>]</span><span class='comma'>,</span>
   <span class='lbracket'>[</span><span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_content'>roomlinks?</span><span class='tstring_end'>&#39;</span></span><span class='comma'>,</span>  <span class='symbol'>:display_room_links</span><span class='comma'>,</span>  <span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_content'>room exits as clickable command links</span><span class='tstring_end'>&#39;</span></span><span class='rbracket'>]</span><span class='comma'>,</span>
-  <span class='lbracket'>[</span><span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_content'>roommono</span><span class='tstring_end'>&#39;</span></span><span class='comma'>,</span>    <span class='symbol'>:display_room_mono</span><span class='comma'>,</span>   <span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_content'>room information in monospace font</span><span class='tstring_end'>&#39;</span></span><span class='rbracket'>]</span>
+  <span class='lbracket'>[</span><span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_content'>roommono</span><span class='tstring_end'>&#39;</span></span><span class='comma'>,</span>    <span class='symbol'>:display_room_mono</span><span class='comma'>,</span>   <span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_content'>room information in monospace font</span><span class='tstring_end'>&#39;</span></span><span class='rbracket'>]</span><span class='comma'>,</span>
+  <span class='lbracket'>[</span><span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_content'>scriptwindow</span><span class='tstring_end'>&#39;</span></span><span class='comma'>,</span> <span class='symbol'>:display_script_window</span><span class='comma'>,</span> <span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_content'>the Lich Scripts window</span><span class='tstring_end'>&#39;</span></span><span class='rbracket'>]</span>
 <span class='rbracket'>]</span><span class='period'>.</span><span class='id identifier rubyid_freeze'>freeze</span></pre></dd>
       
     </dl>
@@ -511,14 +513,14 @@ only &quot;force foo&quot; and the arguments are not in the MatchData.</p></div>
       <pre class="lines">
 
 
-159
-160
 161
 162
-163</pre>
+163
+164
+165</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'documented/common/client_commands.rb', line 159</span>
+      <pre class="code"><span class="info file"># File 'documented/common/client_commands.rb', line 161</span>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_command'>command</span><span class='lparen'>(</span><span class='id identifier rubyid_pattern'>pattern</span><span class='comma'>,</span> <span class='label'>game:</span> <span class='kw'>nil</span><span class='comma'>,</span> <span class='op'>&amp;</span><span class='id identifier rubyid_handler'>handler</span><span class='rparen'>)</span>
   <span class='id identifier rubyid_raise'>raise</span> <span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_content'>ClientCommands.command must be called inside ClientCommands.define</span><span class='tstring_end'>&#39;</span></span> <span class='kw'>if</span> <span class='ivar'>@staging</span><span class='period'>.</span><span class='id identifier rubyid_nil?'>nil?</span>
@@ -570,12 +572,12 @@ reload never leaves stale handlers in front of new ones.</p>
       <pre class="lines">
 
 
-93
-94
-95</pre>
+95
+96
+97</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'documented/common/client_commands.rb', line 93</span>
+      <pre class="code"><span class="info file"># File 'documented/common/client_commands.rb', line 95</span>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_commands'>commands</span>
   <span class='ivar'>@commands</span> <span class='op'>||=</span> <span class='lbracket'>[</span><span class='rbracket'>]</span><span class='period'>.</span><span class='id identifier rubyid_freeze'>freeze</span>
@@ -650,8 +652,6 @@ reentrant, so a nested define on one thread would deadlock.</p>
       <pre class="lines">
 
 
-131
-132
 133
 134
 135
@@ -661,10 +661,12 @@ reentrant, so a nested define on one thread would deadlock.</p>
 139
 140
 141
-142</pre>
+142
+143
+144</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'documented/common/client_commands.rb', line 131</span>
+      <pre class="code"><span class="info file"># File 'documented/common/client_commands.rb', line 133</span>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_define'>define</span><span class='lparen'>(</span><span class='op'>&amp;</span><span class='id identifier rubyid_block'>block</span><span class='rparen'>)</span>
   <span class='kw'>return</span> <span class='id identifier rubyid_define_unlocked'>define_unlocked</span><span class='lparen'>(</span><span class='op'>&amp;</span><span class='id identifier rubyid_block'>block</span><span class='rparen'>)</span> <span class='kw'>if</span> <span class='ivar'>@define_owner</span> <span class='op'>==</span> <span class='const'>Thread</span><span class='period'>.</span><span class='id identifier rubyid_current'>current</span>
@@ -723,17 +725,17 @@ reentrant, so a nested define on one thread would deadlock.</p>
       <pre class="lines">
 
 
-186
-187
 188
 189
 190
 191
 192
-193</pre>
+193
+194
+195</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'documented/common/client_commands.rb', line 186</span>
+      <pre class="code"><span class="info file"># File 'documented/common/client_commands.rb', line 188</span>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_define_unlocked'>define_unlocked</span>
   <span class='id identifier rubyid_previous'>previous</span> <span class='op'>=</span> <span class='ivar'>@staging</span>
@@ -808,8 +810,6 @@ caller should fall back to starting a script</p></div>
       <pre class="lines">
 
 
-171
-172
 173
 174
 175
@@ -817,10 +817,12 @@ caller should fall back to starting a script</p></div>
 177
 178
 179
-180</pre>
+180
+181
+182</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'documented/common/client_commands.rb', line 171</span>
+      <pre class="code"><span class="info file"># File 'documented/common/client_commands.rb', line 173</span>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_dispatch'>dispatch</span><span class='lparen'>(</span><span class='id identifier rubyid_cmd'>cmd</span><span class='rparen'>)</span>
   <span class='id identifier rubyid_commands'>commands</span><span class='period'>.</span><span class='id identifier rubyid_each'>each</span> <span class='kw'>do</span> <span class='op'>|</span><span class='id identifier rubyid_c'>c</span><span class='op'>|</span>
@@ -889,17 +891,17 @@ caller should fall back to starting a script</p></div>
       <pre class="lines">
 
 
-198
-199
 200
 201
 202
 203
 204
-205</pre>
+205
+206
+207</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'documented/common/client_commands.rb', line 198</span>
+      <pre class="code"><span class="info file"># File 'documented/common/client_commands.rb', line 200</span>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_game_matches?'>game_matches?</span><span class='lparen'>(</span><span class='id identifier rubyid_gate'>gate</span><span class='rparen'>)</span>
   <span class='kw'>case</span> <span class='id identifier rubyid_gate'>gate</span>
@@ -940,8 +942,6 @@ in a handler would have buried the rest of the table.</p>
       <pre class="lines">
 
 
-210
-211
 212
 213
 214
@@ -1031,10 +1031,13 @@ in a handler would have buried the rest of the table.</p>
 298
 299
 300
-301</pre>
+301
+302
+303
+304</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'documented/common/client_commands.rb', line 210</span>
+      <pre class="code"><span class="info file"># File 'documented/common/client_commands.rb', line 212</span>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_help'>help</span>
   <span class='id identifier rubyid_respond'><span class='object_link'><a href="../../top-level-namespace.html#respond-instance_method" title="#respond (method)">respond</a></span></span>
@@ -1109,6 +1112,7 @@ in a handler would have buried the rest of the table.</p>
   <span class='id identifier rubyid_respond'><span class='object_link'><a href="../../top-level-namespace.html#respond-instance_method" title="#respond (method)">respond</a></span></span> <span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>   </span><span class='embexpr_beg'>#{</span><span class='gvar'>$clean_lich_char</span><span class='embexpr_end'>}</span><span class='tstring_content'>display stringprocs       toggle display of StringProc exits known for room in mapdb if timeto is valid</span><span class='tstring_end'>&quot;</span></span>
   <span class='id identifier rubyid_respond'><span class='object_link'><a href="../../top-level-namespace.html#respond-instance_method" title="#respond (method)">respond</a></span></span> <span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>   </span><span class='embexpr_beg'>#{</span><span class='gvar'>$clean_lich_char</span><span class='embexpr_end'>}</span><span class='tstring_content'>display roomlinks         toggle rendering of room exits as clickable command links vs plain text</span><span class='tstring_end'>&quot;</span></span>
   <span class='id identifier rubyid_respond'><span class='object_link'><a href="../../top-level-namespace.html#respond-instance_method" title="#respond (method)">respond</a></span></span> <span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>   </span><span class='embexpr_beg'>#{</span><span class='gvar'>$clean_lich_char</span><span class='embexpr_end'>}</span><span class='tstring_content'>display roommono          toggle rendering of Lich room information in monospace font vs game font</span><span class='tstring_end'>&quot;</span></span>
+  <span class='id identifier rubyid_respond'><span class='object_link'><a href="../../top-level-namespace.html#respond-instance_method" title="#respond (method)">respond</a></span></span> <span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>   </span><span class='embexpr_beg'>#{</span><span class='gvar'>$clean_lich_char</span><span class='embexpr_end'>}</span><span class='tstring_content'>display scriptwindow      toggle the Lich Scripts window (running scripts with pause/kill links) on front ends with stream windows; off by default</span><span class='tstring_end'>&quot;</span></span>
   <span class='kw'>if</span> <span class='const'>XMLData</span><span class='period'>.</span><span class='id identifier rubyid_game'>game</span> <span class='op'>=~</span> <span class='tstring'><span class='regexp_beg'>/</span><span class='tstring_content'>^DR</span><span class='regexp_end'>/</span></span>
     <span class='id identifier rubyid_respond'><span class='object_link'><a href="../../top-level-namespace.html#respond-instance_method" title="#respond (method)">respond</a></span></span> <span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>   </span><span class='embexpr_beg'>#{</span><span class='gvar'>$clean_lich_char</span><span class='embexpr_end'>}</span><span class='tstring_content'>display expgains          toggle real-time experience gain reporting (DragonRealms only)</span><span class='tstring_end'>&quot;</span></span>
     <span class='id identifier rubyid_respond'><span class='object_link'><a href="../../top-level-namespace.html#respond-instance_method" title="#respond (method)">respond</a></span></span> <span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>   </span><span class='embexpr_beg'>#{</span><span class='gvar'>$clean_lich_char</span><span class='embexpr_end'>}</span><span class='tstring_content'>display inlineexp         toggle inline exp display in EXP window (DragonRealms only)</span><span class='tstring_end'>&quot;</span></span>
@@ -1209,16 +1213,16 @@ says whatever its case.</p>
       <pre class="lines">
 
 
-316
-317
-318
 319
 320
 321
-322</pre>
+322
+323
+324
+325</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'documented/common/client_commands.rb', line 316</span>
+      <pre class="code"><span class="info file"># File 'documented/common/client_commands.rb', line 319</span>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_toggle_value'>toggle_value</span><span class='lparen'>(</span><span class='id identifier rubyid_current'>current</span><span class='comma'>,</span> <span class='id identifier rubyid_argument'>argument</span><span class='rparen'>)</span>
   <span class='kw'>case</span> <span class='id identifier rubyid_argument'>argument</span><span class='op'>&amp;.</span><span class='id identifier rubyid_downcase'>downcase</span>
@@ -1326,9 +1330,6 @@ interpolated literal (/#text/), which raises ArgumentError.</p>
       <pre class="lines">
 
 
-335
-336
-337
 338
 339
 340
@@ -1337,10 +1338,13 @@ interpolated literal (/#text/), which raises ArgumentError.</p>
 343
 344
 345
-346</pre>
+346
+347
+348
+349</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'documented/common/client_commands.rb', line 335</span>
+      <pre class="code"><span class="info file"># File 'documented/common/client_commands.rb', line 338</span>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_user_regexp'>user_regexp</span><span class='lparen'>(</span><span class='id identifier rubyid_text'>text</span><span class='comma'>,</span> <span class='label'>prefix:</span> <span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_end'>&#39;</span></span><span class='comma'>,</span> <span class='label'>options:</span> <span class='int'>0</span><span class='rparen'>)</span>
   <span class='const'>Regexp</span><span class='period'>.</span><span class='id identifier rubyid_new'>new</span><span class='lparen'>(</span><span class='tstring'><span class='tstring_beg'>&quot;</span><span class='embexpr_beg'>#{</span><span class='id identifier rubyid_prefix'>prefix</span><span class='embexpr_end'>}</span><span class='embexpr_beg'>#{</span><span class='id identifier rubyid_text'>text</span><span class='embexpr_end'>}</span><span class='tstring_end'>&quot;</span></span><span class='comma'>,</span> <span class='id identifier rubyid_options'>options</span><span class='rparen'>)</span>
@@ -1364,9 +1368,9 @@ interpolated literal (/#text/), which raises ArgumentError.</p>
 </div>
 
       <div id="footer">
-  Generated on Wed Oct 28 05:27:13 2026 by
+  Generated on Sun Dec  6 03:45:56 2026 by
   <a href="https://yardoc.org" title="Yay! A Ruby Documentation Tool" target="_parent">yard</a>
-  0.9.45 (ruby-3.2.11).
+  0.9.46 (ruby-3.2.11).
 </div>
 
     </div>

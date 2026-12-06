@@ -127,7 +127,7 @@
   <span class="private note title">private</span>
 
   
-    <span class="summary_desc"><div class='inline'><p>Parses ARGV into an options hash for backward compatibility.</p></div></span>
+    <span class="summary_desc"><div class='inline'><p>Parses ARGV into a hash of options and builds @argv_options for backward compatibility.</p></div></span>
   
 </li>
 
@@ -149,7 +149,7 @@
   <span class="private note title">private</span>
 
   
-    <span class="summary_desc"><div class='inline'><p>Converts a dark-mode string value to a strict boolean.</p></div></span>
+    <span class="summary_desc"><div class='inline'><p>Converts a dark mode flag string to a strict boolean and stores it in @argv_<a href=":dark_mode">options</a>.</p></div></span>
   
 </li>
 
@@ -171,7 +171,7 @@
   <span class="private note title">private</span>
 
   
-    <span class="summary_desc"><div class='inline'><p>Records a SAL or Gse.~xt file path in argv_options and searches common locations.</p></div></span>
+    <span class="summary_desc"><div class='inline'><p>Locates a SAL (Simutronics Account Launcher) or Gse.~xt file and stores it in @argv_<a href=":sal">options</a>.</p></div></span>
   
 </li>
 
@@ -204,15 +204,15 @@
 
   <div class="note notetag">
     <strong>Note:</strong>
-    <div class='inline'><p>Mutates ARGV by calling handle_sal_file, which may delete entries</p></div>
+    <div class='inline'><p>Early-exit operations (--link-to-sge, --install, etc.) call exit directly</p></div>
   </div>
 
-<p>Parses ARGV into an options hash for backward compatibility.</p>
-<p>Walks ARGV matching each argument against patterns for recognized CLI flags
-(--start-scripts, --host, --game, etc.). Early-exit operations (--install,
---link-to-sge, --unlink-from-sal, etc.) print to stdout and call exit().
-SAL/Gse files and --dark-mode are handled by helper methods.
-Invalid --fe-version values are tracked and warned about after the loop.</p>
+<p>Parses ARGV into a hash of options and builds @argv_options for backward compatibility.</p>
+<p>Processes ARGV case-insensitively, capturing options like --start-scripts, --host, --game,
+--bind-address, --frontend, --auth-provider, --game-transport, and special directives
+like --link-to-sge, --install, etc. Invalid --fe-version values are logged as a warning;
+valid values match [A-Za-z0-9._+-]1,32 to prevent embedded newlines on the game socket.
+SAL/Gse files are located with Windows drive letter fallback and Wine prefix resolution.</p>
 
   </div>
 </div>
@@ -229,8 +229,11 @@ Invalid --fe-version values are tracked and warned about after the loop.</p>
       
       
         &mdash;
-        <div class='inline'><p>options hash with Symbol keys (e.g., :host, :game, :account);
-early-exit operations do not return</p></div>
+        <div class='inline'><p>a hash of parsed options, mutated into @argv_options as a side effect;
+keys include :start_scripts, :reconnect, :reconnect_delay, :host, :bind_address,
+:hosts_file, :gui, :game, :auth_provider, :game_transport, :account, :password,
+:character, :frontend, :fe_version, :frontend_command, :save, :pipe, :sentinel,
+:keep_fe_string, :frontend_caps, :sal, :dark_mode</p></div>
       
     </li>
   
@@ -242,9 +245,6 @@ early-exit operations do not return</p></div>
       <pre class="lines">
 
 
-39
-40
-41
 42
 43
 44
@@ -358,10 +358,13 @@ early-exit operations do not return</p></div>
 152
 153
 154
-155</pre>
+155
+156
+157
+158</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'documented/main/argv_options.rb', line 39</span>
+      <pre class="code"><span class="info file"># File 'documented/main/argv_options.rb', line 42</span>
 
 <span class='kw'>def</span> <span class='kw'>self</span><span class='period'>.</span><span class='id identifier rubyid_execute'>execute</span>
   <span class='ivar'>@argv_options</span> <span class='op'>=</span> <span class='lbrace'>{</span><span class='rbrace'>}</span>
@@ -500,10 +503,9 @@ early-exit operations do not return</p></div>
   <strong>This method is part of a private API.</strong>
   You should avoid using this method if possible, as it may be removed or be changed in the future.
 </p>
-<p class="note returns_void">This method returns an undefined value.</p><p>Converts a dark-mode string value to a strict boolean.</p>
-<p>Regex matching on &quot;true&quot;|&quot;on&quot; (case-insensitive) is converted to true or false.
-This strict conversion ensures the startup theme handler receives a boolean,
-not a regex match result (Integer or nil).</p>
+<p class="note returns_void">This method returns an undefined value.</p><p>Converts a dark mode flag string to a strict boolean and stores it in @argv_<a href=":dark_mode">options</a>.</p>
+<p>Accepts case-insensitive &quot;true&quot;, &quot;on&quot;, &quot;false&quot;, or &quot;off&quot; and forces a boolean result;
+regex match returns nil or Integer, so this method normalizes the result for consistent startup handling.</p>
 
   </div>
 </div>
@@ -521,7 +523,7 @@ not a regex match result (Integer or nil).</p>
       
       
         &mdash;
-        <div class='inline'><p>one of &quot;true&quot;, &quot;false&quot;, &quot;on&quot;, &quot;off&quot; (case-insensitive)</p></div>
+        <div class='inline'><p>one of &quot;true&quot;, &quot;on&quot;, &quot;false&quot;, &quot;off&quot; (case-insensitive)</p></div>
       
     </li>
   
@@ -534,13 +536,13 @@ not a regex match result (Integer or nil).</p>
       <pre class="lines">
 
 
-185
-186
-187
-188</pre>
+188
+189
+190
+191</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'documented/main/argv_options.rb', line 185</span>
+      <pre class="code"><span class="info file"># File 'documented/main/argv_options.rb', line 188</span>
 
 <span class='kw'>def</span> <span class='kw'>self</span><span class='period'>.</span><span class='id identifier rubyid_handle_dark_mode'>handle_dark_mode</span><span class='lparen'>(</span><span class='id identifier rubyid_value'>value</span><span class='rparen'>)</span>
   <span class='comment'># Regex returns Integer/nil; force strict boolean for startup handling.
@@ -566,10 +568,13 @@ not a regex match result (Integer or nil).</p>
   <strong>This method is part of a private API.</strong>
   You should avoid using this method if possible, as it may be removed or be changed in the future.
 </p>
-<p class="note returns_void">This method returns an undefined value.</p><p>Records a SAL or Gse.~xt file path in argv_options and searches common locations.</p>
-<p>Stores the file path under :sal. If it does not exist, searches ARGV for a
-fully-qualified Windows path (e.g., C:\path\file.sal). If still not found
-and Wine is defined, remaps the path under Wine::PREFIX/drive_c/.</p>
+<p class="note returns_void">This method returns an undefined value.</p><p>Locates a SAL (Simutronics Account Launcher) or Gse.~xt file and stores it in @argv_<a href=":sal">options</a>.</p>
+<p>Attempts three strategies in order:</p>
+<ol>
+<li>Use the argument as-is if it exists as a file</li>
+<li>Extract a Windows path from ARGV (e.g., &quot;C:\path\file.sal&quot;) if present</li>
+<li>Resolve the path under Wine prefix if Wine is defined (convert backslashes to forward slashes)</li>
+</ol>
 
   </div>
 </div>
@@ -587,7 +592,7 @@ and Wine is defined, remaps the path under Wine::PREFIX/drive_c/.</p>
       
       
         &mdash;
-        <div class='inline'><p>a SAL or Gse.~xt file path (relative, absolute, or Windows)</p></div>
+        <div class='inline'><p>a file path or Windows path fragment to locate</p></div>
       
     </li>
   
@@ -600,18 +605,18 @@ and Wine is defined, remaps the path under Wine::PREFIX/drive_c/.</p>
       <pre class="lines">
 
 
-166
-167
-168
-169
 170
 171
 172
 173
-174</pre>
+174
+175
+176
+177
+178</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'documented/main/argv_options.rb', line 166</span>
+      <pre class="code"><span class="info file"># File 'documented/main/argv_options.rb', line 170</span>
 
 <span class='kw'>def</span> <span class='kw'>self</span><span class='period'>.</span><span class='id identifier rubyid_handle_sal_file'>handle_sal_file</span><span class='lparen'>(</span><span class='id identifier rubyid_arg'>arg</span><span class='rparen'>)</span>
   <span class='ivar'>@argv_options</span><span class='lbracket'>[</span><span class='symbol'>:sal</span><span class='rbracket'>]</span> <span class='op'>=</span> <span class='id identifier rubyid_arg'>arg</span>
@@ -632,9 +637,9 @@ and Wine is defined, remaps the path under Wine::PREFIX/drive_c/.</p>
 </div>
 
       <div id="footer">
-  Generated on Wed Oct 28 05:27:12 2026 by
+  Generated on Sun Dec  6 03:45:53 2026 by
   <a href="https://yardoc.org" title="Yay! A Ruby Documentation Tool" target="_parent">yard</a>
-  0.9.45 (ruby-3.2.11).
+  0.9.46 (ruby-3.2.11).
 </div>
 
     </div>

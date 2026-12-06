@@ -104,13 +104,17 @@
 
 <h2>Overview</h2><div class="docstring">
   <div class="discussion">
-    <p>Persists the combat observer event stream to SQLite for forensic analysis.</p>
-<p>Maintains a seven-table relational schema that captures attacks, resolutions,
-flares, hits, and status changes within hunt sessions. Sessions are bounded by
-idle gaps (default 5 minutes without events) or explicit start/finish calls.</p>
-<p>Thread-safe for concurrent record() calls on the AsyncProcessor worker thread
-and check_idle!/close calls from the script's own loop via internal mutex
-serialization.</p>
+    <p>Persists the observer event stream to SQLite.</p>
+<p>A Combat Recorder writes a seven-table relational schema tracking sessions
+(hunts bounded by 5-minute idle gaps), creatures encountered, attacks launched,
+damage dealt, flares triggered, and status effects applied. Sources of truth
+are carefully controlled: the :attack payload unpacks to attacks/resolutions/flares/hits;
+status/stun/roundtime/spell_loss/ucs events fill the statuses table. Spawn trees
+(initiating shot + flares + echoed attacks) resolve inside one prompt-bounded blob
+with root_attack_id pointing every event back to its initiating shot.</p>
+<p>Thread safety: record fires on the AsyncProcessor worker thread while check_idle!/close
+run on the consuming script's own loop. Every public entry point serializes on a
+non-reentrant mutex.</p>
 
   </div>
 </div>
@@ -120,18 +124,19 @@ serialization.</p>
     <h4 class="tag_title">Examples:</h4>
     
       
-        <h5 class="example_title"><div class='inline'><p>Auto-sessioned live recording</p></div></h5>
+        <h5 class="example_title"><div class='inline'><p>Live auto-sessioned recording</p></div></h5>
       
-      <pre class="example code"><code><span class='id identifier rubyid_rec'>rec</span> <span class='op'>=</span> <span class='const'><span class='object_link'><a href="../Combat.html" title="Lich::Gemstone::Combat (module)">Combat</a></span></span><span class='op'>::</span><span class='const'>Recorder</span><span class='period'>.</span><span class='id identifier rubyid_new'><span class='object_link'><a href="#initialize-instance_method" title="Lich::Gemstone::Combat::Recorder#initialize (method)">new</a></span></span><span class='lparen'>(</span><span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_content'>/tmp/combat.db</span><span class='tstring_end'>&#39;</span></span><span class='comma'>,</span> <span class='label'>character:</span> <span class='const'>Char</span><span class='period'>.</span><span class='id identifier rubyid_name'>name</span><span class='comma'>,</span> <span class='label'>idle_timeout:</span> <span class='int'>300</span><span class='rparen'>)</span>
-<span class='id identifier rubyid_rec'>rec</span><span class='period'>.</span><span class='id identifier rubyid_subscribe!'>subscribe!</span>
-<span class='id identifier rubyid_loop'>loop</span> <span class='lbrace'>{</span> <span class='id identifier rubyid_rec'>rec</span><span class='period'>.</span><span class='id identifier rubyid_check_idle!'>check_idle!</span><span class='semicolon'>;</span> <span class='id identifier rubyid_sleep'>sleep</span> <span class='int'>1</span> <span class='rbrace'>}</span></code></pre>
+      <pre class="example code"><code><span class='id identifier rubyid_rec'>rec</span> <span class='op'>=</span> <span class='const'><span class='object_link'><a href="../Combat.html" title="Lich::Gemstone::Combat (module)">Combat</a></span></span><span class='op'>::</span><span class='const'>Recorder</span><span class='period'>.</span><span class='id identifier rubyid_new'><span class='object_link'><a href="#initialize-instance_method" title="Lich::Gemstone::Combat::Recorder#initialize (method)">new</a></span></span><span class='lparen'>(</span><span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>/tmp/combat.db</span><span class='tstring_end'>&quot;</span></span><span class='comma'>,</span> <span class='label'>character:</span> <span class='const'>Char</span><span class='period'>.</span><span class='id identifier rubyid_name'>name</span><span class='comma'>,</span> <span class='label'>idle_timeout:</span> <span class='int'>300</span><span class='rparen'>)</span>
+<span class='id identifier rubyid_rec'>rec</span><span class='period'>.</span><span class='id identifier rubyid_subscribe!'>subscribe!</span>            <span class='comment'># named handler, idempotent
+</span><span class='id identifier rubyid_rec'>rec</span><span class='period'>.</span><span class='id identifier rubyid_check_idle!'>check_idle!</span>           <span class='comment'># close session if gap exceeds idle_timeout; call from your loop
+</span><span class='id identifier rubyid_rec'>rec</span><span class='period'>.</span><span class='id identifier rubyid_close'>close</span>                 <span class='comment'># on exit</span></code></pre>
     
       
-        <h5 class="example_title"><div class='inline'><p>Explicit sessions for replay</p></div></h5>
+        <h5 class="example_title"><div class='inline'><p>Explicit sessions (replay/headless)</p></div></h5>
       
-      <pre class="example code"><code><span class='id identifier rubyid_rec'>rec</span> <span class='op'>=</span> <span class='const'><span class='object_link'><a href="../Combat.html" title="Lich::Gemstone::Combat (module)">Combat</a></span></span><span class='op'>::</span><span class='const'>Recorder</span><span class='period'>.</span><span class='id identifier rubyid_new'><span class='object_link'><a href="#initialize-instance_method" title="Lich::Gemstone::Combat::Recorder#initialize (method)">new</a></span></span><span class='lparen'>(</span><span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_content'>/tmp/combat.db</span><span class='tstring_end'>&#39;</span></span><span class='rparen'>)</span>
-<span class='id identifier rubyid_rec'>rec</span><span class='period'>.</span><span class='id identifier rubyid_start_session'>start_session</span><span class='lparen'>(</span><span class='label'>character:</span> <span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_content'>Nisugi</span><span class='tstring_end'>&#39;</span></span><span class='comma'>,</span> <span class='label'>source:</span> <span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_content'>/path/to/log.txt</span><span class='tstring_end'>&#39;</span></span><span class='comma'>,</span> <span class='label'>at:</span> <span class='id identifier rubyid_t0'>t0</span><span class='rparen'>)</span>
-<span class='comment'># ... feed events via record() ...
+      <pre class="example code"><code><span class='id identifier rubyid_rec'>rec</span> <span class='op'>=</span> <span class='const'><span class='object_link'><a href="../Combat.html" title="Lich::Gemstone::Combat (module)">Combat</a></span></span><span class='op'>::</span><span class='const'>Recorder</span><span class='period'>.</span><span class='id identifier rubyid_new'><span class='object_link'><a href="#initialize-instance_method" title="Lich::Gemstone::Combat::Recorder#initialize (method)">new</a></span></span><span class='lparen'>(</span><span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>/tmp/combat.db</span><span class='tstring_end'>&quot;</span></span><span class='rparen'>)</span>
+<span class='id identifier rubyid_rec'>rec</span><span class='period'>.</span><span class='id identifier rubyid_start_session'>start_session</span><span class='lparen'>(</span><span class='label'>character:</span> <span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_content'>Nisugi</span><span class='tstring_end'>&#39;</span></span><span class='comma'>,</span> <span class='label'>source:</span> <span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_content'>/path/to/log</span><span class='tstring_end'>&#39;</span></span><span class='comma'>,</span> <span class='label'>at:</span> <span class='id identifier rubyid_t0'>t0</span><span class='rparen'>)</span>
+<span class='comment'># feed events via record(:attack, data), etc.
 </span><span class='id identifier rubyid_rec'>rec</span><span class='period'>.</span><span class='id identifier rubyid_finish_session'>finish_session</span><span class='lparen'>(</span><span class='label'>at:</span> <span class='id identifier rubyid_t1'>t1</span><span class='rparen'>)</span></code></pre>
     
   </div>
@@ -140,7 +145,7 @@ serialization.</p>
   <p class="tag_title">See Also:</p>
   <ul class="see">
     
-      <li><span class='object_link'><a href="../../Common/Events.html#emit-class_method" title="Lich::Common::Events.emit (method)">Common::Events.emit</a></span></li>
+      <li><span class='object_link'><a href="Processor.html" title="Lich::Gemstone::Combat::Processor (module)">Processor</a></span></li>
     
   </ul>
 
@@ -179,31 +184,22 @@ Receipts neither enable recording nor prove an encounter is complete.</p>
         <dt id="SCHEMA-constant" class="">SCHEMA =
           <div class="docstring">
   <div class="discussion">
-    <p>SQLite schema: seven-table relational schema for combat analytics.</p>
+    <p>SQLite schema: seven-table relational design for combat recording.</p>
 <p>Tables:</p>
-<pre class="code ruby"><code class="ruby">- sessions: one per hunt/replay, the recount unit
-- creatures: subject registry per (session_id, exist_id)
-- attacks: one row per :attack event; includes attribution flags (inbound/foreign_caster/unowned/orphan)
-and spawn-tree links (root_attack_id/parent_attack_id/parent_confidence)
-- resolutions: roll lines (AS/DS/CS/TD as printed values; d100 separate for deterministic margin)
-- flares: one row per flare on an attack; hits/resolutions reference their flare
-- hits: one row per damage fact with denormalized crit and creature info for join-free aggregation
-- statuses: status add/remove stream (creature/self/ambient), spell losses, UCS facts;
-attack-attributed when the emission falls inside that attack&#39;s window
-</code></pre>
-<p>Indexes optimize queries by session, creature, attack, and location.</p>
+<ul>
+<li>sessions: one per hunt (5-minute idle-bounded window)</li>
+<li>creatures: subject registry per session, (session_id, exist_id) unique</li>
+<li>attacks: one row per :attack event (swing, cast, inbound, orphan, spawned echo)</li>
+<li>resolutions: roll lines (AS/DS/CS/TD, d100 separate for deterministic margin)</li>
+<li>flares: one row per flare on an attack; hits/resolutions reference them</li>
+<li>hits: damage facts with denormalized crit/location/rank and creature context</li>
+<li>statuses: status add/remove stream (creature, self, ambient), spell losses, UCS facts</li>
+</ul>
 
   </div>
 </div>
 <div class="tags">
   
-
-  <p class="tag_title">See Also:</p>
-  <ul class="see">
-    
-      <li><span class='object_link'><a href="#initialize-instance_method" title="Lich::Gemstone::Combat::Recorder#initialize (method)">#initialize</a></span></li>
-    
-  </ul>
 
 </div>
         </dt>
@@ -226,7 +222,7 @@ attack-attributed when the emission falls inside that attack&#39;s window
 </span><span class='tstring_content'>    last_seen   REAL,
 </span><span class='tstring_content'>    killed_at   REAL,
 </span><span class='tstring_content'>    killed_by_attack_id INTEGER,
-</span><span class='tstring_content'>    kill_credit TEXT,                             -- how killed_by_attack_id was chosen: &#39;crit&#39; (fatal crit, ground truth) | &#39;window&#39; (room-feed death inside an attack window) | &#39;last_own_hit&#39; (no window: the last damaging attack on it was ours) | &#39;last_hit&#39; (no window: the last damaging attack on it was someone else&#39;s) | NULL (unknown / pre-migration)
+</span><span class='tstring_content'>    kill_credit TEXT,                             -- how killed_by_attack_id was chosen: &#39;crit&#39; (fatal crit, ground truth) | &#39;window&#39; (room-feed death inside an attack window) | &#39;last_own_hit&#39; (no window, or only an unowned tick&#39;s: the last damaging attack on it was ours) | &#39;last_hit&#39; (same, someone else&#39;s) | &#39;last_own_attack&#39; (no damaging attack at all: the last attack that touched it was ours) | &#39;last_attack&#39; (same, someone else&#39;s) | NULL (unknown / pre-migration)
 </span><span class='tstring_content'>    UNIQUE (session_id, exist_id)
 </span><span class='tstring_content'>  );
 </span><span class='tstring_content'>
@@ -482,7 +478,7 @@ attack-attributed when the emission falls inside that attack&#39;s window
   <span class="private note title">private</span>
 
   
-    <span class="summary_desc"><div class='inline'><p>Closes the current session if the idle timeout has elapsed, without acquiring the mutex.</p></div></span>
+    <span class="summary_desc"><div class='inline'><p>Closes the current session if the idle gap has elapsed, without acquiring the mutex.</p></div></span>
   
 </li>
 
@@ -570,7 +566,7 @@ attack-attributed when the emission falls inside that attack&#39;s window
   <span class="private note title">private</span>
 
   
-    <span class="summary_desc"><div class='inline'><p>Closes the current session without acquiring the mutex; internal to record_locked and finish_session.</p></div></span>
+    <span class="summary_desc"><div class='inline'><p>Closes the current session without acquiring the mutex.</p></div></span>
   
 </li>
 
@@ -660,7 +656,7 @@ attack-attributed when the emission falls inside that attack&#39;s window
   <span class="private note title">private</span>
 
   
-    <span class="summary_desc"><div class='inline'><p>Fires session-finished callbacks for all pending sessions outside the mutex.</p></div></span>
+    <span class="summary_desc"><div class='inline'><p>Fires registered session-finished callbacks for all closed sessions.</p></div></span>
   
 </li>
 
@@ -726,7 +722,7 @@ attack-attributed when the emission falls inside that attack&#39;s window
   <span class="private note title">private</span>
 
   
-    <span class="summary_desc"><div class='inline'><p>Persists one observer event without acquiring the mutex; internal to record().</p></div></span>
+    <span class="summary_desc"><div class='inline'><p>Persists one observer event without acquiring the mutex.</p></div></span>
   
 </li>
 
@@ -770,7 +766,7 @@ attack-attributed when the emission falls inside that attack&#39;s window
   
 
   
-    <span class="summary_desc"><div class='inline'><p>Starts a new session (hunt) with optional character and source metadata.</p></div></span>
+    <span class="summary_desc"><div class='inline'><p>Starts a new session, closing any open one first.</p></div></span>
   
 </li>
 
@@ -792,7 +788,7 @@ attack-attributed when the emission falls inside that attack&#39;s window
   <span class="private note title">private</span>
 
   
-    <span class="summary_desc"><div class='inline'><p>Opens a session without acquiring the mutex; internal to record_locked and start_session.</p></div></span>
+    <span class="summary_desc"><div class='inline'><p>Starts a new session without acquiring the mutex.</p></div></span>
   
 </li>
 
@@ -880,7 +876,7 @@ attack-attributed when the emission falls inside that attack&#39;s window
   <span class="private note title">private</span>
 
   
-    <span class="summary_desc"><div class='inline'><p>Unregisters the named combat event handler from the live observer feed.</p></div></span>
+    <span class="summary_desc"><div class='inline'><p>Unregisters the named event handler from the live observer feed.</p></div></span>
   
 </li>
 
@@ -918,6 +914,7 @@ one (see check_idle!). nil = explicit start_session/finish_session.</p>
       <pre class="lines">
 
 
+299
 300
 301
 302
@@ -959,11 +956,10 @@ one (see check_idle!). nil = explicit start_session/finish_session.</p>
 338
 339
 340
-341
-342</pre>
+341</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'documented/gemstone/combat/recorder.rb', line 300</span>
+      <pre class="code"><span class="info file"># File 'documented/gemstone/combat/recorder.rb', line 299</span>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_initialize'>initialize</span><span class='lparen'>(</span><span class='id identifier rubyid_db_path'>db_path</span><span class='comma'>,</span> <span class='label'>character:</span> <span class='kw'>nil</span><span class='comma'>,</span> <span class='label'>source:</span> <span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_content'>live</span><span class='tstring_end'>&#39;</span></span><span class='comma'>,</span> <span class='label'>idle_timeout:</span> <span class='kw'>nil</span><span class='rparen'>)</span>
   <span class='ivar'>@db</span> <span class='op'>=</span> <span class='const'>SQLite3</span><span class='op'>::</span><span class='const'>Database</span><span class='period'>.</span><span class='id identifier rubyid_new'>new</span><span class='lparen'>(</span><span class='id identifier rubyid_db_path'>db_path</span><span class='rparen'>)</span>
@@ -1044,12 +1040,12 @@ one (see check_idle!). nil = explicit start_session/finish_session.</p>
       <pre class="lines">
 
 
+294
 295
-296
-297</pre>
+296</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'documented/gemstone/combat/recorder.rb', line 295</span>
+      <pre class="code"><span class="info file"># File 'documented/gemstone/combat/recorder.rb', line 294</span>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_db'>db</span>
   <span class='ivar'>@db</span>
@@ -1085,12 +1081,12 @@ one (see check_idle!). nil = explicit start_session/finish_session.</p>
       <pre class="lines">
 
 
+294
 295
-296
-297</pre>
+296</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'documented/gemstone/combat/recorder.rb', line 295</span>
+      <pre class="code"><span class="info file"># File 'documented/gemstone/combat/recorder.rb', line 294</span>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_session_id'>session_id</span>
   <span class='ivar'>@session_id</span>
@@ -1134,14 +1130,14 @@ when no further event ever arrives.</p>
       <pre class="lines">
 
 
-508
-509
-510
-511
-512</pre>
+513
+514
+515
+516
+517</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'documented/gemstone/combat/recorder.rb', line 508</span>
+      <pre class="code"><span class="info file"># File 'documented/gemstone/combat/recorder.rb', line 513</span>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_check_idle!'>check_idle!</span><span class='lparen'>(</span><span class='id identifier rubyid_now'>now</span> <span class='op'>=</span> <span class='const'>Time</span><span class='period'>.</span><span class='id identifier rubyid_now'>now</span><span class='rparen'>)</span>
   <span class='id identifier rubyid_result'>result</span> <span class='op'>=</span> <span class='ivar'>@mutex</span><span class='period'>.</span><span class='id identifier rubyid_synchronize'>synchronize</span> <span class='lbrace'>{</span> <span class='id identifier rubyid_check_idle_locked!'>check_idle_locked!</span><span class='lparen'>(</span><span class='id identifier rubyid_now'>now</span><span class='rparen'>)</span> <span class='rbrace'>}</span>
@@ -1168,9 +1164,10 @@ when no further event ever arrives.</p>
   <strong>This method is part of a private API.</strong>
   You should avoid using this method if possible, as it may be removed or be changed in the future.
 </p>
-<p class="note returns_void">This method returns an undefined value.</p><p>Closes the current session if the idle timeout has elapsed, without acquiring the mutex.</p>
-<p>Returns early if idle_timeout is nil (explicit sessions only), or if no session
-is open, or if insufficient time has passed since the last recorded event.</p>
+<p class="note returns_void">This method returns an undefined value.</p><p>Closes the current session if the idle gap has elapsed, without acquiring the mutex.</p>
+<p>Internal variant called from check_idle! and record_locked. The idle timeout is
+bounded by @last_event_at (the last real attack's timestamp), never the current time,
+so town time never pads a hunt's duration.</p>
 
   </div>
 </div>
@@ -1190,7 +1187,7 @@ is open, or if insufficient time has passed since the last recorded event.</p>
       
       
         &mdash;
-        <div class='inline'><p>the time to check against @last_event_at; defaults to Time.now</p></div>
+        <div class='inline'><p>current time for comparison; defaults to Time.now</p></div>
       
     </li>
   
@@ -1203,15 +1200,15 @@ is open, or if insufficient time has passed since the last recorded event.</p>
       <pre class="lines">
 
 
-522
-523
-524
-525
-526
-527</pre>
+528
+529
+530
+531
+532
+533</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'documented/gemstone/combat/recorder.rb', line 522</span>
+      <pre class="code"><span class="info file"># File 'documented/gemstone/combat/recorder.rb', line 528</span>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_check_idle_locked!'>check_idle_locked!</span><span class='lparen'>(</span><span class='id identifier rubyid_now'>now</span> <span class='op'>=</span> <span class='const'>Time</span><span class='period'>.</span><span class='id identifier rubyid_now'>now</span><span class='rparen'>)</span>
   <span class='kw'>return</span> <span class='kw'>unless</span> <span class='ivar'>@idle_timeout</span> <span class='op'>&amp;&amp;</span> <span class='ivar'>@session_id</span> <span class='op'>&amp;&amp;</span> <span class='ivar'>@last_event_at</span>
@@ -1248,17 +1245,17 @@ is open, or if insufficient time has passed since the last recorded event.</p>
       <pre class="lines">
 
 
-530
-531
-532
-533
-534
-535
 536
-537</pre>
+537
+538
+539
+540
+541
+542
+543</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'documented/gemstone/combat/recorder.rb', line 530</span>
+      <pre class="code"><span class="info file"># File 'documented/gemstone/combat/recorder.rb', line 536</span>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_close'>close</span>
   <span class='id identifier rubyid_unsubscribe!'>unsubscribe!</span>
@@ -1311,16 +1308,16 @@ since the last drain, oldest first.</p>
       <pre class="lines">
 
 
-426
 427
 428
 429
 430
 431
-432</pre>
+432
+433</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'documented/gemstone/combat/recorder.rb', line 426</span>
+      <pre class="code"><span class="info file"># File 'documented/gemstone/combat/recorder.rb', line 427</span>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_drain_finished_sessions'>drain_finished_sessions</span>
   <span class='ivar'>@mutex</span><span class='period'>.</span><span class='id identifier rubyid_synchronize'>synchronize</span> <span class='kw'>do</span>
@@ -1374,14 +1371,14 @@ since the last drain, oldest first.</p>
       <pre class="lines">
 
 
-405
 406
 407
 408
-409</pre>
+409
+410</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'documented/gemstone/combat/recorder.rb', line 405</span>
+      <pre class="code"><span class="info file"># File 'documented/gemstone/combat/recorder.rb', line 406</span>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_finish_session'>finish_session</span><span class='lparen'>(</span><span class='label'>at:</span> <span class='const'>Time</span><span class='period'>.</span><span class='id identifier rubyid_now'>now</span><span class='rparen'>)</span>
   <span class='id identifier rubyid_result'>result</span> <span class='op'>=</span> <span class='ivar'>@mutex</span><span class='period'>.</span><span class='id identifier rubyid_synchronize'>synchronize</span> <span class='lbrace'>{</span> <span class='id identifier rubyid_finish_session_locked'>finish_session_locked</span><span class='lparen'>(</span><span class='label'>at:</span> <span class='id identifier rubyid_at'>at</span><span class='rparen'>)</span> <span class='rbrace'>}</span>
@@ -1408,10 +1405,12 @@ since the last drain, oldest first.</p>
   <strong>This method is part of a private API.</strong>
   You should avoid using this method if possible, as it may be removed or be changed in the future.
 </p>
-<p>Closes the current session without acquiring the mutex; internal to record_locked and finish_session.</p>
-<p>Updates the session row's ended_at, queues the session id for callback
-notification, saves a snapshot of the creature cache for trailing-fact detection,
-and clears the attack window and chunk maps. Returns nil if no session was open.</p>
+<p>Closes the current session without acquiring the mutex.</p>
+<p>Internal variant called from start_session_locked, record_locked, check_idle_locked!,
+and close. Stamps ended_at on the sessions row, queues the id for callback notification,
+and remembers the closed session's creature cache so a lagged room-feed death can still
+resolve to its hunt. Resets @open_attack, @chunk_rows, and @chunk_flares so a new
+session's per-chunk uids do not resolve to the previous session's attack rows.</p>
 
   </div>
 </div>
@@ -1431,7 +1430,7 @@ and clears the attack window and chunk maps. Returns nil if no session was open.
       
       
         &mdash;
-        <div class='inline'><p>session end timestamp (typically @last_event_at or Time.now)</p></div>
+        <div class='inline'><p>session end timestamp; defaults to Time.now</p></div>
       
     </li>
   
@@ -1448,7 +1447,7 @@ and clears the attack window and chunk maps. Returns nil if no session was open.
       
       
         &mdash;
-        <div class='inline'><p>the id of the session that was closed, or nil</p></div>
+        <div class='inline'><p>the id of the session just closed, or nil if none was open</p></div>
       
     </li>
   
@@ -1460,8 +1459,6 @@ and clears the attack window and chunk maps. Returns nil if no session was open.
       <pre class="lines">
 
 
-461
-462
 463
 464
 465
@@ -1483,10 +1480,12 @@ and clears the attack window and chunk maps. Returns nil if no session was open.
 481
 482
 483
-484</pre>
+484
+485
+486</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'documented/gemstone/combat/recorder.rb', line 461</span>
+      <pre class="code"><span class="info file"># File 'documented/gemstone/combat/recorder.rb', line 463</span>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_finish_session_locked'>finish_session_locked</span><span class='lparen'>(</span><span class='label'>at:</span> <span class='const'>Time</span><span class='period'>.</span><span class='id identifier rubyid_now'>now</span><span class='rparen'>)</span>
   <span class='kw'>return</span> <span class='kw'>unless</span> <span class='ivar'>@session_id</span>
@@ -1567,14 +1566,14 @@ out that row (and the creature's killed_at) was lost outright.</p>
       <pre class="lines">
 
 
-574
-575
-576
-577
-578</pre>
+580
+581
+582
+583
+584</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'documented/gemstone/combat/recorder.rb', line 574</span>
+      <pre class="code"><span class="info file"># File 'documented/gemstone/combat/recorder.rb', line 580</span>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_foreign_event?'>foreign_event?</span><span class='lparen'>(</span><span class='id identifier rubyid_type'>type</span><span class='comma'>,</span> <span class='id identifier rubyid_data'>data</span><span class='rparen'>)</span>
   <span class='kw'>return</span> <span class='op'>!</span><span class='id identifier rubyid_known_creature?'>known_creature?</span><span class='lparen'>(</span><span class='id identifier rubyid_data'>data</span><span class='rparen'>)</span> <span class='kw'>unless</span> <span class='id identifier rubyid_type'>type</span> <span class='op'>==</span> <span class='symbol'>:attack</span>
@@ -1627,18 +1626,18 @@ matches neither and stays foreign, opening nothing.</p>
       <pre class="lines">
 
 
-585
-586
-587
-588
-589
-590
 591
 592
-593</pre>
+593
+594
+595
+596
+597
+598
+599</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'documented/gemstone/combat/recorder.rb', line 585</span>
+      <pre class="code"><span class="info file"># File 'documented/gemstone/combat/recorder.rb', line 591</span>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_known_creature?'>known_creature?</span><span class='lparen'>(</span><span class='id identifier rubyid_data'>data</span><span class='rparen'>)</span>
   <span class='id identifier rubyid_exist_id'>exist_id</span> <span class='op'>=</span> <span class='id identifier rubyid_data'>data</span><span class='lbracket'>[</span><span class='symbol'>:id</span><span class='rbracket'>]</span>
@@ -1669,11 +1668,10 @@ matches neither and stays foreign, opening nothing.</p>
   <strong>This method is part of a private API.</strong>
   You should avoid using this method if possible, as it may be removed or be changed in the future.
 </p>
-<p class="note returns_void">This method returns an undefined value.</p><p>Fires session-finished callbacks for all pending sessions outside the mutex.</p>
-<p>Drains @finished_to_notify within the mutex, then invokes all registered
-callbacks (from #on_session_finished) with each session id. Runs after public
-methods (start_session, finish_session, check_idle!, close) return so callbacks
-never hold the recorder lock.</p>
+<p class="note returns_void">This method returns an undefined value.</p><p>Fires registered session-finished callbacks for all closed sessions.</p>
+<p>Runs outside the recorder's mutex so subscribers may inspect the database without
+deadlock. Called after every public entry point that closes a session (check_idle!,
+record, close, finish_session).</p>
 
   </div>
 </div>
@@ -1755,13 +1753,13 @@ that matters. Callbacks run outside the recorder's mutex.</p>
       <pre class="lines">
 
 
-418
 419
 420
-421</pre>
+421
+422</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'documented/gemstone/combat/recorder.rb', line 418</span>
+      <pre class="code"><span class="info file"># File 'documented/gemstone/combat/recorder.rb', line 419</span>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_on_session_finished'>on_session_finished</span><span class='lparen'>(</span><span class='op'>&amp;</span><span class='id identifier rubyid_blk'>blk</span><span class='rparen'>)</span>
   <span class='ivar'>@session_finished_callbacks</span> <span class='op'>&lt;&lt;</span> <span class='id identifier rubyid_blk'>blk</span>
@@ -1847,20 +1845,20 @@ for non-attack events</p></div>
       <pre class="lines">
 
 
-547
-548
-549
-550
-551
-552
 553
 554
 555
 556
-557</pre>
+557
+558
+559
+560
+561
+562
+563</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'documented/gemstone/combat/recorder.rb', line 547</span>
+      <pre class="code"><span class="info file"># File 'documented/gemstone/combat/recorder.rb', line 553</span>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_record'>record</span><span class='lparen'>(</span><span class='id identifier rubyid_type'>type</span><span class='comma'>,</span> <span class='id identifier rubyid_data'>data</span><span class='rparen'>)</span>
   <span class='id identifier rubyid_result'>result</span> <span class='op'>=</span> <span class='ivar'>@mutex</span><span class='period'>.</span><span class='id identifier rubyid_synchronize'>synchronize</span> <span class='lbrace'>{</span> <span class='id identifier rubyid_record_locked'>record_locked</span><span class='lparen'>(</span><span class='id identifier rubyid_type'>type</span><span class='comma'>,</span> <span class='id identifier rubyid_data'>data</span><span class='rparen'>)</span> <span class='rbrace'>}</span>
@@ -1893,17 +1891,12 @@ for non-attack events</p></div>
   <strong>This method is part of a private API.</strong>
   You should avoid using this method if possible, as it may be removed or be changed in the future.
 </p>
-<p>Persists one observer event without acquiring the mutex; internal to record().</p>
-<p>Dispatches to record_attack for :attack events, or to record_status for
-:status/:stun/:roundtime/:spell_loss/:ucs events. Manages auto-sessioning:
-judges ownership before idle close, reopens closed sessions for trailing facts,
-opens a new session on the first owned event, and updates @last_event_at only
-for owned non-trailing events.</p>
-<p>When idle_timeout is set, a nearby player's event, orphan, or bare fact about
-an unknown creature is foreign and neither opens nor keeps a session alive.
-A bare fact about a known creature is a trailing fact and does not extend the
-hunt's duration (ended_at stays at the last real attack).</p>
-<p>Wraps database operations in exception handling; errors log via Lich.log or warn.</p>
+<p>Persists one observer event without acquiring the mutex.</p>
+<p>Internal variant called from record. Judges ownership (ours vs. foreign), handles idle
+session close/open/reopen logic, dispatches to record_attack or record_status based on type,
+and manages the @last_event_at timestamp. Non-attack events about creatures this recorder
+already knows (trailing facts) do not extend hunts and can reopen a closed session to
+land their kill-credit on the correct creature row.</p>
 
   </div>
 </div>
@@ -1921,7 +1914,7 @@ hunt's duration (ended_at stays at the last real attack).</p>
       
       
         &mdash;
-        <div class='inline'><p>observer event type: :attack, :status, :stun, :roundtime, :spell_loss, or :ucs</p></div>
+        <div class='inline'><p>observer event type (:attack, :status, :stun, :roundtime, :spell_loss, :ucs)</p></div>
       
     </li>
   
@@ -1952,11 +1945,23 @@ hunt's duration (ended_at stays at the last real attack).</p>
       
       
         &mdash;
-        <div class='inline'><p>the result of record_attack for attacks, or the existing result for other types</p></div>
+        <div class='inline'><p>an attack receipt (returned by record_attack), or nil/the existing
+result for other types</p></div>
       
     </li>
   
 </ul>
+
+  <p class="tag_title">See Also:</p>
+  <ul class="see">
+    
+      <li><span class='object_link'><a href="#record-instance_method" title="Lich::Gemstone::Combat::Recorder#record (method)">#record</a></span></li>
+    
+      <li><span class='object_link'><a href="#foreign_event%3F-instance_method" title="Lich::Gemstone::Combat::Recorder#foreign_event? (method)">#foreign_event?</a></span></li>
+    
+      <li><span class='object_link'><a href="#trailing_fact%3F-instance_method" title="Lich::Gemstone::Combat::Recorder#trailing_fact? (method)">#trailing_fact?</a></span></li>
+    
+  </ul>
 
 </div><table class="source_code">
   <tr>
@@ -1964,9 +1969,6 @@ hunt's duration (ended_at stays at the last real attack).</p>
       <pre class="lines">
 
 
-639
-640
-641
 642
 643
 644
@@ -2004,10 +2006,13 @@ hunt's duration (ended_at stays at the last real attack).</p>
 676
 677
 678
-679</pre>
+679
+680
+681
+682</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'documented/gemstone/combat/recorder.rb', line 639</span>
+      <pre class="code"><span class="info file"># File 'documented/gemstone/combat/recorder.rb', line 642</span>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_record_locked'>record_locked</span><span class='lparen'>(</span><span class='id identifier rubyid_type'>type</span><span class='comma'>,</span> <span class='id identifier rubyid_data'>data</span><span class='rparen'>)</span>
   <span class='kw'>if</span> <span class='ivar'>@idle_timeout</span>
@@ -2082,22 +2087,22 @@ a lagged death never pads the hunt's duration.</p>
       <pre class="lines">
 
 
-606
-607
-608
-609
-610
-611
 612
 613
 614
 615
 616
 617
-618</pre>
+618
+619
+620
+621
+622
+623
+624</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'documented/gemstone/combat/recorder.rb', line 606</span>
+      <pre class="code"><span class="info file"># File 'documented/gemstone/combat/recorder.rb', line 612</span>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_reopen_closed_session_locked!'>reopen_closed_session_locked!</span>
   <span class='kw'>return</span> <span class='kw'>false</span> <span class='kw'>unless</span> <span class='ivar'>@closed_session</span>
@@ -2128,10 +2133,11 @@ a lagged death never pads the hunt's duration.</p>
   
 </h3><div class="docstring">
   <div class="discussion">
-    <p>Starts a new session (hunt) with optional character and source metadata.</p>
-<p>Acquires the internal mutex before calling start_session_locked, ensuring
-thread-safe initialization when called concurrently with record().
-Closes any existing session first.</p>
+    <p>Starts a new session, closing any open one first.</p>
+<p>Explicit session management for headless replay drivers and testing.
+A hunt is bounded by a 5-minute gap without combat events. With idle_timeout set,
+the recorder opens a session lazily on the first event and closes it at the last
+event's time once the gap elapses (town time never pads a hunt's duration).</p>
 
   </div>
 </div>
@@ -2141,9 +2147,7 @@ Closes any existing session first.</p>
     <h4 class="tag_title">Examples:</h4>
     
       
-        <h5 class="example_title"><div class='inline'><p>Start a session for explicit replay</p></div></h5>
-      
-      <pre class="example code"><code><span class='id identifier rubyid_rec'>rec</span><span class='period'>.</span><span class='id identifier rubyid_start_session'>start_session</span><span class='lparen'>(</span><span class='label'>character:</span> <span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_content'>Nisugi</span><span class='tstring_end'>&#39;</span></span><span class='comma'>,</span> <span class='label'>source:</span> <span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_content'>/var/log/combat.txt</span><span class='tstring_end'>&#39;</span></span><span class='comma'>,</span> <span class='label'>at:</span> <span class='const'>Time</span><span class='period'>.</span><span class='id identifier rubyid_at'>at</span><span class='lparen'>(</span><span class='int'>1000</span><span class='rparen'>)</span><span class='rparen'>)</span></code></pre>
+      <pre class="example code"><code><span class='id identifier rubyid_rec'>rec</span><span class='period'>.</span><span class='id identifier rubyid_start_session'>start_session</span><span class='lparen'>(</span><span class='label'>character:</span> <span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_content'>Nisugi</span><span class='tstring_end'>&#39;</span></span><span class='comma'>,</span> <span class='label'>source:</span> <span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_content'>/tmp/log.txt</span><span class='tstring_end'>&#39;</span></span><span class='comma'>,</span> <span class='label'>at:</span> <span class='const'>Time</span><span class='period'>.</span><span class='id identifier rubyid_at'>at</span><span class='lparen'>(</span><span class='int'>1234567890</span><span class='rparen'>)</span><span class='rparen'>)</span></code></pre>
     
   </div>
 <p class="tag_title">Parameters:</p>
@@ -2161,7 +2165,8 @@ Closes any existing session first.</p>
       
       
         &mdash;
-        <div class='inline'><p>the player name; defaults to @character from initialize</p></div>
+        <div class='inline'><p>character name for this session; defaults to the
+character set at initialization</p></div>
       
     </li>
   
@@ -2177,7 +2182,7 @@ Closes any existing session first.</p>
       
       
         &mdash;
-        <div class='inline'><p>replay log path or 'live'; defaults to @source from initialize</p></div>
+        <div class='inline'><p>origin label (e.g. log file path); defaults to 'live'</p></div>
       
     </li>
   
@@ -2193,7 +2198,7 @@ Closes any existing session first.</p>
       
       
         &mdash;
-        <div class='inline'><p>session start time; defaults to Time.now</p></div>
+        <div class='inline'><p>session start timestamp; defaults to Time.now</p></div>
       
     </li>
   
@@ -2210,7 +2215,7 @@ Closes any existing session first.</p>
       
       
         &mdash;
-        <div class='inline'><p>the id of the newly created session</p></div>
+        <div class='inline'><p>the row id of the opened session</p></div>
       
     </li>
   
@@ -2252,9 +2257,10 @@ Closes any existing session first.</p>
   <strong>This method is part of a private API.</strong>
   You should avoid using this method if possible, as it may be removed or be changed in the future.
 </p>
-<p>Opens a session without acquiring the mutex; internal to record_locked and start_session.</p>
-<p>Closes any currently open session, inserts a sessions row, and initializes
-the creature cache. Resets the attack sequence counter.</p>
+<p>Starts a new session without acquiring the mutex.</p>
+<p>Internal variant called from record_locked and start_session. Closes the current
+session first (if one exists), then inserts a fresh sessions row and resets internal
+state (@seq, @creature_cache, @closed_session).</p>
 
   </div>
 </div>
@@ -2274,7 +2280,7 @@ the creature cache. Resets the attack sequence counter.</p>
       
       
         &mdash;
-        <div class='inline'><p>the player name</p></div>
+        <div class='inline'><p>character name</p></div>
       
     </li>
   
@@ -2290,7 +2296,7 @@ the creature cache. Resets the attack sequence counter.</p>
       
       
         &mdash;
-        <div class='inline'><p>replay log path or event source identifier</p></div>
+        <div class='inline'><p>origin label</p></div>
       
     </li>
   
@@ -2323,7 +2329,7 @@ the creature cache. Resets the attack sequence counter.</p>
       
       
         &mdash;
-        <div class='inline'><p>the id of the newly created session</p></div>
+        <div class='inline'><p>the row id of the opened session</p></div>
       
     </li>
   
@@ -2335,7 +2341,6 @@ the creature cache. Resets the attack sequence counter.</p>
       <pre class="lines">
 
 
-393
 394
 395
 396
@@ -2344,10 +2349,11 @@ the creature cache. Resets the attack sequence counter.</p>
 399
 400
 401
-402</pre>
+402
+403</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'documented/gemstone/combat/recorder.rb', line 393</span>
+      <pre class="code"><span class="info file"># File 'documented/gemstone/combat/recorder.rb', line 394</span>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_start_session_locked'>start_session_locked</span><span class='lparen'>(</span><span class='label'>character:</span> <span class='kw'>nil</span><span class='comma'>,</span> <span class='label'>source:</span> <span class='kw'>nil</span><span class='comma'>,</span> <span class='label'>at:</span> <span class='const'>Time</span><span class='period'>.</span><span class='id identifier rubyid_now'>now</span><span class='rparen'>)</span>
   <span class='id identifier rubyid_finish_session_locked'>finish_session_locked</span> <span class='kw'>if</span> <span class='ivar'>@session_id</span>
@@ -2390,15 +2396,15 @@ contract; per the Events subscriber contract the callback stays cheap
       <pre class="lines">
 
 
-489
-490
 491
 492
 493
-494</pre>
+494
+495
+496</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'documented/gemstone/combat/recorder.rb', line 489</span>
+      <pre class="code"><span class="info file"># File 'documented/gemstone/combat/recorder.rb', line 491</span>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_subscribe!'>subscribe!</span>
   <span class='id identifier rubyid_topics'>topics</span> <span class='op'>=</span> <span class='qwords_beg'>%w[</span><span class='tstring_content'>attack</span><span class='words_sep'> </span><span class='tstring_content'>status</span><span class='words_sep'> </span><span class='tstring_content'>stun</span><span class='words_sep'> </span><span class='tstring_content'>roundtime</span><span class='words_sep'> </span><span class='tstring_content'>spell_loss</span><span class='words_sep'> </span><span class='tstring_content'>ucs</span><span class='tstring_end'>]</span></span><span class='period'>.</span><span class='id identifier rubyid_map'>map</span> <span class='lbrace'>{</span> <span class='op'>|</span><span class='id identifier rubyid_t'>t</span><span class='op'>|</span> <span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>combat.</span><span class='embexpr_beg'>#{</span><span class='id identifier rubyid_t'>t</span><span class='embexpr_end'>}</span><span class='tstring_end'>&quot;</span></span> <span class='rbrace'>}</span>
@@ -2450,12 +2456,12 @@ killed_at has to land on the creature row the attack already wrote.</p>
       <pre class="lines">
 
 
-598
-599
-600</pre>
+604
+605
+606</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'documented/gemstone/combat/recorder.rb', line 598</span>
+      <pre class="code"><span class="info file"># File 'documented/gemstone/combat/recorder.rb', line 604</span>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_trailing_fact?'>trailing_fact?</span><span class='lparen'>(</span><span class='id identifier rubyid_type'>type</span><span class='comma'>,</span> <span class='id identifier rubyid_ours'>ours</span><span class='rparen'>)</span>
   <span class='id identifier rubyid_ours'>ours</span> <span class='op'>&amp;&amp;</span> <span class='id identifier rubyid_type'>type</span> <span class='op'>!=</span> <span class='symbol'>:attack</span>
@@ -2541,7 +2547,9 @@ is never trustworthy. Untouched, &quot; rogue&quot; is a noun distinct from
   <strong>This method is part of a private API.</strong>
   You should avoid using this method if possible, as it may be removed or be changed in the future.
 </p>
-<p class="note returns_void">This method returns an undefined value.</p><p>Unregisters the named combat event handler from the live observer feed.</p>
+<p class="note returns_void">This method returns an undefined value.</p><p>Unregisters the named event handler from the live observer feed.</p>
+<p>Inverse of subscribe!. Called by close to prevent further events from being recorded
+after the database is released.</p>
 
   </div>
 </div>
@@ -2554,12 +2562,12 @@ is never trustworthy. Untouched, &quot; rogue&quot; is a noun distinct from
       <pre class="lines">
 
 
-500
-501
-502</pre>
+505
+506
+507</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'documented/gemstone/combat/recorder.rb', line 500</span>
+      <pre class="code"><span class="info file"># File 'documented/gemstone/combat/recorder.rb', line 505</span>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_unsubscribe!'>unsubscribe!</span>
   <span class='const'><span class='object_link'><a href="../../../Lich.html" title="Lich (module)">Lich</a></span></span><span class='op'>::</span><span class='const'><span class='object_link'><a href="../../Common.html" title="Lich::Common (module)">Common</a></span></span><span class='op'>::</span><span class='const'><span class='object_link'><a href="../../Common/Events.html" title="Lich::Common::Events (module)">Events</a></span></span><span class='period'>.</span><span class='id identifier rubyid_off'><span class='object_link'><a href="../../Common/Events.html#off-class_method" title="Lich::Common::Events.off (method)">off</a></span></span><span class='lparen'>(</span><span class='const'><span class='object_link'><a href="#HANDLER_NAME-constant" title="Lich::Gemstone::Combat::Recorder::HANDLER_NAME (constant)">HANDLER_NAME</a></span></span><span class='rparen'>)</span>
@@ -2574,9 +2582,9 @@ is never trustworthy. Untouched, &quot; rogue&quot; is a noun distinct from
 </div>
 
       <div id="footer">
-  Generated on Wed Oct 28 05:27:27 2026 by
+  Generated on Sun Dec  6 03:46:20 2026 by
   <a href="https://yardoc.org" title="Yay! A Ruby Documentation Tool" target="_parent">yard</a>
-  0.9.45 (ruby-3.2.11).
+  0.9.46 (ruby-3.2.11).
 </div>
 
     </div>

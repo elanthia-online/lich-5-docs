@@ -88,10 +88,11 @@
 
 <h2>Overview</h2><div class="docstring">
   <div class="discussion">
-    <p>Container management and item manipulation for script inventory and hand control.</p>
-<p>Provides methods to stash items from hands, equip items into hands, find containers
-and items, and track bandolier weapons. Caches container and bandolier state to avoid
-redundant lookups.</p>
+    <p>Container and hand management for item stashing, equipping, and wielding.</p>
+<p>Provides methods to find containers by name, move items between hands and
+storage, manage ready-list integration, and synchronize hand state without
+dropping items. Extends the game's native free_hands and empty_hands behavior
+to work consistently across container types.</p>
 
   </div>
 </div>
@@ -110,19 +111,20 @@ redundant lookups.</p>
         <dt id="HANDS-constant" class="">HANDS =
           <div class="docstring">
   <div class="discussion">
-    <p>Symbol array of valid hand names.</p>
+    <p>Valid hand symbols for hand-manipulation methods.</p>
 
   </div>
 </div>
 <div class="tags">
   
+  <div class="examples">
+    <h4 class="tag_title">Examples:</h4>
+    
+      
+      <pre class="example code"><code><span class='const'><span class='object_link'><a href="../Lich.html" title="Lich (module)">Lich</a></span></span><span class='op'>::</span><span class='const'><span class='object_link'><a href="" title="Lich::Stash (module)">Stash</a></span></span><span class='op'>::</span><span class='const'>HANDS</span> <span class='comment'>#=&gt; [:right, :left]</span></code></pre>
+    
+  </div>
 
-  <p class="tag_title">See Also:</p>
-  <ul class="see">
-    
-      <li><span class='object_link'><a href="#wield-class_method" title="Lich::Stash.wield (method)">.hands .empty_hand?</a></span></li>
-    
-  </ul>
 
 </div>
         </dt>
@@ -141,9 +143,9 @@ redundant lookups.</p>
         <dt id="OPEN_CONFIRM-constant" class="">OPEN_CONFIRM =
           <div class="docstring">
   <div class="discussion">
-    <p>Pattern matching responses to open attempts.</p>
-<p>Matches success (&quot;You open&quot;, already open), failure (&quot;You can't&quot;, &quot;locked&quot;),
-and permission errors (&quot;You don't seem&quot;, &quot;You need&quot;).</p>
+    <p>Pattern matching success and failure responses from the open command.</p>
+<p>Matches game messages indicating a container is now open, already open,
+locked, or cannot be opened for other reasons.</p>
 
   </div>
 </div>
@@ -153,8 +155,8 @@ and permission errors (&quot;You don't seem&quot;, &quot;You need&quot;).</p>
     <h4 class="tag_title">Examples:</h4>
     
       
-      <pre class="example code"><code><span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>You open the bag.</span><span class='tstring_end'>&quot;</span></span> <span class='op'>=~</span> <span class='const'>OPEN_CONFIRM</span> <span class='comment'>#=&gt; 0
-</span><span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>That is locked.</span><span class='tstring_end'>&quot;</span></span> <span class='op'>=~</span> <span class='const'>OPEN_CONFIRM</span> <span class='comment'>#=&gt; 24</span></code></pre>
+      <pre class="example code"><code><span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>You open the leather pack.</span><span class='tstring_end'>&quot;</span></span> <span class='op'>=~</span> <span class='const'><span class='object_link'><a href="../Lich.html" title="Lich (module)">Lich</a></span></span><span class='op'>::</span><span class='const'><span class='object_link'><a href="" title="Lich::Stash (module)">Stash</a></span></span><span class='op'>::</span><span class='const'>OPEN_CONFIRM</span> <span class='comment'>#=&gt; 0
+</span><span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>That is locked.</span><span class='tstring_end'>&quot;</span></span> <span class='op'>=~</span> <span class='const'><span class='object_link'><a href="../Lich.html" title="Lich (module)">Lich</a></span></span><span class='op'>::</span><span class='const'><span class='object_link'><a href="" title="Lich::Stash (module)">Stash</a></span></span><span class='op'>::</span><span class='const'>OPEN_CONFIRM</span> <span class='comment'>#=&gt; 7</span></code></pre>
     
   </div>
 
@@ -190,7 +192,7 @@ and permission errors (&quot;You don't seem&quot;, &quot;You need&quot;).</p>
         <li class="public ">
   <span class="summary_signature">
     
-      <a href="#add_to_bag-class_method" title="add_to_bag (class method)">.<strong>add_to_bag</strong>(bag, item)  &#x21d2; Boolean </a>
+      <a href="#add_to_bag-class_method" title="add_to_bag (class method)">.<strong>add_to_bag</strong>(bag, item)  &#x21d2; Boolean<sup>?</sup> </a>
     
 
     
@@ -201,10 +203,10 @@ and permission errors (&quot;You don't seem&quot;, &quot;You need&quot;).</p>
   
   
   
-  
+  <span class="private note title">private</span>
 
   
-    <span class="summary_desc"><div class='inline'><p>Drags an item into a bag using _drag, with special handling for bandolier weapons.</p></div></span>
+    <span class="summary_desc"><div class='inline'><p>Moves an item into a container using the _drag command, waiting up to 2 seconds to confirm arrival, and caching bandolier weapons on success.</p></div></span>
   
 </li>
 
@@ -223,10 +225,10 @@ and permission errors (&quot;You don't seem&quot;, &quot;You need&quot;).</p>
   
   
   
-  
+  <span class="private note title">private</span>
 
   
-    <span class="summary_desc"><div class='inline'><p>Gets a container and opens it if closed, caching it in @weapon_displayer.</p></div></span>
+    <span class="summary_desc"><div class='inline'><p>Ensures a container is ready to use: opens it if closed, displays its contents via the game's listing system when needed, and caches its id for future reference.</p></div></span>
   
 </li>
 
@@ -292,7 +294,7 @@ and permission errors (&quot;You don't seem&quot;, &quot;You need&quot;).</p>
   
 
   
-    <span class="summary_desc"><div class='inline'><p>Executes stashed restore actions for one or both hands.</p></div></span>
+    <span class="summary_desc"><div class='inline'><p>Pops and executes the most recent stash actions from the process-wide $fill_hands_actions, $fill_left_hand_actions, or $fill_right_hand_actions stack(s), restoring items that were moved by stash_hands.</p></div></span>
   
 </li>
 
@@ -314,7 +316,7 @@ and permission errors (&quot;You don't seem&quot;, &quot;You need&quot;).</p>
   <span class="private note title">private</span>
 
   
-    <span class="summary_desc"><div class='inline'><p>Finds the bandolier bag containing an item, using the mist indicator.</p></div></span>
+    <span class="summary_desc"><div class='inline'><p>Finds which bandolier bag holds an item by checking the &quot;Surrounded by some swirling mist is&quot; indicator from container lookups, using item noun matching.</p></div></span>
   
 </li>
 
@@ -336,7 +338,7 @@ and permission errors (&quot;You don't seem&quot;, &quot;You need&quot;).</p>
   
 
   
-    <span class="summary_desc"><div class='inline'><p>Finds a container in inventory matching a name pattern.</p></div></span>
+    <span class="summary_desc"><div class='inline'><p>Finds a container in inventory by name, matching case-insensitively and allowing words to be non-adjacent (e.g., &quot;leather pack&quot; matches &quot;leather reinforced pack&quot;).</p></div></span>
   
 </li>
 
@@ -556,7 +558,7 @@ and permission errors (&quot;You don't seem&quot;, &quot;You need&quot;).</p>
   
 
   
-    <span class="summary_desc"><div class='inline'><p>Removes an item or items from hand(s) and stashes them, recording restore actions.</p></div></span>
+    <span class="summary_desc"><div class='inline'><p>Empties one or both hands by moving items to sheaths (from ReadyList), StowList default, weaponsack (UserVars.weaponsack), lootsack (UserVars.lootsack), or other available containers.</p></div></span>
   
 </li>
 
@@ -564,7 +566,7 @@ and permission errors (&quot;You don't seem&quot;, &quot;You need&quot;).</p>
         <li class="public ">
   <span class="summary_signature">
     
-      <a href="#try_or_fail-class_method" title="try_or_fail (class method)">.<strong>try_or_fail</strong>(seconds: 2, command: nil) {|String| ... } &#x21d2; void </a>
+      <a href="#try_or_fail-class_method" title="try_or_fail (class method)">.<strong>try_or_fail</strong>(seconds: 2, command: nil) {|result| ... } &#x21d2; Object </a>
     
 
     
@@ -578,7 +580,7 @@ and permission errors (&quot;You don't seem&quot;, &quot;You need&quot;).</p>
   <span class="private note title">private</span>
 
   
-    <span class="summary_desc"><div class='inline'><p>Issues a command and waits for a condition with a timeout.</p></div></span>
+    <span class="summary_desc"><div class='inline'><p>Sends a command and waits for a user-supplied condition, raising if the condition is not met within the timeout.</p></div></span>
   
 </li>
 
@@ -600,7 +602,7 @@ and permission errors (&quot;You don't seem&quot;, &quot;You need&quot;).</p>
   <span class="private note title">private</span>
 
   
-    <span class="summary_desc"><div class='inline'><p>Attempts to wear an item, moving it from inventory to worn slots.</p></div></span>
+    <span class="summary_desc"><div class='inline'><p>Attempts to move a worn item into inventory using the wear command, which sometimes succeeds by actually removing worn-layer items into the inventory.</p></div></span>
   
 </li>
 
@@ -662,7 +664,7 @@ and permission errors (&quot;You don't seem&quot;, &quot;You need&quot;).</p>
       <div class="method_details first">
   <h3 class="signature first" id="add_to_bag-class_method">
   
-    .<strong>add_to_bag</strong>(bag, item)  &#x21d2; <tt>Boolean</tt> 
+    .<strong>add_to_bag</strong>(bag, item)  &#x21d2; <tt>Boolean</tt><sup>?</sup> 
   
 
   
@@ -670,15 +672,29 @@ and permission errors (&quot;You don't seem&quot;, &quot;You need&quot;).</p>
   
 </h3><div class="docstring">
   <div class="discussion">
-    <p>Drags an item into a bag using _drag, with special handling for bandolier weapons.</p>
-<p>Sends _drag command and waits for the item to leave both hands or arrive in the bag.
-If the item dissolves into vapor (bandolier), records it and returns true. Retries
-for up to 2 seconds, polling every 0.1 seconds.</p>
+    <p class="note private">
+  <strong>This method is part of a private API.</strong>
+  You should avoid using this method if possible, as it may be removed or be changed in the future.
+</p>
+<p>Moves an item into a container using the _drag command, waiting up to 2
+seconds to confirm arrival, and caching bandolier weapons on success.</p>
+<p>Returns false only when the _drag command appears to have succeeded but the
+item never appeared in the container listing; in this case the item has gone
+somewhere and another container cannot help. Nil items and items without ids
+(empty hands) return false immediately.</p>
 
   </div>
 </div>
 <div class="tags">
-  <p class="tag_title">Parameters:</p>
+  
+  <div class="examples">
+    <h4 class="tag_title">Examples:</h4>
+    
+      
+      <pre class="example code"><code><span class='const'><span class='object_link'><a href="../Lich.html" title="Lich (module)">Lich</a></span></span><span class='op'>::</span><span class='const'><span class='object_link'><a href="" title="Lich::Stash (module)">Stash</a></span></span><span class='period'>.</span><span class='id identifier rubyid_add_to_bag'>add_to_bag</span><span class='lparen'>(</span><span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>leather pack</span><span class='tstring_end'>&quot;</span></span><span class='comma'>,</span> <span class='const'>GameObj</span><span class='lbracket'>[</span><span class='int'>12345</span><span class='rbracket'>]</span><span class='rparen'>)</span></code></pre>
+    
+  </div>
+<p class="tag_title">Parameters:</p>
 <ul class="param">
   
     <li>
@@ -691,7 +707,7 @@ for up to 2 seconds, polling every 0.1 seconds.</p>
       
       
         &mdash;
-        <div class='inline'><p>the destination container name or GameObj</p></div>
+        <div class='inline'><p>a GameObj container or container name</p></div>
       
     </li>
   
@@ -705,7 +721,7 @@ for up to 2 seconds, polling every 0.1 seconds.</p>
       
       
         &mdash;
-        <div class='inline'><p>the item to move</p></div>
+        <div class='inline'><p>the item to stash; may be nil</p></div>
       
     </li>
   
@@ -717,23 +733,16 @@ for up to 2 seconds, polling every 0.1 seconds.</p>
     <li>
       
       
-        <span class='type'>(<tt>Boolean</tt>)</span>
+        <span class='type'>(<tt>Boolean</tt>, <tt>nil</tt>)</span>
       
       
       
         &mdash;
-        <div class='inline'><p>true if the item was placed, false if the operation timed out</p></div>
+        <div class='inline'><p>true when item is in container or was vaporized; false when stash failed; nil when item or id is nil</p></div>
       
     </li>
   
 </ul>
-
-  <p class="tag_title">See Also:</p>
-  <ul class="see">
-    
-      <li><span class='object_link'><a href="#container-class_method" title="Lich::Stash.container (method)">container</a></span></li>
-    
-  </ul>
 
 </div><table class="source_code">
   <tr>
@@ -741,10 +750,6 @@ for up to 2 seconds, polling every 0.1 seconds.</p>
       <pre class="lines">
 
 
-90
-91
-92
-93
 94
 95
 96
@@ -759,12 +764,22 @@ for up to 2 seconds, polling every 0.1 seconds.</p>
 105
 106
 107
-108</pre>
+108
+109
+110
+111
+112
+113
+114
+115</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'documented/stash.rb', line 90</span>
+      <pre class="code"><span class="info file"># File 'documented/stash.rb', line 94</span>
 
 <span class='kw'>def</span> <span class='kw'>self</span><span class='period'>.</span><span class='id identifier rubyid_add_to_bag'>add_to_bag</span><span class='lparen'>(</span><span class='id identifier rubyid_bag'>bag</span><span class='comma'>,</span> <span class='id identifier rubyid_item'>item</span><span class='rparen'>)</span>
+  <span class='comment'># An empty hand is a GameObj with a nil id; &quot;_drag # #bag&quot; reaches the game.
+</span>  <span class='kw'>return</span> <span class='kw'>false</span> <span class='kw'>if</span> <span class='id identifier rubyid_item'>item</span><span class='period'>.</span><span class='id identifier rubyid_nil?'>nil?</span> <span class='op'>||</span> <span class='id identifier rubyid_item'>item</span><span class='period'>.</span><span class='id identifier rubyid_id'>id</span><span class='period'>.</span><span class='id identifier rubyid_nil?'>nil?</span>
+
   <span class='id identifier rubyid_bag'>bag</span> <span class='op'>=</span> <span class='id identifier rubyid_container'>container</span><span class='lparen'>(</span><span class='id identifier rubyid_bag'>bag</span><span class='rparen'>)</span>
   <span class='id identifier rubyid_try_or_fail'>try_or_fail</span><span class='lparen'>(</span><span class='label'>command:</span> <span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>_drag #</span><span class='embexpr_beg'>#{</span><span class='id identifier rubyid_item'>item</span><span class='period'>.</span><span class='id identifier rubyid_id'>id</span><span class='embexpr_end'>}</span><span class='tstring_content'> #</span><span class='embexpr_beg'>#{</span><span class='id identifier rubyid_bag'>bag</span><span class='period'>.</span><span class='id identifier rubyid_id'>id</span><span class='embexpr_end'>}</span><span class='tstring_end'>&quot;</span></span><span class='rparen'>)</span> <span class='kw'>do</span> <span class='op'>|</span><span class='id identifier rubyid_result'>result</span><span class='op'>|</span>
     <span class='comment'># Check for vapor message first (bandolier)
@@ -799,14 +814,26 @@ for up to 2 seconds, polling every 0.1 seconds.</p>
   
 </h3><div class="docstring">
   <div class="discussion">
-    <p>Gets a container and opens it if closed, caching it in @weapon_displayer.</p>
-<p>Calls find_container, opens it if needed via look-in and open commands, and tracks
-the container id in @weapon_displayer to avoid re-checking on future calls.</p>
+    <p class="note private">
+  <strong>This method is part of a private API.</strong>
+  You should avoid using this method if possible, as it may be removed or be changed in the future.
+</p>
+<p>Ensures a container is ready to use: opens it if closed, displays its
+contents via the game's listing system when needed, and caches its id for
+future reference.</p>
 
   </div>
 </div>
 <div class="tags">
-  <p class="tag_title">Parameters:</p>
+  
+  <div class="examples">
+    <h4 class="tag_title">Examples:</h4>
+    
+      
+      <pre class="example code"><code><span class='const'><span class='object_link'><a href="../Lich.html" title="Lich (module)">Lich</a></span></span><span class='op'>::</span><span class='const'><span class='object_link'><a href="" title="Lich::Stash (module)">Stash</a></span></span><span class='period'>.</span><span class='id identifier rubyid_container'>container</span><span class='lparen'>(</span><span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>leather pack</span><span class='tstring_end'>&quot;</span></span><span class='rparen'>)</span></code></pre>
+    
+  </div>
+<p class="tag_title">Parameters:</p>
 <ul class="param">
   
     <li>
@@ -819,7 +846,7 @@ the container id in @weapon_displayer to avoid re-checking on future calls.</p>
       
       
         &mdash;
-        <div class='inline'><p>container name or GameObj</p></div>
+        <div class='inline'><p>a GameObj or container name</p></div>
       
     </li>
   
@@ -836,7 +863,7 @@ the container id in @weapon_displayer to avoid re-checking on future calls.</p>
       
       
         &mdash;
-        <div class='inline'><p>the opened container</p></div>
+        <div class='inline'><p>the prepared container</p></div>
       
     </li>
   
@@ -852,18 +879,11 @@ the container id in @weapon_displayer to avoid re-checking on future calls.</p>
       
       
         &mdash;
-        <div class='inline'><p>if the container cannot be found</p></div>
+        <div class='inline'><p>when find_container fails</p></div>
       
     </li>
   
 </ul>
-
-  <p class="tag_title">See Also:</p>
-  <ul class="see">
-    
-      <li><span class='object_link'><a href="#find_container-class_method" title="Lich::Stash.find_container (method)">find_container</a></span></li>
-    
-  </ul>
 
 </div><table class="source_code">
   <tr>
@@ -871,7 +891,6 @@ the container id in @weapon_displayer to avoid re-checking on future calls.</p>
       <pre class="lines">
 
 
-52
 53
 54
 55
@@ -879,16 +898,17 @@ the container id in @weapon_displayer to avoid re-checking on future calls.</p>
 57
 58
 59
-60</pre>
+60
+61</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'documented/stash.rb', line 52</span>
+      <pre class="code"><span class="info file"># File 'documented/stash.rb', line 53</span>
 
 <span class='kw'>def</span> <span class='kw'>self</span><span class='period'>.</span><span class='id identifier rubyid_container'>container</span><span class='lparen'>(</span><span class='id identifier rubyid_param'>param</span><span class='rparen'>)</span>
   <span class='id identifier rubyid_container_to_check'>container_to_check</span> <span class='op'>=</span> <span class='id identifier rubyid_find_container'>find_container</span><span class='lparen'>(</span><span class='id identifier rubyid_param'>param</span><span class='rparen'>)</span>
   <span class='kw'>unless</span> <span class='ivar'>@weapon_displayer</span><span class='period'>.</span><span class='id identifier rubyid_include?'>include?</span><span class='lparen'>(</span><span class='id identifier rubyid_container_to_check'>container_to_check</span><span class='period'>.</span><span class='id identifier rubyid_id'>id</span><span class='rparen'>)</span>
     <span class='id identifier rubyid_result'>result</span> <span class='op'>=</span> <span class='const'><span class='object_link'><a href="../Lich.html" title="Lich (module)">Lich</a></span></span><span class='op'>::</span><span class='const'><span class='object_link'><a href="Util.html" title="Lich::Util (module)">Util</a></span></span><span class='period'>.</span><span class='id identifier rubyid_issue_command'><span class='object_link'><a href="Util.html#issue_command-class_method" title="Lich::Util.issue_command (method)">issue_command</a></span></span><span class='lparen'>(</span><span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>look in #</span><span class='embexpr_beg'>#{</span><span class='id identifier rubyid_container_to_check'>container_to_check</span><span class='period'>.</span><span class='id identifier rubyid_id'>id</span><span class='embexpr_end'>}</span><span class='tstring_end'>&quot;</span></span><span class='comma'>,</span> <span class='tstring'><span class='regexp_beg'>/</span><span class='tstring_content'>In the .*$|That is closed\.|^You glance at</span><span class='regexp_end'>/</span></span><span class='comma'>,</span> <span class='label'>silent:</span> <span class='kw'>true</span><span class='comma'>,</span> <span class='label'>quiet:</span> <span class='kw'>true</span><span class='rparen'>)</span> <span class='kw'>if</span> <span class='id identifier rubyid_container_to_check'>container_to_check</span><span class='period'>.</span><span class='id identifier rubyid_contents'>contents</span><span class='period'>.</span><span class='id identifier rubyid_nil?'>nil?</span>
-    <span class='id identifier rubyid_fput'><span class='object_link'><a href="../top-level-namespace.html#fput-instance_method" title="#fput (method)">fput</a></span></span> <span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>open #</span><span class='embexpr_beg'>#{</span><span class='id identifier rubyid_container_to_check'>container_to_check</span><span class='period'>.</span><span class='id identifier rubyid_id'>id</span><span class='embexpr_end'>}</span><span class='tstring_end'>&quot;</span></span> <span class='kw'>if</span> <span class='id identifier rubyid_result'>result</span><span class='period'>.</span><span class='id identifier rubyid_include?'>include?</span><span class='lparen'>(</span><span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_content'>That is closed.</span><span class='tstring_end'>&#39;</span></span><span class='rparen'>)</span>
+    <span class='id identifier rubyid_fput'><span class='object_link'><a href="../top-level-namespace.html#fput-instance_method" title="#fput (method)">fput</a></span></span> <span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>open #</span><span class='embexpr_beg'>#{</span><span class='id identifier rubyid_container_to_check'>container_to_check</span><span class='period'>.</span><span class='id identifier rubyid_id'>id</span><span class='embexpr_end'>}</span><span class='tstring_end'>&quot;</span></span> <span class='kw'>if</span> <span class='id identifier rubyid_result'>result</span><span class='op'>&amp;.</span><span class='id identifier rubyid_include?'>include?</span><span class='lparen'>(</span><span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_content'>That is closed.</span><span class='tstring_end'>&#39;</span></span><span class='rparen'>)</span>
     <span class='ivar'>@weapon_displayer</span><span class='period'>.</span><span class='id identifier rubyid_push'>push</span><span class='lparen'>(</span><span class='id identifier rubyid_container_to_check'>container_to_check</span><span class='period'>.</span><span class='id identifier rubyid_id'>id</span><span class='rparen'>)</span> <span class='kw'>if</span> <span class='const'>GameObj</span><span class='period'>.</span><span class='id identifier rubyid_containers'>containers</span><span class='period'>.</span><span class='id identifier rubyid_find'>find</span> <span class='lbrace'>{</span> <span class='op'>|</span><span class='id identifier rubyid_item'>item</span><span class='op'>|</span> <span class='id identifier rubyid_item'>item</span><span class='lbracket'>[</span><span class='int'>0</span><span class='rbracket'>]</span> <span class='op'>==</span> <span class='id identifier rubyid_container_to_check'>container_to_check</span><span class='period'>.</span><span class='id identifier rubyid_id'>id</span> <span class='rbrace'>}</span><span class='period'>.</span><span class='id identifier rubyid_nil?'>nil?</span>
   <span class='kw'>end</span>
   <span class='kw'>return</span> <span class='id identifier rubyid_container_to_check'>container_to_check</span>
@@ -940,17 +960,17 @@ from the looked-in registries or the inventory tree</p></div>
       <pre class="lines">
 
 
-633
-634
-635
-636
-637
-638
-639
-640</pre>
+646
+647
+648
+649
+650
+651
+652
+653</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'documented/stash.rb', line 633</span>
+      <pre class="code"><span class="info file"># File 'documented/stash.rb', line 646</span>
 
 <span class='kw'>def</span> <span class='kw'>self</span><span class='period'>.</span><span class='id identifier rubyid_container_holding'>container_holding</span><span class='lparen'>(</span><span class='id identifier rubyid_item'>item</span><span class='rparen'>)</span>
   <span class='id identifier rubyid_entry'>entry</span> <span class='op'>=</span> <span class='const'>GameObj</span><span class='period'>.</span><span class='id identifier rubyid_containers'>containers</span><span class='period'>.</span><span class='id identifier rubyid_find'>find</span> <span class='lbrace'>{</span> <span class='op'>|</span><span class='id identifier rubyid__id'>_id</span><span class='comma'>,</span> <span class='id identifier rubyid_items'>items</span><span class='op'>|</span> <span class='id identifier rubyid_items'>items</span><span class='period'>.</span><span class='id identifier rubyid_to_a'>to_a</span><span class='period'>.</span><span class='id identifier rubyid_any?'>any?</span> <span class='lbrace'>{</span> <span class='op'>|</span><span class='id identifier rubyid_obj'>obj</span><span class='op'>|</span> <span class='id identifier rubyid_obj'>obj</span><span class='period'>.</span><span class='id identifier rubyid_id'>id</span> <span class='op'>==</span> <span class='id identifier rubyid_item'>item</span><span class='period'>.</span><span class='id identifier rubyid_id'>id</span> <span class='rbrace'>}</span> <span class='rbrace'>}</span>
@@ -1020,13 +1040,13 @@ from the looked-in registries or the inventory tree</p></div>
       <pre class="lines">
 
 
-621
-622
-623
-624</pre>
+634
+635
+636
+637</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'documented/stash.rb', line 621</span>
+      <pre class="code"><span class="info file"># File 'documented/stash.rb', line 634</span>
 
 <span class='kw'>def</span> <span class='kw'>self</span><span class='period'>.</span><span class='id identifier rubyid_empty_hand?'>empty_hand?</span><span class='lparen'>(</span><span class='id identifier rubyid_hand'>hand</span><span class='rparen'>)</span>
   <span class='id identifier rubyid_obj'>obj</span> <span class='op'>=</span> <span class='id identifier rubyid_hand'>hand</span> <span class='op'>==</span> <span class='symbol'>:right</span> <span class='op'>?</span> <span class='const'>GameObj</span><span class='period'>.</span><span class='id identifier rubyid_right_hand'>right_hand</span> <span class='op'>:</span> <span class='const'>GameObj</span><span class='period'>.</span><span class='id identifier rubyid_left_hand'>left_hand</span>
@@ -1048,33 +1068,27 @@ from the looked-in registries or the inventory tree</p></div>
   
 </h3><div class="docstring">
   <div class="discussion">
-    <p class="note returns_void">This method returns an undefined value.</p><p>Executes stashed restore actions for one or both hands.</p>
-<p>Pops the most recent proc from $fill_left_hand_actions, $fill_right_hand_actions,
-or $fill_hands_actions and calls it to restore the item(s) that were in hand before
-the matching stash_hands call. When no hand is specified, prefers right hand if
-available, then left hand. Does nothing if no matching actions are queued.</p>
+    <p class="note returns_void">This method returns an undefined value.</p><p>Pops and executes the most recent stash actions from the process-wide
+$fill_hands_actions, $fill_left_hand_actions, or $fill_right_hand_actions
+stack(s), restoring items that were moved by stash_hands.</p>
+<p>When no hand is specified, right takes priority if its stack is not empty,
+otherwise left is used.</p>
 
   </div>
 </div>
 <div class="tags">
-  <p class="tag_title">Parameters:</p>
-<ul class="param">
   
-    <li>
+  <div class="examples">
+    <h4 class="tag_title">Examples:</h4>
+    
       
-        <span class='name'>left</span>
-      
-      
-        <span class='type'>(<tt>Boolean</tt>)</span>
-      
-      
-        <em class="default">(defaults to: <tt>false</tt>)</em>
-      
-      
-        &mdash;
-        <div class='inline'><p>restore the left hand (default false)</p></div>
-      
-    </li>
+      <pre class="example code"><code><span class='const'><span class='object_link'><a href="../Lich.html" title="Lich (module)">Lich</a></span></span><span class='op'>::</span><span class='const'><span class='object_link'><a href="" title="Lich::Stash (module)">Stash</a></span></span><span class='period'>.</span><span class='id identifier rubyid_stash_hands'><span class='object_link'><a href="#stash_hands-class_method" title="Lich::Stash.stash_hands (method)">stash_hands</a></span></span><span class='lparen'>(</span><span class='label'>right:</span> <span class='kw'>true</span><span class='rparen'>)</span>
+<span class='comment'># ... do work ...
+</span><span class='const'><span class='object_link'><a href="../Lich.html" title="Lich (module)">Lich</a></span></span><span class='op'>::</span><span class='const'><span class='object_link'><a href="" title="Lich::Stash (module)">Stash</a></span></span><span class='period'>.</span><span class='id identifier rubyid_equip_hands'>equip_hands</span><span class='lparen'>(</span><span class='label'>right:</span> <span class='kw'>true</span><span class='rparen'>)</span></code></pre>
+    
+  </div>
+<p class="tag_title">Parameters:</p>
+<ul class="param">
   
     <li>
       
@@ -1088,7 +1102,23 @@ available, then left hand. Does nothing if no matching actions are queued.</p>
       
       
         &mdash;
-        <div class='inline'><p>restore the right hand (default false)</p></div>
+        <div class='inline'><p>restore the right hand; default false</p></div>
+      
+    </li>
+  
+    <li>
+      
+        <span class='name'>left</span>
+      
+      
+        <span class='type'>(<tt>Boolean</tt>)</span>
+      
+      
+        <em class="default">(defaults to: <tt>false</tt>)</em>
+      
+      
+        &mdash;
+        <div class='inline'><p>restore the left hand; default false</p></div>
       
     </li>
   
@@ -1104,19 +1134,12 @@ available, then left hand. Does nothing if no matching actions are queued.</p>
       
       
         &mdash;
-        <div class='inline'><p>restore both hands; overrides left and right (default false)</p></div>
+        <div class='inline'><p>restore both hands; default false (overrides right/left)</p></div>
       
     </li>
   
 </ul>
 
-
-  <p class="tag_title">See Also:</p>
-  <ul class="see">
-    
-      <li><span class='object_link'><a href="#stash_hands-class_method" title="Lich::Stash.stash_hands (method)">stash_hands</a></span></li>
-    
-  </ul>
 
 </div><table class="source_code">
   <tr>
@@ -1124,22 +1147,6 @@ available, then left hand. Does nothing if no matching actions are queued.</p>
       <pre class="lines">
 
 
-721
-722
-723
-724
-725
-726
-727
-728
-729
-730
-731
-732
-733
-734
-735
-736
 737
 738
 739
@@ -1148,10 +1155,26 @@ available, then left hand. Does nothing if no matching actions are queued.</p>
 742
 743
 744
-745</pre>
+745
+746
+747
+748
+749
+750
+751
+752
+753
+754
+755
+756
+757
+758
+759
+760
+761</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'documented/stash.rb', line 721</span>
+      <pre class="code"><span class="info file"># File 'documented/stash.rb', line 737</span>
 
 <span class='kw'>def</span> <span class='kw'>self</span><span class='period'>.</span><span class='id identifier rubyid_equip_hands'>equip_hands</span><span class='lparen'>(</span><span class='label'>left:</span> <span class='kw'>false</span><span class='comma'>,</span> <span class='label'>right:</span> <span class='kw'>false</span><span class='comma'>,</span> <span class='label'>both:</span> <span class='kw'>false</span><span class='rparen'>)</span>
   <span class='kw'>if</span> <span class='id identifier rubyid_both'>both</span>
@@ -1198,16 +1221,22 @@ available, then left hand. Does nothing if no matching actions are queued.</p>
   <strong>This method is part of a private API.</strong>
   You should avoid using this method if possible, as it may be removed or be changed in the future.
 </p>
-<p>Finds the bandolier bag containing an item, using the mist indicator.</p>
-<p>Issues &quot;inventory containers&quot; and searches each container for the item by looking
-for the line &quot;Surrounded by some swirling mist is <noun>&quot;. Caches the result in
-@bandolier_<a href="item.name">weapon</a>. Returns nil (stored as &quot;unknown&quot;) if not found in any
-container. Waits for round time before each command.</p>
+<p>Finds which bandolier bag holds an item by checking the &quot;Surrounded by some
+swirling mist is&quot; indicator from container lookups, using item noun matching.
+Caches the result for reuse and marks items not found as &quot;unknown&quot;.</p>
 
   </div>
 </div>
 <div class="tags">
-  <p class="tag_title">Parameters:</p>
+  
+  <div class="examples">
+    <h4 class="tag_title">Examples:</h4>
+    
+      
+      <pre class="example code"><code><span class='const'><span class='object_link'><a href="../Lich.html" title="Lich (module)">Lich</a></span></span><span class='op'>::</span><span class='const'><span class='object_link'><a href="" title="Lich::Stash (module)">Stash</a></span></span><span class='period'>.</span><span class='id identifier rubyid_find_bandolier_bag'>find_bandolier_bag</span><span class='lparen'>(</span><span class='const'>GameObj</span><span class='lbracket'>[</span><span class='id identifier rubyid_sword_id'>sword_id</span><span class='rbracket'>]</span><span class='rparen'>)</span></code></pre>
+    
+  </div>
+<p class="tag_title">Parameters:</p>
 <ul class="param">
   
     <li>
@@ -1220,7 +1249,7 @@ container. Waits for round time before each command.</p>
       
       
         &mdash;
-        <div class='inline'><p>the item to find in a bandolier</p></div>
+        <div class='inline'><p>the item to locate in a bandolier bag</p></div>
       
     </li>
   
@@ -1237,7 +1266,7 @@ container. Waits for round time before each command.</p>
       
       
         &mdash;
-        <div class='inline'><p>the cached container id, or nil if the item is in no bandolier</p></div>
+        <div class='inline'><p>the bandolier bag id if found; nil if not found or unknown</p></div>
       
     </li>
   
@@ -1249,11 +1278,6 @@ container. Waits for round time before each command.</p>
       <pre class="lines">
 
 
-141
-142
-143
-144
-145
 146
 147
 148
@@ -1296,10 +1320,15 @@ container. Waits for round time before each command.</p>
 185
 186
 187
-188</pre>
+188
+189
+190
+191
+192
+193</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'documented/stash.rb', line 141</span>
+      <pre class="code"><span class="info file"># File 'documented/stash.rb', line 146</span>
 
 <span class='kw'>def</span> <span class='kw'>self</span><span class='period'>.</span><span class='id identifier rubyid_find_bandolier_bag'>find_bandolier_bag</span><span class='lparen'>(</span><span class='id identifier rubyid_item'>item</span><span class='rparen'>)</span>
   <span class='comment'># Return cached value if valid and item exists in inventory
@@ -1365,9 +1394,9 @@ container. Waits for round time before each command.</p>
   
 </h3><div class="docstring">
   <div class="discussion">
-    <p>Finds a container in inventory matching a name pattern.</p>
-<p>Searches inventory with substring matching and allows words to be non-adjacent
-(&quot;vultite bag&quot; matches &quot;vultite leather sack&quot;). Accepts GameObj or String.</p>
+    <p>Finds a container in inventory by name, matching case-insensitively and
+allowing words to be non-adjacent (e.g., &quot;leather pack&quot; matches &quot;leather
+reinforced pack&quot;).</p>
 
   </div>
 </div>
@@ -1377,8 +1406,8 @@ container. Waits for round time before each command.</p>
     <h4 class="tag_title">Examples:</h4>
     
       
-      <pre class="example code"><code><span class='const'><span class='object_link'><a href="../Lich.html" title="Lich (module)">Lich</a></span></span><span class='op'>::</span><span class='const'><span class='object_link'><a href="" title="Lich::Stash (module)">Stash</a></span></span><span class='period'>.</span><span class='id identifier rubyid_find_container'>find_container</span><span class='lparen'>(</span><span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>lootsack</span><span class='tstring_end'>&quot;</span></span><span class='rparen'>)</span> <span class='comment'>#=&gt; #&lt;GameObj ...&gt;
-</span><span class='const'><span class='object_link'><a href="../Lich.html" title="Lich (module)">Lich</a></span></span><span class='op'>::</span><span class='const'><span class='object_link'><a href="" title="Lich::Stash (module)">Stash</a></span></span><span class='period'>.</span><span class='id identifier rubyid_find_container'>find_container</span><span class='lparen'>(</span><span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>vultite bag</span><span class='tstring_end'>&quot;</span></span><span class='rparen'>)</span> <span class='comment'>#=&gt; matches &quot;vultite leather bag&quot;</span></code></pre>
+      <pre class="example code"><code><span class='const'><span class='object_link'><a href="../Lich.html" title="Lich (module)">Lich</a></span></span><span class='op'>::</span><span class='const'><span class='object_link'><a href="" title="Lich::Stash (module)">Stash</a></span></span><span class='period'>.</span><span class='id identifier rubyid_find_container'>find_container</span><span class='lparen'>(</span><span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>leather pack</span><span class='tstring_end'>&quot;</span></span><span class='rparen'>)</span>
+<span class='const'><span class='object_link'><a href="../Lich.html" title="Lich (module)">Lich</a></span></span><span class='op'>::</span><span class='const'><span class='object_link'><a href="" title="Lich::Stash (module)">Stash</a></span></span><span class='period'>.</span><span class='id identifier rubyid_find_container'>find_container</span><span class='lparen'>(</span><span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>leather pack</span><span class='tstring_end'>&quot;</span></span><span class='comma'>,</span> <span class='label'>loud_fail:</span> <span class='kw'>false</span><span class='rparen'>)</span></code></pre>
     
   </div>
 <p class="tag_title">Parameters:</p>
@@ -1394,7 +1423,7 @@ container. Waits for round time before each command.</p>
       
       
         &mdash;
-        <div class='inline'><p>a container name or GameObj with a name to match</p></div>
+        <div class='inline'><p>a GameObj, or a container name to match</p></div>
       
     </li>
   
@@ -1410,7 +1439,7 @@ container. Waits for round time before each command.</p>
       
       
         &mdash;
-        <div class='inline'><p>raise RuntimeError if container not found (default true)</p></div>
+        <div class='inline'><p>raise if no container matches; default true</p></div>
       
     </li>
   
@@ -1443,7 +1472,7 @@ container. Waits for round time before each command.</p>
       
       
         &mdash;
-        <div class='inline'><p>when loud_fail is true and the container cannot be found</p></div>
+        <div class='inline'><p>when loud_fail and no container matches</p></div>
       
     </li>
   
@@ -1579,21 +1608,21 @@ non-adjacent (&quot;vultite broadsword&quot; matches &quot;vultite hand-forged b
       <pre class="lines">
 
 
-371
-372
-373
-374
-375
-376
-377
-378
-379
-380
-381
-382</pre>
+384
+385
+386
+387
+388
+389
+390
+391
+392
+393
+394
+395</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'documented/stash.rb', line 371</span>
+      <pre class="code"><span class="info file"># File 'documented/stash.rb', line 384</span>
 
 <span class='kw'>def</span> <span class='kw'>self</span><span class='period'>.</span><span class='id identifier rubyid_find_item'>find_item</span><span class='lparen'>(</span><span class='id identifier rubyid_param'>param</span><span class='comma'>,</span> <span class='label'>loud_fail:</span> <span class='kw'>true</span><span class='rparen'>)</span>
   <span class='kw'>return</span> <span class='id identifier rubyid_param'>param</span> <span class='kw'>if</span> <span class='id identifier rubyid_param'>param</span><span class='period'>.</span><span class='id identifier rubyid_is_a?'>is_a?</span><span class='lparen'>(</span><span class='const'>GameObj</span><span class='rparen'>)</span>
@@ -1672,17 +1701,17 @@ and collapse to the first.</p>
       <pre class="lines">
 
 
-393
-394
-395
-396
-397
-398
-399
-400</pre>
+406
+407
+408
+409
+410
+411
+412
+413</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'documented/stash.rb', line 393</span>
+      <pre class="code"><span class="info file"># File 'documented/stash.rb', line 406</span>
 
 <span class='kw'>def</span> <span class='kw'>self</span><span class='period'>.</span><span class='id identifier rubyid_find_items'>find_items</span><span class='lparen'>(</span><span class='id identifier rubyid_name'>name</span><span class='rparen'>)</span>
   <span class='id identifier rubyid_ranked'>ranked</span> <span class='op'>=</span> <span class='id identifier rubyid_known_items_ranked'>known_items_ranked</span><span class='period'>.</span><span class='id identifier rubyid_select'>select</span> <span class='lbrace'>{</span> <span class='op'>|</span><span class='id identifier rubyid_obj'>obj</span><span class='comma'>,</span> <span class='id identifier rubyid__loc'>_loc</span><span class='op'>|</span> <span class='id identifier rubyid_name_matches?'>name_matches?</span><span class='lparen'>(</span><span class='id identifier rubyid_obj'>obj</span><span class='comma'>,</span> <span class='id identifier rubyid_name'>name</span><span class='rparen'>)</span> <span class='rbrace'>}</span>
@@ -1745,16 +1774,16 @@ added, leaving any pre-existing entries untouched.</p>
       <pre class="lines">
 
 
-484
-485
-486
-487
-488
-489
-490</pre>
+497
+498
+499
+500
+501
+502
+503</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'documented/stash.rb', line 484</span>
+      <pre class="code"><span class="info file"># File 'documented/stash.rb', line 497</span>
 
 <span class='kw'>def</span> <span class='kw'>self</span><span class='period'>.</span><span class='id identifier rubyid_free_hand'>free_hand</span><span class='lparen'>(</span><span class='id identifier rubyid_hand'>hand</span><span class='rparen'>)</span>
   <span class='kw'>return</span> <span class='kw'>if</span> <span class='id identifier rubyid_empty_hand?'>empty_hand?</span><span class='lparen'>(</span><span class='id identifier rubyid_hand'>hand</span><span class='rparen'>)</span>
@@ -1808,16 +1837,16 @@ added, leaving any pre-existing entries untouched.</p>
       <pre class="lines">
 
 
-460
-461
-462
-463
-464
-465
-466</pre>
+473
+474
+475
+476
+477
+478
+479</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'documented/stash.rb', line 460</span>
+      <pre class="code"><span class="info file"># File 'documented/stash.rb', line 473</span>
 
 <span class='kw'>def</span> <span class='kw'>self</span><span class='period'>.</span><span class='id identifier rubyid_hand_holding'>hand_holding</span><span class='lparen'>(</span><span class='id identifier rubyid_item'>item</span><span class='rparen'>)</span>
   <span class='id identifier rubyid_id'>id</span> <span class='op'>=</span> <span class='id identifier rubyid_item'>item</span><span class='period'>.</span><span class='id identifier rubyid_is_a?'>is_a?</span><span class='lparen'>(</span><span class='const'>GameObj</span><span class='rparen'>)</span> <span class='op'>?</span> <span class='id identifier rubyid_item'>item</span><span class='period'>.</span><span class='id identifier rubyid_id'>id</span> <span class='op'>:</span> <span class='id identifier rubyid_item'>item</span><span class='period'>.</span><span class='id identifier rubyid_to_s'>to_s</span>
@@ -1878,19 +1907,6 @@ across rather than stashed and fetched.</p>
       <pre class="lines">
 
 
-564
-565
-566
-567
-568
-569
-570
-571
-572
-573
-574
-575
-576
 577
 578
 579
@@ -1931,10 +1947,23 @@ across rather than stashed and fetched.</p>
 614
 615
 616
-617</pre>
+617
+618
+619
+620
+621
+622
+623
+624
+625
+626
+627
+628
+629
+630</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'documented/stash.rb', line 564</span>
+      <pre class="code"><span class="info file"># File 'documented/stash.rb', line 577</span>
 
 <span class='kw'>def</span> <span class='kw'>self</span><span class='period'>.</span><span class='id identifier rubyid_hands'>hands</span><span class='lparen'>(</span><span class='label'>right:</span> <span class='symbol'>:keep</span><span class='comma'>,</span> <span class='label'>left:</span> <span class='symbol'>:keep</span><span class='rparen'>)</span>
   <span class='id identifier rubyid_wanted'>wanted</span> <span class='op'>=</span> <span class='lbrace'>{</span> <span class='label'>right:</span> <span class='id identifier rubyid_right'>right</span><span class='comma'>,</span> <span class='label'>left:</span> <span class='id identifier rubyid_left'>left</span> <span class='rbrace'>}</span>
@@ -2032,12 +2061,12 @@ across rather than stashed and fetched.</p>
       <pre class="lines">
 
 
-469
-470
-471</pre>
+482
+483
+484</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'documented/stash.rb', line 469</span>
+      <pre class="code"><span class="info file"># File 'documented/stash.rb', line 482</span>
 
 <span class='kw'>def</span> <span class='kw'>self</span><span class='period'>.</span><span class='id identifier rubyid_in_hand?'>in_hand?</span><span class='lparen'>(</span><span class='id identifier rubyid_item'>item</span><span class='rparen'>)</span>
   <span class='op'>!</span><span class='id identifier rubyid_hand_holding'>hand_holding</span><span class='lparen'>(</span><span class='id identifier rubyid_item'>item</span><span class='rparen'>)</span><span class='period'>.</span><span class='id identifier rubyid_nil?'>nil?</span>
@@ -2106,15 +2135,15 @@ has never looked in, and whether each container is closed right now.</p>
       <pre class="lines">
 
 
-408
-409
-410
-411
-412
-413</pre>
+421
+422
+423
+424
+425
+426</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'documented/stash.rb', line 408</span>
+      <pre class="code"><span class="info file"># File 'documented/stash.rb', line 421</span>
 
 <span class='kw'>def</span> <span class='kw'>self</span><span class='period'>.</span><span class='id identifier rubyid_inventory'>inventory</span><span class='lparen'>(</span><span class='label'>refresh:</span> <span class='kw'>true</span><span class='rparen'>)</span>
   <span class='kw'>return</span> <span class='kw'>nil</span> <span class='kw'>unless</span> <span class='kw'>defined?</span><span class='lparen'>(</span><span class='const'><span class='object_link'><a href="../Lich.html" title="Lich (module)">Lich</a></span></span><span class='op'>::</span><span class='const'><span class='object_link'><a href="Common.html" title="Lich::Common (module)">Common</a></span></span><span class='op'>::</span><span class='const'><span class='object_link'><a href="Common/Inventory.html" title="Lich::Common::Inventory (module)">Inventory</a></span></span><span class='rparen'>)</span>
@@ -2185,15 +2214,15 @@ has never looked in, and whether each container is closed right now.</p>
       <pre class="lines">
 
 
-452
-453
-454
-455
-456
-457</pre>
+465
+466
+467
+468
+469
+470</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'documented/stash.rb', line 452</span>
+      <pre class="code"><span class="info file"># File 'documented/stash.rb', line 465</span>
 
 <span class='kw'>def</span> <span class='kw'>self</span><span class='period'>.</span><span class='id identifier rubyid_open_container'>open_container</span><span class='lparen'>(</span><span class='id identifier rubyid_id'>id</span><span class='rparen'>)</span>
   <span class='id identifier rubyid_waitrt?'><span class='object_link'><a href="../top-level-namespace.html#waitrt%3F-instance_method" title="#waitrt? (method)">waitrt?</a></span></span>
@@ -2262,27 +2291,27 @@ first, confirming each. Locked containers are left alone.</p>
       <pre class="lines">
 
 
-420
-421
-422
-423
-424
-425
-426
-427
-428
-429
-430
-431
-432
 433
 434
 435
 436
-437</pre>
+437
+438
+439
+440
+441
+442
+443
+444
+445
+446
+447
+448
+449
+450</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'documented/stash.rb', line 420</span>
+      <pre class="code"><span class="info file"># File 'documented/stash.rb', line 433</span>
 
 <span class='kw'>def</span> <span class='kw'>self</span><span class='period'>.</span><span class='id identifier rubyid_open_path_to'>open_path_to</span><span class='lparen'>(</span><span class='id identifier rubyid_item'>item</span><span class='rparen'>)</span>
   <span class='id identifier rubyid_snapshot'>snapshot</span> <span class='op'>=</span> <span class='id identifier rubyid_inventory'>inventory</span><span class='lparen'>(</span><span class='label'>refresh:</span> <span class='kw'>false</span><span class='rparen'>)</span> <span class='op'>||</span> <span class='id identifier rubyid_inventory'>inventory</span>
@@ -2318,18 +2347,28 @@ first, confirming each. Locked containers are left alone.</p>
   
 </h3><div class="docstring">
   <div class="discussion">
-    <p class="note returns_void">This method returns an undefined value.</p><p>Removes an item or items from hand(s) and stashes them, recording restore actions.</p>
-<p>Removes items from one or both hands using remove/wear for worn items, or get for
-other locations. Consulted the ReadyList to decide whether to stow in a sheath or
-default stow container. Pushes a proc onto $fill_right_hand_actions, $fill_left_hand_actions,
-or $fill_hands_actions that will restore the item when equip_hands is called with
-the matching flag. Does nothing if the hand is already empty. Uses ReadyList and
-StowList for sheath and stow container configuration.</p>
+    <p class="note returns_void">This method returns an undefined value.</p><p>Empties one or both hands by moving items to sheaths (from ReadyList),
+StowList default, weaponsack (UserVars.weaponsack), lootsack (UserVars.lootsack),
+or other available containers. Pushes &quot;restore&quot; actions onto the process-wide
+$fill_*_hand_actions stacks to be called later by equip_hands.</p>
+<p>Handles worn items (shields, cloaks) by wearing them back; ethereal items via
+tattoo rubbing; and bandolier weapons via bandolier activation. Never drops
+items. When no container can hold an item it remains in hand and the restore
+action still fires.</p>
 
   </div>
 </div>
 <div class="tags">
-  <p class="tag_title">Parameters:</p>
+  
+  <div class="examples">
+    <h4 class="tag_title">Examples:</h4>
+    
+      
+      <pre class="example code"><code><span class='const'><span class='object_link'><a href="../Lich.html" title="Lich (module)">Lich</a></span></span><span class='op'>::</span><span class='const'><span class='object_link'><a href="" title="Lich::Stash (module)">Stash</a></span></span><span class='period'>.</span><span class='id identifier rubyid_stash_hands'>stash_hands</span><span class='lparen'>(</span><span class='label'>right:</span> <span class='kw'>true</span><span class='rparen'>)</span>
+<span class='const'><span class='object_link'><a href="../Lich.html" title="Lich (module)">Lich</a></span></span><span class='op'>::</span><span class='const'><span class='object_link'><a href="" title="Lich::Stash (module)">Stash</a></span></span><span class='period'>.</span><span class='id identifier rubyid_stash_hands'>stash_hands</span><span class='lparen'>(</span><span class='label'>both:</span> <span class='kw'>true</span><span class='rparen'>)</span></code></pre>
+    
+  </div>
+<p class="tag_title">Parameters:</p>
 <ul class="param">
   
     <li>
@@ -2344,7 +2383,7 @@ StowList for sheath and stow container configuration.</p>
       
       
         &mdash;
-        <div class='inline'><p>stash the right hand (default false)</p></div>
+        <div class='inline'><p>empty the right hand; default false</p></div>
       
     </li>
   
@@ -2360,7 +2399,7 @@ StowList for sheath and stow container configuration.</p>
       
       
         &mdash;
-        <div class='inline'><p>stash the left hand (default false)</p></div>
+        <div class='inline'><p>empty the left hand; default false</p></div>
       
     </li>
   
@@ -2376,19 +2415,12 @@ StowList for sheath and stow container configuration.</p>
       
       
         &mdash;
-        <div class='inline'><p>stash both hands; overrides right and left (default false)</p></div>
+        <div class='inline'><p>empty both hands; default false (overrides right/left)</p></div>
       
     </li>
   
 </ul>
 
-
-  <p class="tag_title">See Also:</p>
-  <ul class="see">
-    
-      <li><span class='object_link'><a href="#equip_hands-class_method" title="Lich::Stash.equip_hands (method)">equip_hands</a></span></li>
-    
-  </ul>
 
 </div><table class="source_code">
   <tr>
@@ -2396,14 +2428,6 @@ StowList for sheath and stow container configuration.</p>
       <pre class="lines">
 
 
-204
-205
-206
-207
-208
-209
-210
-211
 212
 213
 214
@@ -2535,10 +2559,22 @@ StowList for sheath and stow container configuration.</p>
 340
 341
 342
-343</pre>
+343
+344
+345
+346
+347
+348
+349
+350
+351
+352
+353
+354
+355</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'documented/stash.rb', line 204</span>
+      <pre class="code"><span class="info file"># File 'documented/stash.rb', line 212</span>
 
 <span class='kw'>def</span> <span class='kw'>self</span><span class='period'>.</span><span class='id identifier rubyid_stash_hands'>stash_hands</span><span class='lparen'>(</span><span class='label'>right:</span> <span class='kw'>false</span><span class='comma'>,</span> <span class='label'>left:</span> <span class='kw'>false</span><span class='comma'>,</span> <span class='label'>both:</span> <span class='kw'>false</span><span class='rparen'>)</span>
   <span class='gvar'>$fill_hands_actions</span> <span class='op'>||=</span> <span class='const'>Array</span><span class='period'>.</span><span class='id identifier rubyid_new'>new</span>
@@ -2583,7 +2619,7 @@ StowList for sheath and stow container configuration.</p>
 </span>  <span class='id identifier rubyid_other_containers_var'>other_containers_var</span> <span class='op'>=</span> <span class='kw'>nil</span>
   <span class='id identifier rubyid_other_containers'>other_containers</span> <span class='op'>=</span> <span class='id identifier rubyid_proc'>proc</span> <span class='lbrace'>{</span>
     <span class='id identifier rubyid_results'>results</span> <span class='op'>=</span> <span class='const'><span class='object_link'><a href="../Lich.html" title="Lich (module)">Lich</a></span></span><span class='op'>::</span><span class='const'><span class='object_link'><a href="Util.html" title="Lich::Util (module)">Util</a></span></span><span class='period'>.</span><span class='id identifier rubyid_issue_command'><span class='object_link'><a href="Util.html#issue_command-class_method" title="Lich::Util.issue_command (method)">issue_command</a></span></span><span class='lparen'>(</span><span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_content'>inventory containers</span><span class='tstring_end'>&#39;</span></span><span class='comma'>,</span> <span class='tstring'><span class='regexp_beg'>/</span><span class='tstring_content'>^(?:You are (?:carrying nothing|holding no containers) at this time|You are wearing)</span><span class='regexp_end'>/</span></span><span class='comma'>,</span> <span class='label'>silent:</span> <span class='kw'>true</span><span class='comma'>,</span> <span class='label'>quiet:</span> <span class='kw'>true</span><span class='rparen'>)</span>
-    <span class='id identifier rubyid_other_containers_ids'>other_containers_ids</span> <span class='op'>=</span> <span class='id identifier rubyid_results'>results</span><span class='period'>.</span><span class='id identifier rubyid_to_s'>to_s</span><span class='period'>.</span><span class='id identifier rubyid_scan'>scan</span><span class='lparen'>(</span><span class='tstring'><span class='regexp_beg'>/</span><span class='tstring_content'>exist=\\&quot;(.*?)\\&quot;</span><span class='regexp_end'>/</span></span><span class='rparen'>)</span><span class='period'>.</span><span class='id identifier rubyid_flatten'>flatten</span> <span class='op'>-</span> <span class='lbracket'>[</span><span class='id identifier rubyid_lootsack'>lootsack</span><span class='period'>.</span><span class='id identifier rubyid_id'>id</span><span class='rbracket'>]</span>
+    <span class='id identifier rubyid_other_containers_ids'>other_containers_ids</span> <span class='op'>=</span> <span class='id identifier rubyid_results'>results</span><span class='period'>.</span><span class='id identifier rubyid_to_s'>to_s</span><span class='period'>.</span><span class='id identifier rubyid_scan'>scan</span><span class='lparen'>(</span><span class='tstring'><span class='regexp_beg'>/</span><span class='tstring_content'>exist=\\&quot;(.*?)\\&quot;</span><span class='regexp_end'>/</span></span><span class='rparen'>)</span><span class='period'>.</span><span class='id identifier rubyid_flatten'>flatten</span> <span class='op'>-</span> <span class='lbracket'>[</span><span class='id identifier rubyid_lootsack'>lootsack</span><span class='op'>&amp;.</span><span class='id identifier rubyid_id'>id</span><span class='rbracket'>]</span>
     <span class='id identifier rubyid_other_containers_var'>other_containers_var</span> <span class='op'>=</span> <span class='const'>GameObj</span><span class='period'>.</span><span class='id identifier rubyid_inv'>inv</span><span class='period'>.</span><span class='id identifier rubyid_find_all'>find_all</span> <span class='lbrace'>{</span> <span class='op'>|</span><span class='id identifier rubyid_obj'>obj</span><span class='op'>|</span> <span class='id identifier rubyid_other_containers_ids'>other_containers_ids</span><span class='period'>.</span><span class='id identifier rubyid_include?'>include?</span><span class='lparen'>(</span><span class='id identifier rubyid_obj'>obj</span><span class='period'>.</span><span class='id identifier rubyid_id'>id</span><span class='rparen'>)</span> <span class='rbrace'>}</span>
     <span class='id identifier rubyid_other_containers_var'>other_containers_var</span>
   <span class='rbrace'>}</span>
@@ -2629,10 +2665,13 @@ StowList for sheath and stow container configuration.</p>
       <span class='kw'>else</span>
         <span class='id identifier rubyid_result'>result</span> <span class='op'>=</span> <span class='kw'>nil</span>
       <span class='kw'>end</span>
-      <span class='kw'>if</span> <span class='id identifier rubyid_result'>result</span><span class='period'>.</span><span class='id identifier rubyid_nil?'>nil?</span> <span class='op'>||</span> <span class='op'>!</span><span class='id identifier rubyid_result'>result</span>
+      <span class='comment'># add_to_bag is false when a container&#39;s listing never showed the item,
+</span>      <span class='comment'># even though the drag landed. Once the item has left the hand it has
+</span>      <span class='comment'># gone somewhere, so another container cannot help.
+</span>      <span class='kw'>if</span> <span class='lparen'>(</span><span class='id identifier rubyid_result'>result</span><span class='period'>.</span><span class='id identifier rubyid_nil?'>nil?</span> <span class='op'>||</span> <span class='op'>!</span><span class='id identifier rubyid_result'>result</span><span class='rparen'>)</span> <span class='op'>&amp;&amp;</span> <span class='id identifier rubyid_in_hand?'>in_hand?</span><span class='lparen'>(</span><span class='id identifier rubyid_left_hand'>left_hand</span><span class='rparen'>)</span>
         <span class='kw'>for</span> <span class='id identifier rubyid_container'>container</span> <span class='kw'>in</span> <span class='id identifier rubyid_other_containers'>other_containers</span><span class='period'>.</span><span class='id identifier rubyid_call'>call</span>
-          <span class='id identifier rubyid_result'>result</span> <span class='op'>=</span> <span class='const'><span class='object_link'><a href="../Lich.html" title="Lich (module)">Lich</a></span></span><span class='op'>::</span><span class='const'><span class='object_link'><a href="" title="Lich::Stash (module)">Stash</a></span></span><span class='op'>::</span><span class='id identifier rubyid_add_to_bag'><span class='object_link'><a href="#add_to_bag-class_method" title="Lich::Stash.add_to_bag (method)">add_to_bag</a></span></span><span class='lparen'>(</span><span class='id identifier rubyid_container'>container</span><span class='comma'>,</span> <span class='const'>GameObj</span><span class='period'>.</span><span class='id identifier rubyid_left_hand'>left_hand</span><span class='rparen'>)</span>
-          <span class='kw'>break</span> <span class='kw'>if</span> <span class='id identifier rubyid_result'>result</span>
+          <span class='id identifier rubyid_result'>result</span> <span class='op'>=</span> <span class='const'><span class='object_link'><a href="../Lich.html" title="Lich (module)">Lich</a></span></span><span class='op'>::</span><span class='const'><span class='object_link'><a href="" title="Lich::Stash (module)">Stash</a></span></span><span class='op'>::</span><span class='id identifier rubyid_add_to_bag'><span class='object_link'><a href="#add_to_bag-class_method" title="Lich::Stash.add_to_bag (method)">add_to_bag</a></span></span><span class='lparen'>(</span><span class='id identifier rubyid_container'>container</span><span class='comma'>,</span> <span class='id identifier rubyid_left_hand'>left_hand</span><span class='rparen'>)</span>
+          <span class='kw'>break</span> <span class='kw'>if</span> <span class='id identifier rubyid_result'>result</span> <span class='op'>||</span> <span class='op'>!</span><span class='id identifier rubyid_in_hand?'>in_hand?</span><span class='lparen'>(</span><span class='id identifier rubyid_left_hand'>left_hand</span><span class='rparen'>)</span>
         <span class='kw'>end</span>
       <span class='kw'>end</span>
     <span class='kw'>end</span>
@@ -2669,10 +2708,11 @@ StowList for sheath and stow container configuration.</p>
       <span class='id identifier rubyid_result'>result</span> <span class='op'>=</span> <span class='kw'>nil</span>
     <span class='kw'>end</span>
     <span class='id identifier rubyid_sleep'>sleep</span> <span class='float'>0.1</span>
-    <span class='kw'>if</span> <span class='id identifier rubyid_result'>result</span><span class='period'>.</span><span class='id identifier rubyid_nil?'>nil?</span> <span class='op'>||</span> <span class='op'>!</span><span class='id identifier rubyid_result'>result</span>
+    <span class='comment'># See the left hand above: an unconfirmed drag may still have landed.
+</span>    <span class='kw'>if</span> <span class='lparen'>(</span><span class='id identifier rubyid_result'>result</span><span class='period'>.</span><span class='id identifier rubyid_nil?'>nil?</span> <span class='op'>||</span> <span class='op'>!</span><span class='id identifier rubyid_result'>result</span><span class='rparen'>)</span> <span class='op'>&amp;&amp;</span> <span class='id identifier rubyid_in_hand?'>in_hand?</span><span class='lparen'>(</span><span class='id identifier rubyid_right_hand'>right_hand</span><span class='rparen'>)</span>
       <span class='kw'>for</span> <span class='id identifier rubyid_container'>container</span> <span class='kw'>in</span> <span class='id identifier rubyid_other_containers'>other_containers</span><span class='period'>.</span><span class='id identifier rubyid_call'>call</span>
-        <span class='id identifier rubyid_result'>result</span> <span class='op'>=</span> <span class='const'><span class='object_link'><a href="../Lich.html" title="Lich (module)">Lich</a></span></span><span class='op'>::</span><span class='const'><span class='object_link'><a href="" title="Lich::Stash (module)">Stash</a></span></span><span class='op'>::</span><span class='id identifier rubyid_add_to_bag'><span class='object_link'><a href="#add_to_bag-class_method" title="Lich::Stash.add_to_bag (method)">add_to_bag</a></span></span><span class='lparen'>(</span><span class='id identifier rubyid_container'>container</span><span class='comma'>,</span> <span class='const'>GameObj</span><span class='period'>.</span><span class='id identifier rubyid_right_hand'>right_hand</span><span class='rparen'>)</span>
-        <span class='kw'>break</span> <span class='kw'>if</span> <span class='id identifier rubyid_result'>result</span>
+        <span class='id identifier rubyid_result'>result</span> <span class='op'>=</span> <span class='const'><span class='object_link'><a href="../Lich.html" title="Lich (module)">Lich</a></span></span><span class='op'>::</span><span class='const'><span class='object_link'><a href="" title="Lich::Stash (module)">Stash</a></span></span><span class='op'>::</span><span class='id identifier rubyid_add_to_bag'><span class='object_link'><a href="#add_to_bag-class_method" title="Lich::Stash.add_to_bag (method)">add_to_bag</a></span></span><span class='lparen'>(</span><span class='id identifier rubyid_container'>container</span><span class='comma'>,</span> <span class='id identifier rubyid_right_hand'>right_hand</span><span class='rparen'>)</span>
+        <span class='kw'>break</span> <span class='kw'>if</span> <span class='id identifier rubyid_result'>result</span> <span class='op'>||</span> <span class='op'>!</span><span class='id identifier rubyid_in_hand?'>in_hand?</span><span class='lparen'>(</span><span class='id identifier rubyid_right_hand'>right_hand</span><span class='rparen'>)</span>
       <span class='kw'>end</span>
     <span class='kw'>end</span>
   <span class='kw'>end</span>
@@ -2688,7 +2728,7 @@ StowList for sheath and stow container configuration.</p>
       <div class="method_details ">
   <h3 class="signature " id="try_or_fail-class_method">
   
-    .<strong>try_or_fail</strong>(seconds: 2, command: nil) {|String| ... } &#x21d2; <tt>void</tt> 
+    .<strong>try_or_fail</strong>(seconds: 2, command: nil) {|result| ... } &#x21d2; <tt>Object</tt> 
   
 
   
@@ -2700,14 +2740,21 @@ StowList for sheath and stow container configuration.</p>
   <strong>This method is part of a private API.</strong>
   You should avoid using this method if possible, as it may be removed or be changed in the future.
 </p>
-<p class="note returns_void">This method returns an undefined value.</p><p>Issues a command and waits for a condition with a timeout.</p>
-<p>Sends a command via fput, then polls the block until it returns true or the
-timeout expires. Raises if the timeout is exceeded.</p>
+<p>Sends a command and waits for a user-supplied condition, raising if the
+condition is not met within the timeout.</p>
 
   </div>
 </div>
 <div class="tags">
-  <p class="tag_title">Parameters:</p>
+  
+  <div class="examples">
+    <h4 class="tag_title">Examples:</h4>
+    
+      
+      <pre class="example code"><code><span class='const'><span class='object_link'><a href="../Lich.html" title="Lich (module)">Lich</a></span></span><span class='op'>::</span><span class='const'><span class='object_link'><a href="" title="Lich::Stash (module)">Stash</a></span></span><span class='period'>.</span><span class='id identifier rubyid_try_or_fail'>try_or_fail</span><span class='lparen'>(</span><span class='label'>seconds:</span> <span class='int'>3</span><span class='comma'>,</span> <span class='label'>command:</span> <span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>get sword</span><span class='tstring_end'>&quot;</span></span><span class='rparen'>)</span> <span class='lbrace'>{</span> <span class='op'>|</span><span class='id identifier rubyid_result'>result</span><span class='op'>|</span> <span class='id identifier rubyid_result'>result</span> <span class='op'>=~</span> <span class='tstring'><span class='regexp_beg'>/</span><span class='tstring_content'>You pick up</span><span class='regexp_end'>/</span></span> <span class='rbrace'>}</span></code></pre>
+    
+  </div>
+<p class="tag_title">Parameters:</p>
 <ul class="param">
   
     <li>
@@ -2722,7 +2769,7 @@ timeout expires. Raises if the timeout is exceeded.</p>
       
       
         &mdash;
-        <div class='inline'><p>timeout in seconds (default 2)</p></div>
+        <div class='inline'><p>timeout in seconds; default 2</p></div>
       
     </li>
   
@@ -2750,12 +2797,12 @@ timeout expires. Raises if the timeout is exceeded.</p>
     <li>
       
       
-        <span class='type'>(<tt><span class='object_link'><a href="../String.html" title="String (class)">String</a></span></tt>)</span>
+        <span class='type'>(<tt>result</tt>)</span>
       
       
       
         &mdash;
-        <div class='inline'><p>the result of the command; block should return true when done</p></div>
+        <div class='inline'><p>the string result from fput; should return truthy to succeed</p></div>
       
     </li>
   
@@ -2771,7 +2818,7 @@ timeout expires. Raises if the timeout is exceeded.</p>
       
       
         &mdash;
-        <div class='inline'><p>when the block never returns true within the timeout</p></div>
+        <div class='inline'><p>when the block does not return truthy before timeout</p></div>
       
     </li>
   
@@ -2819,15 +2866,21 @@ timeout expires. Raises if the timeout is exceeded.</p>
   <strong>This method is part of a private API.</strong>
   You should avoid using this method if possible, as it may be removed or be changed in the future.
 </p>
-<p>Attempts to wear an item, moving it from inventory to worn slots.</p>
-<p>Sends wear command and waits for the item to leave both hands and appear in inventory.
-Returns false if the wear location is full (&quot;You can only wear two items in that location.&quot;).
-Retries for up to 2 seconds, polling every 0.1 seconds. Records worn status in @worn_items.</p>
+<p>Attempts to move a worn item into inventory using the wear command, which
+sometimes succeeds by actually removing worn-layer items into the inventory.</p>
 
   </div>
 </div>
 <div class="tags">
-  <p class="tag_title">Parameters:</p>
+  
+  <div class="examples">
+    <h4 class="tag_title">Examples:</h4>
+    
+      
+      <pre class="example code"><code><span class='const'><span class='object_link'><a href="../Lich.html" title="Lich (module)">Lich</a></span></span><span class='op'>::</span><span class='const'><span class='object_link'><a href="" title="Lich::Stash (module)">Stash</a></span></span><span class='period'>.</span><span class='id identifier rubyid_wear_to_inv'>wear_to_inv</span><span class='lparen'>(</span><span class='const'>GameObj</span><span class='lbracket'>[</span><span class='id identifier rubyid_shield_id'>shield_id</span><span class='rbracket'>]</span><span class='rparen'>)</span></code></pre>
+    
+  </div>
+<p class="tag_title">Parameters:</p>
 <ul class="param">
   
     <li>
@@ -2840,7 +2893,7 @@ Retries for up to 2 seconds, polling every 0.1 seconds. Records worn status in @
       
       
         &mdash;
-        <div class='inline'><p>the item to wear</p></div>
+        <div class='inline'><p>the item to move from worn inventory</p></div>
       
     </li>
   
@@ -2857,7 +2910,7 @@ Retries for up to 2 seconds, polling every 0.1 seconds. Records worn status in @
       
       
         &mdash;
-        <div class='inline'><p>true if successfully worn, false if the location is full or worn failed</p></div>
+        <div class='inline'><p>false when the move completes or the item is ethereal</p></div>
       
     </li>
   
@@ -2869,20 +2922,20 @@ Retries for up to 2 seconds, polling every 0.1 seconds. Records worn status in @
       <pre class="lines">
 
 
-119
-120
-121
-122
-123
-124
 125
 126
 127
 128
-129</pre>
+129
+130
+131
+132
+133
+134
+135</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'documented/stash.rb', line 119</span>
+      <pre class="code"><span class="info file"># File 'documented/stash.rb', line 125</span>
 
 <span class='kw'>def</span> <span class='kw'>self</span><span class='period'>.</span><span class='id identifier rubyid_wear_to_inv'>wear_to_inv</span><span class='lparen'>(</span><span class='id identifier rubyid_item'>item</span><span class='rparen'>)</span>
   <span class='id identifier rubyid_try_or_fail'>try_or_fail</span><span class='lparen'>(</span><span class='label'>command:</span> <span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>wear #</span><span class='embexpr_beg'>#{</span><span class='id identifier rubyid_item'>item</span><span class='period'>.</span><span class='id identifier rubyid_id'>id</span><span class='embexpr_end'>}</span><span class='tstring_end'>&quot;</span></span><span class='rparen'>)</span> <span class='kw'>do</span> <span class='op'>|</span><span class='id identifier rubyid_result'>result</span><span class='op'>|</span>
@@ -2994,19 +3047,6 @@ hand is given the item goes wherever the game puts it.</p>
       <pre class="lines">
 
 
-503
-504
-505
-506
-507
-508
-509
-510
-511
-512
-513
-514
-515
 516
 517
 518
@@ -3042,10 +3082,23 @@ hand is given the item goes wherever the game puts it.</p>
 548
 549
 550
-551</pre>
+551
+552
+553
+554
+555
+556
+557
+558
+559
+560
+561
+562
+563
+564</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'documented/stash.rb', line 503</span>
+      <pre class="code"><span class="info file"># File 'documented/stash.rb', line 516</span>
 
 <span class='kw'>def</span> <span class='kw'>self</span><span class='period'>.</span><span class='id identifier rubyid_wield'>wield</span><span class='lparen'>(</span><span class='id identifier rubyid_param'>param</span><span class='comma'>,</span> <span class='label'>hand:</span> <span class='kw'>nil</span><span class='rparen'>)</span>
   <span class='id identifier rubyid_fail'>fail</span> <span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>wield: hand must be :right, :left or nil, got </span><span class='embexpr_beg'>#{</span><span class='id identifier rubyid_hand'>hand</span><span class='period'>.</span><span class='id identifier rubyid_inspect'>inspect</span><span class='embexpr_end'>}</span><span class='tstring_end'>&quot;</span></span> <span class='kw'>unless</span> <span class='id identifier rubyid_hand'>hand</span><span class='period'>.</span><span class='id identifier rubyid_nil?'>nil?</span> <span class='op'>||</span> <span class='const'><span class='object_link'><a href="#HANDS-constant" title="Lich::Stash::HANDS (constant)">HANDS</a></span></span><span class='period'>.</span><span class='id identifier rubyid_include?'>include?</span><span class='lparen'>(</span><span class='id identifier rubyid_hand'>hand</span><span class='rparen'>)</span>
@@ -3141,12 +3194,12 @@ hand is given the item goes wherever the game puts it.</p>
       <pre class="lines">
 
 
-627
-628
-629</pre>
+640
+641
+642</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'documented/stash.rb', line 627</span>
+      <pre class="code"><span class="info file"># File 'documented/stash.rb', line 640</span>
 
 <span class='kw'>def</span> <span class='kw'>self</span><span class='period'>.</span><span class='id identifier rubyid_worn?'>worn?</span><span class='lparen'>(</span><span class='id identifier rubyid_item'>item</span><span class='rparen'>)</span>
   <span class='const'>GameObj</span><span class='period'>.</span><span class='id identifier rubyid_inv'>inv</span><span class='period'>.</span><span class='id identifier rubyid_to_a'>to_a</span><span class='period'>.</span><span class='id identifier rubyid_any?'>any?</span> <span class='lbrace'>{</span> <span class='op'>|</span><span class='id identifier rubyid_obj'>obj</span><span class='op'>|</span> <span class='id identifier rubyid_obj'>obj</span><span class='period'>.</span><span class='id identifier rubyid_id'>id</span> <span class='op'>==</span> <span class='id identifier rubyid_item'>item</span><span class='period'>.</span><span class='id identifier rubyid_id'>id</span> <span class='rbrace'>}</span>
@@ -3161,9 +3214,9 @@ hand is given the item goes wherever the game puts it.</p>
 </div>
 
       <div id="footer">
-  Generated on Wed Oct 28 05:27:09 2026 by
+  Generated on Sun Dec  6 03:45:49 2026 by
   <a href="https://yardoc.org" title="Yay! A Ruby Documentation Tool" target="_parent">yard</a>
-  0.9.45 (ruby-3.2.11).
+  0.9.46 (ruby-3.2.11).
 </div>
 
     </div>

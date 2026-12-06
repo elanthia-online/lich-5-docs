@@ -108,33 +108,43 @@
         <dt id="FLARE_DEFS-constant" class="">FLARE_DEFS =
           <div class="docstring">
   <div class="discussion">
-    <p>Array of flare pattern definitions indexed by flare name.</p>
-<p>Each entry is a <span class='object_link'><a href="Flares/FlareDef.html" title="Lich::Gemstone::Combat::Definitions::Flares::FlareDef (class)">FlareDef</a></span> struct carrying the flare's name, regex patterns
-that match its announce lines in the combat log, and three boolean flags:</p>
-<ul>
-<li><strong>damaging</strong>: true if a damage line is expected to follow (buff/utility
-flares like acuity or tailwind return false)</li>
-<li><strong>aoe</strong>: false when the flare is explicitly single-target even if its
-parent attack is not; most flares return true</li>
-<li><strong>spawns</strong>: true if the flare casts an embedded spell as a separate attack
-(e.g. Blink or Sigil Cast), causing subsequent attack events in the same
-chunk to become its children rather than independent casts</li>
-</ul>
-<p>Timing (pre-flare vs post-flare resolution) is NOT declared here; the parser
-determines it positionally by whether a flare is seen with an open attack event.
-Position in the log is the ground truth.</p>
+    <p>Array of flare pattern definitions describing weapon flares, enchants, gloves, GEFs, and flourishes.</p>
+<p>Each flare carries:</p>
+<pre class="code ruby"><code class="ruby">damaging: whether a damage line is expected to follow (buff/utility flares like acuity or tailwind produce none)
+aoe: false when the flare is explicitly single-target even if its parent attack is not
+spawns: true when the flare casts an embedded spell as a separate attack (e.g. Blink),
+so subsequent attack events in the same chunk are its children rather than independent casts
+</code></pre>
+<p>Timing is NOT declared here: a flare seen with no open attack event is held and claimed by the
+next swing. Position in the log is ground truth regardless of the flare's source.</p>
 
   </div>
 </div>
 <div class="tags">
   
+<p class="tag_title">Returns:</p>
+<ul class="return">
+  
+    <li>
+      
+      
+        <span class='type'>(<tt>Array&lt;<span class='object_link'><a href="Flares/FlareDef.html" title="Lich::Gemstone::Combat::Definitions::Flares::FlareDef (class)">FlareDef</a></span>&gt;</tt>)</span>
+      
+      
+      
+        &mdash;
+        <div class='inline'><p>frozen array of flare definitions</p></div>
+      
+    </li>
+  
+</ul>
 
   <p class="tag_title">See Also:</p>
   <ul class="see">
     
-      <li>#FLARE_LOOKUP</li>
-    
       <li><span class='object_link'><a href="#parse-class_method" title="Lich::Gemstone::Combat::Definitions::Flares.parse (method)">parse</a></span></li>
+    
+      <li><span class='object_link'><a href="#FLARE_LOOKUP-constant" title="Lich::Gemstone::Combat::Definitions::Flares::FLARE_LOOKUP (constant)">FLARE_LOOKUP</a></span></li>
     
   </ul>
 
@@ -551,6 +561,21 @@ assignment; parse reads it once per call (see Definitions::Table).</p>
         </dt>
         <dd><pre class="code"><span class='tstring'><span class='regexp_beg'>%r{</span><span class='tstring_content'>Your &lt;a exist=&quot;(?&lt;id&gt;\d+)&quot; noun=&quot;[^&quot;]+&quot;&gt;(?&lt;name&gt;[^&lt;]+)&lt;/a&gt;</span><span class='regexp_end'>}</span></span><span class='period'>.</span><span class='id identifier rubyid_freeze'>freeze</span></pre></dd>
       
+        <dt id="ANY_TAG-constant" class="">ANY_TAG =
+          <div class="docstring">
+  <div class="discussion">
+    <p>Markup around a captured attacker name. Kept here, not borrowed from
+Parser, so the definitions load and parse on their own.</p>
+
+  </div>
+</div>
+<div class="tags">
+  
+
+</div>
+        </dt>
+        <dd><pre class="code"><span class='tstring'><span class='regexp_beg'>/</span><span class='tstring_content'>&lt;[^&gt;]*&gt;</span><span class='regexp_end'>/</span></span><span class='period'>.</span><span class='id identifier rubyid_freeze'>freeze</span></pre></dd>
+      
     </dl>
   
 
@@ -642,6 +667,7 @@ weapon is { id:, name: } when the line links the flaring weapon.</p></div>
       <pre class="lines">
 
 
+440
 441
 442
 443
@@ -663,11 +689,10 @@ weapon is { id:, name: } when the line links the flaring weapon.</p></div>
 459
 460
 461
-462
-463</pre>
+462</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'documented/gemstone/combat/defs/flares.rb', line 441</span>
+      <pre class="code"><span class="info file"># File 'documented/gemstone/combat/defs/flares.rb', line 440</span>
 
 <span class='kw'>def</span> <span class='kw'>self</span><span class='period'>.</span><span class='id identifier rubyid_parse'>parse</span><span class='lparen'>(</span><span class='id identifier rubyid_line'>line</span><span class='rparen'>)</span>
   <span class='id identifier rubyid_table'>table</span> <span class='op'>=</span> <span class='const'><span class='object_link'><a href="#TABLE-constant" title="Lich::Gemstone::Combat::Definitions::Flares::TABLE (constant)">TABLE</a></span></span>
@@ -683,7 +708,7 @@ weapon is { id:, name: } when the line links the flaring weapon.</p></div>
 </span>    <span class='kw'>if</span> <span class='id identifier rubyid_match'><span class='object_link'><a href="../../../../top-level-namespace.html#match-instance_method" title="#match (method)">match</a></span></span><span class='period'>.</span><span class='id identifier rubyid_names'>names</span><span class='period'>.</span><span class='id identifier rubyid_include?'>include?</span><span class='lparen'>(</span><span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_content'>attacker</span><span class='tstring_end'>&#39;</span></span><span class='rparen'>)</span> <span class='op'>&amp;&amp;</span> <span class='lparen'>(</span><span class='id identifier rubyid_who'>who</span> <span class='op'>=</span> <span class='id identifier rubyid_match'><span class='object_link'><a href="../../../../top-level-namespace.html#match-instance_method" title="#match (method)">match</a></span></span><span class='lbracket'>[</span><span class='symbol'>:attacker</span><span class='rbracket'>]</span><span class='rparen'>)</span>
       <span class='comment'># a lazy capture can land on the FIRST-PERSON form (&quot;from your
 </span>      <span class='comment'># hands&quot; - boil_blood): that is ours, not an attacker
-</span>      <span class='id identifier rubyid_result'>result</span><span class='lbracket'>[</span><span class='symbol'>:attacker</span><span class='rbracket'>]</span> <span class='op'>=</span> <span class='id identifier rubyid_who'>who</span> <span class='kw'>unless</span> <span class='id identifier rubyid_who'>who</span><span class='period'>.</span><span class='id identifier rubyid_gsub'>gsub</span><span class='lparen'>(</span><span class='tstring'><span class='regexp_beg'>/</span><span class='tstring_content'>&lt;[^&gt;]*&gt;</span><span class='regexp_end'>/</span></span><span class='comma'>,</span> <span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_end'>&#39;</span></span><span class='rparen'>)</span><span class='period'>.</span><span class='id identifier rubyid_strip'>strip</span> <span class='op'>=~</span> <span class='tstring'><span class='regexp_beg'>/</span><span class='tstring_content'>\A(?:your?|yourself)\z</span><span class='regexp_end'>/i</span></span>
+</span>      <span class='id identifier rubyid_result'>result</span><span class='lbracket'>[</span><span class='symbol'>:attacker</span><span class='rbracket'>]</span> <span class='op'>=</span> <span class='id identifier rubyid_who'>who</span> <span class='kw'>unless</span> <span class='id identifier rubyid_who'>who</span><span class='period'>.</span><span class='id identifier rubyid_gsub'>gsub</span><span class='lparen'>(</span><span class='const'><span class='object_link'><a href="#ANY_TAG-constant" title="Lich::Gemstone::Combat::Definitions::Flares::ANY_TAG (constant)">ANY_TAG</a></span></span><span class='comma'>,</span> <span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_end'>&#39;</span></span><span class='rparen'>)</span><span class='period'>.</span><span class='id identifier rubyid_strip'>strip</span> <span class='op'>=~</span> <span class='tstring'><span class='regexp_beg'>/</span><span class='tstring_content'>\A(?:your?|yourself)\z</span><span class='regexp_end'>/i</span></span>
     <span class='kw'>end</span>
     <span class='kw'>if</span> <span class='lparen'>(</span><span class='id identifier rubyid_weapon'>weapon</span> <span class='op'>=</span> <span class='const'><span class='object_link'><a href="#WEAPON_LINK-constant" title="Lich::Gemstone::Combat::Definitions::Flares::WEAPON_LINK (constant)">WEAPON_LINK</a></span></span><span class='period'>.</span><span class='id identifier rubyid_match'>match</span><span class='lparen'>(</span><span class='id identifier rubyid_line'>line</span><span class='rparen'>)</span><span class='rparen'>)</span>
       <span class='id identifier rubyid_result'>result</span><span class='lbracket'>[</span><span class='symbol'>:weapon</span><span class='rbracket'>]</span> <span class='op'>=</span> <span class='lbrace'>{</span> <span class='label'>id:</span> <span class='id identifier rubyid_weapon'>weapon</span><span class='lbracket'>[</span><span class='symbol'>:id</span><span class='rbracket'>]</span><span class='period'>.</span><span class='id identifier rubyid_to_i'>to_i</span><span class='comma'>,</span> <span class='label'>name:</span> <span class='id identifier rubyid_weapon'>weapon</span><span class='lbracket'>[</span><span class='symbol'>:name</span><span class='rbracket'>]</span> <span class='rbrace'>}</span>
@@ -702,9 +727,9 @@ weapon is { id:, name: } when the line links the flaring weapon.</p></div>
 </div>
 
       <div id="footer">
-  Generated on Wed Oct 28 05:27:16 2026 by
+  Generated on Sun Dec  6 03:46:00 2026 by
   <a href="https://yardoc.org" title="Yay! A Ruby Documentation Tool" target="_parent">yard</a>
-  0.9.45 (ruby-3.2.11).
+  0.9.46 (ruby-3.2.11).
 </div>
 
     </div>

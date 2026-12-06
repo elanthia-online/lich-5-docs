@@ -85,8 +85,8 @@
   
   <dl>
     <dt>Defined in:</dt>
-    <dd>documented/util/deep_freeze.rb<span class="defines">,<br>
-  documented/update.rb,<br> documented/util/opts.rb,<br> documented/util/util.rb,<br> documented/magic-info.rb,<br> documented/util/textstripper.rb,<br> documented/util/gtk_compaction.rb,<br> documented/util/memoryreleaser.rb,<br> documented/common/update/file_writer.rb,<br> documented/common/update/script_sync.rb,<br> documented/common/update/custom_repos.rb,<br> documented/common/update/file_updater.rb,<br> documented/common/update/github_client.rb,<br> documented/common/update/status_reporter.rb,<br> documented/common/update/tracked_scripts.rb,<br> documented/common/update/branch_installer.rb,<br> documented/common/update/channel_resolver.rb,<br> documented/common/update/snapshot_manager.rb,<br> documented/common/update/release_installer.rb</span>
+    <dd>documented/update.rb<span class="defines">,<br>
+  documented/util/opts.rb,<br> documented/util/util.rb,<br> documented/magic-info.rb,<br> documented/util/deep_freeze.rb,<br> documented/util/textstripper.rb,<br> documented/util/gtk_compaction.rb,<br> documented/util/memoryreleaser.rb,<br> documented/common/update/tarball.rb,<br> documented/common/update/file_writer.rb,<br> documented/common/update/script_sync.rb,<br> documented/common/update/custom_repos.rb,<br> documented/common/update/file_updater.rb,<br> documented/common/update/gem_packages.rb,<br> documented/common/update/held_scripts.rb,<br> documented/common/update/script_floor.rb,<br> documented/common/update/github_client.rb,<br> documented/common/update/status_reporter.rb,<br> documented/common/update/tracked_scripts.rb,<br> documented/common/update/webui_preflight.rb,<br> documented/common/update/branch_installer.rb,<br> documented/common/update/channel_resolver.rb,<br> documented/common/update/snapshot_manager.rb,<br> documented/common/update/release_installer.rb</span>
 
 </dd>
   </dl>
@@ -95,7 +95,7 @@
 
 <h2>Overview</h2><div class="docstring">
   <div class="discussion">
-    <p>Namespace for Lich5 utility functions.</p>
+    <p>Namespace for utility classes.</p>
 
   </div>
 </div>
@@ -110,7 +110,7 @@
     
   
     
-      <strong class="classes">Classes:</strong> <span class='object_link'><a href="Util/Opts.html" title="Lich::Util::Opts (class)">Opts</a></span>
+      <strong class="classes">Classes:</strong> <span class='object_link'><a href="Util/CommandCapture.html" title="Lich::Util::CommandCapture (class)">CommandCapture</a></span>, <span class='object_link'><a href="Util/Opts.html" title="Lich::Util::Opts (class)">Opts</a></span>
     
   
 </p>
@@ -135,12 +135,19 @@ that chunk would discard the tag with it -- e.g. dropping a trailing
 mono-closing <output class=""/> that rode in on the same chunk as the
 <prompt> a quiet-filtered range ends on leaves the frontend stuck in
 mono mode until an unrelated, later mono tag happens to close it.</p>
-<p>Only the mono/formatting <output> tag is confirmed to hit this in
-practice today. The list is deliberately an array of patterns (not a
-single regex) so a future confirmed case -- e.g. pushBold/popBold or
-pushStream/popStream -- can be added as its own entry without touching
-the filtering logic below. Keep each pattern anchored to a single
-self-closing <code>&lt;tag .../&gt;</code>, with no capturing groups (String#scan
+<p>The mono/formatting <output> tag and pushStream/popStream are confirmed
+in practice. A quiet range that starts on the item lines of the game's
+inventory update drops that update's <popStream/> but not its
+<pushStream id='inv'/>, and a frontend left inside the inv stream shows
+no more game text (Lich's own Wizard conversion held every later line).
+Stream tags are forwarded only as far as they keep the frontend's
+nesting matched to what it was shown (see preserve_quiet_state_tags):
+a hidden pop that closes a visible push goes through, and a stream
+hidden whole sends nothing. The list
+is deliberately an array of patterns (not a single regex) so a future
+confirmed case -- e.g. pushBold/popBold -- can be added as its own entry
+without touching the filtering logic below. Keep each pattern anchored
+to a single self-closing <code>&lt;tag .../&gt;</code>, with no capturing groups (String#scan
 returns captured subgroups instead of full matches when a pattern has
 any, which would silently change what preserve_quiet_state_tags
 returns), so a scan can't accidentally absorb surrounding text or
@@ -154,7 +161,9 @@ change shape.</p>
 </div>
         </dt>
         <dd><pre class="code"><span class='lbracket'>[</span>
-  <span class='tstring'><span class='regexp_beg'>/</span><span class='tstring_content'>&lt;output class=&quot;[^&quot;]*&quot;\s*\/&gt;</span><span class='regexp_end'>/</span></span> <span class='comment'># mono/formatting state toggle
+  <span class='tstring'><span class='regexp_beg'>/</span><span class='tstring_content'>&lt;output class=&quot;[^&quot;]*&quot;\s*\/&gt;</span><span class='regexp_end'>/</span></span><span class='comma'>,</span> <span class='comment'># mono/formatting state toggle
+</span>  <span class='tstring'><span class='regexp_beg'>/</span><span class='tstring_content'>&lt;pushStream\b[^&gt;]*\/&gt;</span><span class='regexp_end'>/</span></span><span class='comma'>,</span>         <span class='comment'># opens a stream window
+</span>  <span class='tstring'><span class='regexp_beg'>/</span><span class='tstring_content'>&lt;popStream\b[^&gt;]*\/&gt;</span><span class='regexp_end'>/</span></span><span class='comma'>,</span>          <span class='comment'># closes it
 </span><span class='rbracket'>]</span><span class='period'>.</span><span class='id identifier rubyid_freeze'>freeze</span></pre></dd>
       
         <dt id="QUIET_STATE_TAG_PATTERN-constant" class="">QUIET_STATE_TAG_PATTERN =
@@ -178,6 +187,93 @@ patterns are registered.</p>
 </div>
         </dt>
         <dd><pre class="code"><span class='const'>Regexp</span><span class='period'>.</span><span class='id identifier rubyid_union'>union</span><span class='lparen'>(</span><span class='const'><span class='object_link'><a href="#QUIET_STATE_TAGS-constant" title="Lich::Util::QUIET_STATE_TAGS (constant)">QUIET_STATE_TAGS</a></span></span><span class='rparen'>)</span><span class='period'>.</span><span class='id identifier rubyid_freeze'>freeze</span></pre></dd>
+      
+        <dt id="CAPTURE_OBSERVER_PRIORITY-constant" class="">CAPTURE_OBSERVER_PRIORITY =
+          <div class="docstring">
+  <div class="discussion">
+    <p>Hook priorities for <span class='object_link'><a href="#capture_command-class_method" title="Lich::Util.capture_command (method)">capture_command</a></span>. The observer runs before every
+other hook so it sees each server string as the server sent it -- the
+same view the script's downstream buffer gets, which is filled before
+any hook runs. The suppressor runs after every other hook so that,
+under quiet: true, other scripts' hooks still see the lines being hidden
+from the frontend.</p>
+
+  </div>
+</div>
+<div class="tags">
+  
+
+</div>
+        </dt>
+        <dd><pre class="code"><span class='int'>1_000_000_000</span></pre></dd>
+      
+        <dt id="CAPTURE_SUPPRESSOR_PRIORITY-constant" class="">CAPTURE_SUPPRESSOR_PRIORITY =
+          <div class="docstring">
+  <div class="discussion">
+    <p>See <span class='object_link'><a href="#CAPTURE_OBSERVER_PRIORITY-constant" title="Lich::Util::CAPTURE_OBSERVER_PRIORITY (constant)">CAPTURE_OBSERVER_PRIORITY</a></span>.</p>
+
+  </div>
+</div>
+<div class="tags">
+  
+
+</div>
+        </dt>
+        <dd><pre class="code"><span class='op'>-</span><span class='int'>1_000_000_000</span></pre></dd>
+      
+        <dt id="CAPTURE_END_MARKER-constant" class="">CAPTURE_END_MARKER =
+          <div class="docstring">
+  <div class="discussion">
+    <p>Text of the marker pushed onto the calling script's downstream buffer
+right after the end line, so the script thread can consume exactly the
+reply and nothing after it. A String (not a bare Object) so a stray
+read can never raise on =~. Each capture, and each restart of one,
+pushes its own copy and the drain matches it by identity, so a marker
+left by an earlier send is consumed rather than taken as the end.</p>
+
+  </div>
+</div>
+<div class="tags">
+  
+
+</div>
+        </dt>
+        <dd><pre class="code"><span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>\u0000Lich::Util.capture_command:end\u0000</span><span class='tstring_end'>&quot;</span></span><span class='period'>.</span><span class='id identifier rubyid_freeze'>freeze</span></pre></dd>
+      
+        <dt id="CAPTURE_PROMPT_TAG-constant" class="">CAPTURE_PROMPT_TAG =
+          <div class="docstring">
+  <div class="discussion">
+    <p>A prompt tag and its text. Removed from the start line before that
+line is tested against end_pattern, so a prompt that shares the start
+line's server string does not end the capture on that string (the
+capture then ends at the next prompt, as before capture_command).</p>
+
+  </div>
+</div>
+<div class="tags">
+  
+
+</div>
+        </dt>
+        <dd><pre class="code"><span class='tstring'><span class='regexp_beg'>%r{</span><span class='tstring_content'>&lt;prompt\b[^&gt;]*&gt;.*?&lt;/prompt&gt;</span><span class='regexp_end'>}m</span></span></pre></dd>
+      
+        <dt id="CAPTURE_QUIET_SETTLE-constant" class="">CAPTURE_QUIET_SETTLE =
+          <div class="docstring">
+  <div class="discussion">
+    <p>Longest time, in seconds, the calling script waits after the reply for
+the suppressor to hide the end line when a hook between the observer
+and the suppressor is slow; a hook slower than this still lets the end
+line through. Kept short: if another hook squelches the end line the
+suppressor never sees it, and every such call waits this long.</p>
+
+  </div>
+</div>
+<div class="tags">
+  
+
+</div>
+        </dt>
+        <dd><pre class="code"><span class='float'>0.1</span></pre></dd>
       
     </dl>
   
@@ -214,6 +310,28 @@ patterns are registered.</p>
 
   
     <span class="summary_desc"><div class='inline'><p>Generates a unique anonymous hook identifier string.</p></div></span>
+  
+</li>
+
+      
+        <li class="public ">
+  <span class="summary_signature">
+    
+      <a href="#capture_command-class_method" title="capture_command (class method)">.<strong>capture_command</strong>(command, start_pattern, end_pattern = /&lt;prompt/, include_end: true, timeout: 5, silent: nil, usexml: true, quiet: false, use_fput: true)  &#x21d2; CommandCapture </a>
+    
+
+    
+  </span>
+  
+  
+  
+  
+  
+  
+  
+
+  
+    <span class="summary_desc"><div class='inline'><p>Issues a command and captures its reply, from the first line matching start_pattern through the first line matching end_pattern.</p></div></span>
   
 </li>
 
@@ -279,7 +397,7 @@ patterns are registered.</p>
   
 
   
-    <span class="summary_desc"><div class='inline'><p>Issues a command to the game and captures output between start and end patterns.</p></div></span>
+    <span class="summary_desc"><div class='inline'><p>Issues a command and returns its captured reply lines.</p></div></span>
   
 </li>
 
@@ -331,7 +449,7 @@ patterns are registered.</p>
         <li class="public ">
   <span class="summary_signature">
     
-      <a href="#preserve_quiet_state_tags-class_method" title="preserve_quiet_state_tags (class method)">.<strong>preserve_quiet_state_tags</strong>(chunk)  &#x21d2; String<sup>?</sup> </a>
+      <a href="#preserve_quiet_state_tags-class_method" title="preserve_quiet_state_tags (class method)">.<strong>preserve_quiet_state_tags</strong>(chunk, hidden_streams = nil)  &#x21d2; String<sup>?</sup> </a>
     
 
     
@@ -367,7 +485,7 @@ patterns are registered.</p>
   
 
   
-    <span class="summary_desc"><div class='inline'><p>Executes a game command and captures output between start and end patterns, suppressing output to the front-end.</p></div></span>
+    <span class="summary_desc"><div class='inline'><p>Issues a command and returns its captured reply lines as stripped text, with output hidden from the frontend.</p></div></span>
   
 </li>
 
@@ -389,7 +507,7 @@ patterns are registered.</p>
   
 
   
-    <span class="summary_desc"><div class='inline'><p>Executes a game command and captures output between start and end patterns, suppressing output to the front-end.</p></div></span>
+    <span class="summary_desc"><div class='inline'><p>Issues a command and returns its captured reply lines, with output hidden from the frontend.</p></div></span>
   
 </li>
 
@@ -495,17 +613,767 @@ patterns are registered.</p>
       <pre class="lines">
 
 
-74
 75
 76
-77</pre>
+77
+78</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'documented/util/util.rb', line 74</span>
+      <pre class="code"><span class="info file"># File 'documented/util/util.rb', line 75</span>
 
 <span class='kw'>def</span> <span class='kw'>self</span><span class='period'>.</span><span class='id identifier rubyid_anon_hook'>anon_hook</span><span class='lparen'>(</span><span class='id identifier rubyid_prefix'>prefix</span> <span class='op'>=</span> <span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_end'>&#39;</span></span><span class='rparen'>)</span>
   <span class='id identifier rubyid_now'>now</span> <span class='op'>=</span> <span class='const'>Time</span><span class='period'>.</span><span class='id identifier rubyid_now'>now</span>
   <span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>Util::</span><span class='embexpr_beg'>#{</span><span class='id identifier rubyid_prefix'>prefix</span><span class='embexpr_end'>}</span><span class='tstring_content'>-</span><span class='embexpr_beg'>#{</span><span class='id identifier rubyid_now'>now</span><span class='embexpr_end'>}</span><span class='tstring_content'>-</span><span class='embexpr_beg'>#{</span><span class='const'>Random</span><span class='period'>.</span><span class='id identifier rubyid_rand'>rand</span><span class='lparen'>(</span><span class='int'>10000</span><span class='rparen'>)</span><span class='embexpr_end'>}</span><span class='tstring_end'>&quot;</span></span>
+<span class='kw'>end</span></pre>
+    </td>
+  </tr>
+</table>
+</div>
+    
+      <div class="method_details ">
+  <h3 class="signature " id="capture_command-class_method">
+  
+    .<strong>capture_command</strong>(command, start_pattern, end_pattern = /&lt;prompt/, include_end: true, timeout: 5, silent: nil, usexml: true, quiet: false, use_fput: true)  &#x21d2; <tt><span class='object_link'><a href="Util/CommandCapture.html" title="Lich::Util::CommandCapture (class)">CommandCapture</a></span></tt> 
+  
+
+  
+
+  
+</h3><div class="docstring">
+  <div class="discussion">
+    <p>Issues a command and captures its reply, from the first line matching
+start_pattern through the first line matching end_pattern.</p>
+<p>One state machine, run synchronously on the game thread by a downstream
+hook, decides both what is captured and (with quiet: true) what is hidden
+from the frontend. With quiet: true the call waits for up to
+<span class='object_link'><a href="#CAPTURE_QUIET_SETTLE-constant" title="Lich::Util::CAPTURE_QUIET_SETTLE (constant)">CAPTURE_QUIET_SETTLE</a></span> seconds for the end line to be hidden before it
+returns, so a slow hook between the two does not let the end line
+through unless it takes longer than that. The start line is also tested
+against end_pattern (with any prompt on its server string removed), so a
+reply that is sometimes one line and sometimes several needs no special
+casing.</p>
+<p>With use_fput, the capture restarts each time fput sends: on a refusal
+fput resends (&quot;...wait&quot;, &quot;you may only type ahead&quot;) or stands first
+(&quot;struggle to stand&quot;), so only the reply to the last send is captured,
+as before capture_command. Lines already hidden under quiet: true stay
+hidden.</p>
+<p>Lines are matched in the form the caller asked for: each server string
+with its line terminator removed, as the script's buffer holds it, with
+usexml: true; or each stripped text line with usexml: false. With
+usexml: false an end_pattern that contains &quot;&lt;&quot; is taken as markup and
+is also matched against the raw server string of each line after the
+start line, so the default /&lt;prompt/ ends a text-mode capture at the
+next prompt. Text mode relies on Lich::Common::Markup, which Lich loads
+at boot.</p>
+<p>Unrelated game output that arrives between the start and end lines is
+captured (and, with quiet: true, hidden) along with the reply.</p>
+
+  </div>
+</div>
+<div class="tags">
+  <p class="tag_title">Parameters:</p>
+<ul class="param">
+  
+    <li>
+      
+        <span class='name'>command</span>
+      
+      
+        <span class='type'>(<tt><span class='object_link'><a href="../String.html" title="String (class)">String</a></span></tt>)</span>
+      
+      
+      
+        &mdash;
+        <div class='inline'><p>the command to send</p></div>
+      
+    </li>
+  
+    <li>
+      
+        <span class='name'>start_pattern</span>
+      
+      
+        <span class='type'>(<tt>Regexp</tt>)</span>
+      
+      
+      
+        &mdash;
+        <div class='inline'><p>marks the first line of the reply</p></div>
+      
+    </li>
+  
+    <li>
+      
+        <span class='name'>end_pattern</span>
+      
+      
+        <span class='type'>(<tt>Regexp</tt>, <tt>Symbol</tt>)</span>
+      
+      
+        <em class="default">(defaults to: <tt>/&lt;prompt/</tt>)</em>
+      
+      
+        &mdash;
+        <div class='inline'><p>marks the last line of the reply;
+:ignore captures the start line only</p></div>
+      
+    </li>
+  
+    <li>
+      
+        <span class='name'>include_end</span>
+      
+      
+        <span class='type'>(<tt>Boolean</tt>)</span>
+      
+      
+        <em class="default">(defaults to: <tt>true</tt>)</em>
+      
+      
+        &mdash;
+        <div class='inline'><p>whether a separate end line is kept in the
+result (a start line that is also the end line is always kept; a
+text-mode capture that ends on a markup-only string has no end line)</p></div>
+      
+    </li>
+  
+    <li>
+      
+        <span class='name'>timeout</span>
+      
+      
+        <span class='type'>(<tt><span class='object_link'><a href="../Numeric.html" title="Numeric (class)">Numeric</a></span></tt>, <tt>nil</tt>)</span>
+      
+      
+        <em class="default">(defaults to: <tt>5</tt>)</em>
+      
+      
+        &mdash;
+        <div class='inline'><p>seconds to wait for the whole reply; a
+reply, or the rest of one, arriving later is neither captured nor
+hidden, and stays in the script's buffer. 0 or nil returns at once
+(status :no_start), unlike the unlimited wait Timeout.timeout gave
+those values before capture_command; the command is still sent, and
+fput does not send it again once the time is up.</p></div>
+      
+    </li>
+  
+    <li>
+      
+        <span class='name'>silent</span>
+      
+      
+        <span class='type'>(<tt>Boolean</tt>, <tt>nil</tt>)</span>
+      
+      
+        <em class="default">(defaults to: <tt>nil</tt>)</em>
+      
+      
+        &mdash;
+        <div class='inline'><p>the script's silent flag for the duration
+(nil: unchanged)</p></div>
+      
+    </li>
+  
+    <li>
+      
+        <span class='name'>usexml</span>
+      
+      
+        <span class='type'>(<tt>Boolean</tt>)</span>
+      
+      
+        <em class="default">(defaults to: <tt>true</tt>)</em>
+      
+      
+        &mdash;
+        <div class='inline'><p>match and return raw XML (true) or stripped text</p></div>
+      
+    </li>
+  
+    <li>
+      
+        <span class='name'>quiet</span>
+      
+      
+        <span class='type'>(<tt>Boolean</tt>)</span>
+      
+      
+        <em class="default">(defaults to: <tt>false</tt>)</em>
+      
+      
+        &mdash;
+        <div class='inline'><p>hide the reply, start through end line, from the
+frontend (formatting tags on hidden lines are still forwarded, and
+stream tags where needed to keep the frontend's stream nesting matched)</p></div>
+      
+    </li>
+  
+    <li>
+      
+        <span class='name'>use_fput</span>
+      
+      
+        <span class='type'>(<tt>Boolean</tt>)</span>
+      
+      
+        <em class="default">(defaults to: <tt>true</tt>)</em>
+      
+      
+        &mdash;
+        <div class='inline'><p>send with fput (true) or put</p></div>
+      
+    </li>
+  
+</ul>
+
+<p class="tag_title">Returns:</p>
+<ul class="return">
+  
+    <li>
+      
+      
+        <span class='type'>(<tt><span class='object_link'><a href="Util/CommandCapture.html" title="Lich::Util::CommandCapture (class)">CommandCapture</a></span></tt>)</span>
+      
+      
+      
+    </li>
+  
+</ul>
+
+</div><table class="source_code">
+  <tr>
+    <td>
+      <pre class="lines">
+
+
+290
+291
+292
+293
+294
+295
+296
+297
+298
+299
+300
+301
+302
+303
+304
+305
+306
+307
+308
+309
+310
+311
+312
+313
+314
+315
+316
+317
+318
+319
+320
+321
+322
+323
+324
+325
+326
+327
+328
+329
+330
+331
+332
+333
+334
+335
+336
+337
+338
+339
+340
+341
+342
+343
+344
+345
+346
+347
+348
+349
+350
+351
+352
+353
+354
+355
+356
+357
+358
+359
+360
+361
+362
+363
+364
+365
+366
+367
+368
+369
+370
+371
+372
+373
+374
+375
+376
+377
+378
+379
+380
+381
+382
+383
+384
+385
+386
+387
+388
+389
+390
+391
+392
+393
+394
+395
+396
+397
+398
+399
+400
+401
+402
+403
+404
+405
+406
+407
+408
+409
+410
+411
+412
+413
+414
+415
+416
+417
+418
+419
+420
+421
+422
+423
+424
+425
+426
+427
+428
+429
+430
+431
+432
+433
+434
+435
+436
+437
+438
+439
+440
+441
+442
+443
+444
+445
+446
+447
+448
+449
+450
+451
+452
+453
+454
+455
+456
+457
+458
+459
+460
+461
+462
+463
+464
+465
+466
+467
+468
+469
+470
+471
+472
+473
+474
+475
+476
+477
+478
+479
+480
+481
+482
+483
+484
+485
+486
+487
+488
+489
+490
+491
+492
+493
+494
+495
+496
+497
+498
+499
+500
+501
+502
+503
+504
+505
+506
+507
+508
+509
+510
+511
+512
+513
+514
+515
+516
+517
+518
+519
+520
+521
+522
+523
+524
+525
+526
+527
+528
+529
+530
+531
+532
+533
+534
+535
+536
+537
+538
+539
+540
+541
+542
+543
+544
+545
+546
+547
+548
+549
+550
+551</pre>
+    </td>
+    <td>
+      <pre class="code"><span class="info file"># File 'documented/util/util.rb', line 290</span>
+
+<span class='kw'>def</span> <span class='kw'>self</span><span class='period'>.</span><span class='id identifier rubyid_capture_command'>capture_command</span><span class='lparen'>(</span><span class='id identifier rubyid_command'>command</span><span class='comma'>,</span> <span class='id identifier rubyid_start_pattern'>start_pattern</span><span class='comma'>,</span> <span class='id identifier rubyid_end_pattern'>end_pattern</span> <span class='op'>=</span> <span class='tstring'><span class='regexp_beg'>/</span><span class='tstring_content'>&lt;prompt</span><span class='regexp_end'>/</span></span><span class='comma'>,</span> <span class='label'>include_end:</span> <span class='kw'>true</span><span class='comma'>,</span> <span class='label'>timeout:</span> <span class='int'>5</span><span class='comma'>,</span> <span class='label'>silent:</span> <span class='kw'>nil</span><span class='comma'>,</span> <span class='label'>usexml:</span> <span class='kw'>true</span><span class='comma'>,</span> <span class='label'>quiet:</span> <span class='kw'>false</span><span class='comma'>,</span> <span class='label'>use_fput:</span> <span class='kw'>true</span><span class='rparen'>)</span>
+  <span class='id identifier rubyid_single_line'>single_line</span> <span class='op'>=</span> <span class='id identifier rubyid_end_pattern'>end_pattern</span><span class='period'>.</span><span class='id identifier rubyid_eql?'>eql?</span><span class='lparen'>(</span><span class='symbol'>:ignore</span><span class='rparen'>)</span>
+  <span class='comment'># Stripped text never contains markup, so in text mode a markup
+</span>  <span class='comment'># end_pattern is also matched against the raw server string. A &quot;&lt;&quot;
+</span>  <span class='comment'># that only opens a named group or lookbehind (&quot;(?&lt;&quot;) is not markup.
+</span>  <span class='id identifier rubyid_markup_end'>markup_end</span> <span class='op'>=</span> <span class='op'>!</span><span class='id identifier rubyid_usexml'>usexml</span> <span class='op'>&amp;&amp;</span> <span class='id identifier rubyid_end_pattern'>end_pattern</span><span class='period'>.</span><span class='id identifier rubyid_is_a?'>is_a?</span><span class='lparen'>(</span><span class='const'>Regexp</span><span class='rparen'>)</span> <span class='op'>&amp;&amp;</span> <span class='id identifier rubyid_end_pattern'>end_pattern</span><span class='period'>.</span><span class='id identifier rubyid_source'>source</span><span class='period'>.</span><span class='id identifier rubyid_gsub'>gsub</span><span class='lparen'>(</span><span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_content'>(?&lt;</span><span class='tstring_end'>&#39;</span></span><span class='comma'>,</span> <span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_end'>&#39;</span></span><span class='rparen'>)</span><span class='period'>.</span><span class='id identifier rubyid_include?'>include?</span><span class='lparen'>(</span><span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_content'>&lt;</span><span class='tstring_end'>&#39;</span></span><span class='rparen'>)</span>
+
+  <span class='id identifier rubyid_script'>script</span> <span class='op'>=</span> <span class='const'>Script</span><span class='period'>.</span><span class='id identifier rubyid_current'>current</span>
+  <span class='id identifier rubyid_name'>name</span> <span class='op'>=</span> <span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>Util::capture_command-</span><span class='embexpr_beg'>#{</span><span class='const'>SecureRandom</span><span class='period'>.</span><span class='id identifier rubyid_uuid'>uuid</span><span class='embexpr_end'>}</span><span class='tstring_end'>&quot;</span></span>
+  <span class='id identifier rubyid_strip_key'>strip_key</span> <span class='op'>=</span> <span class='id identifier rubyid_name'>name</span> <span class='comment'># private strip_xml multiline buffer; never &quot;main&quot;
+</span>  <span class='id identifier rubyid_deadline'>deadline</span> <span class='op'>=</span> <span class='const'>Process</span><span class='period'>.</span><span class='id identifier rubyid_clock_gettime'>clock_gettime</span><span class='lparen'>(</span><span class='const'>Process</span><span class='op'>::</span><span class='const'>CLOCK_MONOTONIC</span><span class='rparen'>)</span> <span class='op'>+</span> <span class='id identifier rubyid_timeout'>timeout</span><span class='period'>.</span><span class='id identifier rubyid_to_f'>to_f</span>
+  <span class='id identifier rubyid_lock'>lock</span> <span class='op'>=</span> <span class='const'>Mutex</span><span class='period'>.</span><span class='id identifier rubyid_new'>new</span>
+  <span class='id identifier rubyid_settled'>settled</span> <span class='op'>=</span> <span class='const'>ConditionVariable</span><span class='period'>.</span><span class='id identifier rubyid_new'>new</span> <span class='comment'># signalled when the suppressor takes the flag
+</span>  <span class='id identifier rubyid_done'>done</span> <span class='op'>=</span> <span class='const'>Queue</span><span class='period'>.</span><span class='id identifier rubyid_new'>new</span>
+  <span class='id identifier rubyid_lines'>lines</span> <span class='op'>=</span> <span class='lbracket'>[</span><span class='rbracket'>]</span>
+  <span class='id identifier rubyid_marker'>marker</span> <span class='op'>=</span> <span class='const'><span class='object_link'><a href="#CAPTURE_END_MARKER-constant" title="Lich::Util::CAPTURE_END_MARKER (constant)">CAPTURE_END_MARKER</a></span></span><span class='period'>.</span><span class='id identifier rubyid_dup'>dup</span> <span class='comment'># replaced on every restart
+</span>  <span class='id identifier rubyid_phase'>phase</span> <span class='op'>=</span> <span class='symbol'>:waiting</span> <span class='comment'># -&gt; :capturing -&gt; :done, or -&gt; :abandoned on timeout
+</span>  <span class='id identifier rubyid_suppress_current'>suppress_current</span> <span class='op'>=</span> <span class='kw'>false</span>
+  <span class='id identifier rubyid_hidden_streams'>hidden_streams</span> <span class='op'>=</span> <span class='lbracket'>[</span><span class='rbracket'>]</span> <span class='comment'># pushStreams the suppressor hid, see preserve_quiet_state_tags
+</span>  <span class='comment'># Lines just before the marker that cleanup leaves in the script&#39;s
+</span>  <span class='comment'># buffer: text lines that shared the end line&#39;s server string and
+</span>  <span class='comment'># follow it, or the lines of a string that arrived past the deadline.
+</span>  <span class='id identifier rubyid_keep_after_end'>keep_after_end</span> <span class='op'>=</span> <span class='int'>0</span>
+  <span class='id identifier rubyid_marker_pushed'>marker_pushed</span> <span class='op'>=</span> <span class='kw'>false</span> <span class='comment'># by the observer, for the current send
+</span>
+  <span class='id identifier rubyid_line_matches'>line_matches</span> <span class='op'>=</span> <span class='id identifier rubyid_lambda'>lambda</span> <span class='kw'>do</span> <span class='op'>|</span><span class='id identifier rubyid_text'>text</span><span class='comma'>,</span> <span class='id identifier rubyid_pattern'>pattern</span><span class='op'>|</span>
+    <span class='op'>!</span><span class='id identifier rubyid_pattern'>pattern</span><span class='period'>.</span><span class='id identifier rubyid_eql?'>eql?</span><span class='lparen'>(</span><span class='symbol'>:ignore</span><span class='rparen'>)</span> <span class='op'>&amp;&amp;</span> <span class='id identifier rubyid_text'>text</span><span class='period'>.</span><span class='id identifier rubyid_match?'>match?</span><span class='lparen'>(</span><span class='id identifier rubyid_pattern'>pattern</span><span class='rparen'>)</span>
+  <span class='kw'>end</span>
+
+  <span class='comment'># Advance the state machine over one text line. Returns true when this
+</span>  <span class='comment'># line was part of the reply.
+</span>  <span class='id identifier rubyid_advance'>advance</span> <span class='op'>=</span> <span class='id identifier rubyid_lambda'>lambda</span> <span class='kw'>do</span> <span class='op'>|</span><span class='id identifier rubyid_text'>text</span><span class='op'>|</span>
+    <span class='kw'>case</span> <span class='id identifier rubyid_phase'>phase</span>
+    <span class='kw'>when</span> <span class='symbol'>:waiting</span>
+      <span class='kw'>return</span> <span class='kw'>false</span> <span class='kw'>unless</span> <span class='id identifier rubyid_text'>text</span><span class='period'>.</span><span class='id identifier rubyid_match?'>match?</span><span class='lparen'>(</span><span class='id identifier rubyid_start_pattern'>start_pattern</span><span class='rparen'>)</span>
+
+      <span class='id identifier rubyid_lines'>lines</span> <span class='op'>&lt;&lt;</span> <span class='id identifier rubyid_text'>text</span><span class='period'>.</span><span class='id identifier rubyid_rstrip'>rstrip</span>
+      <span class='id identifier rubyid_phase'>phase</span> <span class='op'>=</span> <span class='lparen'>(</span><span class='id identifier rubyid_single_line'>single_line</span> <span class='op'>||</span> <span class='id identifier rubyid_line_matches'>line_matches</span><span class='period'>.</span><span class='id identifier rubyid_call'>call</span><span class='lparen'>(</span><span class='id identifier rubyid_text'>text</span><span class='period'>.</span><span class='id identifier rubyid_gsub'>gsub</span><span class='lparen'>(</span><span class='const'><span class='object_link'><a href="#CAPTURE_PROMPT_TAG-constant" title="Lich::Util::CAPTURE_PROMPT_TAG (constant)">CAPTURE_PROMPT_TAG</a></span></span><span class='comma'>,</span> <span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_end'>&#39;</span></span><span class='rparen'>)</span><span class='comma'>,</span> <span class='id identifier rubyid_end_pattern'>end_pattern</span><span class='rparen'>)</span><span class='rparen'>)</span> <span class='op'>?</span> <span class='symbol'>:done</span> <span class='op'>:</span> <span class='symbol'>:capturing</span>
+      <span class='kw'>true</span>
+    <span class='kw'>when</span> <span class='symbol'>:capturing</span>
+      <span class='kw'>if</span> <span class='id identifier rubyid_line_matches'>line_matches</span><span class='period'>.</span><span class='id identifier rubyid_call'>call</span><span class='lparen'>(</span><span class='id identifier rubyid_text'>text</span><span class='comma'>,</span> <span class='id identifier rubyid_end_pattern'>end_pattern</span><span class='rparen'>)</span>
+        <span class='id identifier rubyid_lines'>lines</span> <span class='op'>&lt;&lt;</span> <span class='id identifier rubyid_text'>text</span><span class='period'>.</span><span class='id identifier rubyid_rstrip'>rstrip</span> <span class='kw'>if</span> <span class='id identifier rubyid_include_end'>include_end</span>
+        <span class='id identifier rubyid_phase'>phase</span> <span class='op'>=</span> <span class='symbol'>:done</span>
+      <span class='kw'>else</span>
+        <span class='id identifier rubyid_lines'>lines</span> <span class='op'>&lt;&lt;</span> <span class='id identifier rubyid_text'>text</span><span class='period'>.</span><span class='id identifier rubyid_rstrip'>rstrip</span>
+      <span class='kw'>end</span>
+      <span class='kw'>true</span>
+    <span class='kw'>else</span>
+      <span class='kw'>false</span>
+    <span class='kw'>end</span>
+  <span class='kw'>end</span>
+
+  <span class='comment'># Never raises: DownstreamHook.run removes a raising hook (and reports
+</span>  <span class='comment'># the error to the frontend), which would leave the caller to wait out
+</span>  <span class='comment'># the timeout with quiet output leaking.
+</span>  <span class='comment'># The lines the script&#39;s buffer received for one server string. XML:
+</span>  <span class='comment'># the string chomped (Script.new_downstream_xml), so a pattern anchored
+</span>  <span class='comment'># with $ behaves as it does against the buffer. Text: the lines the
+</span>  <span class='comment'># game thread decoded for the buffer (with the &quot;main&quot; strip_xml state,
+</span>  <span class='comment'># which a fresh decoder would not have mid-stream); a private decoder
+</span>  <span class='comment'># only when hooks run outside Game.
+</span>  <span class='id identifier rubyid_buffered_lines'>buffered_lines</span> <span class='op'>=</span> <span class='id identifier rubyid_lambda'>lambda</span> <span class='kw'>do</span> <span class='op'>|</span><span class='id identifier rubyid_chunk'>chunk</span><span class='op'>|</span>
+    <span class='kw'>if</span> <span class='id identifier rubyid_usexml'>usexml</span>
+      <span class='lbracket'>[</span><span class='id identifier rubyid_chunk'>chunk</span><span class='period'>.</span><span class='id identifier rubyid_chomp'>chomp</span><span class='rbracket'>]</span>
+    <span class='kw'>elsif</span> <span class='lparen'>(</span><span class='id identifier rubyid_decoded'>decoded</span> <span class='op'>=</span> <span class='const'>Thread</span><span class='period'>.</span><span class='id identifier rubyid_current'>current</span><span class='lbracket'>[</span><span class='const'><span class='object_link'><a href="../Lich.html" title="Lich (module)">Lich</a></span></span><span class='op'>::</span><span class='const'><span class='object_link'><a href="Common.html" title="Lich::Common (module)">Common</a></span></span><span class='op'>::</span><span class='const'><span class='object_link'><a href="Common/Markup.html" title="Lich::Common::Markup (module)">Markup</a></span></span><span class='op'>::</span><span class='const'><span class='object_link'><a href="Common/Markup.html#DOWNSTREAM_TEXT_KEY-constant" title="Lich::Common::Markup::DOWNSTREAM_TEXT_KEY (constant)">DOWNSTREAM_TEXT_KEY</a></span></span><span class='rbracket'>]</span><span class='rparen'>)</span><span class='period'>.</span><span class='id identifier rubyid_is_a?'>is_a?</span><span class='lparen'>(</span><span class='const'>Array</span><span class='rparen'>)</span>
+      <span class='id identifier rubyid_decoded'>decoded</span>
+    <span class='kw'>else</span>
+      <span class='const'><span class='object_link'><a href="../Lich.html" title="Lich (module)">Lich</a></span></span><span class='op'>::</span><span class='const'><span class='object_link'><a href="Common.html" title="Lich::Common (module)">Common</a></span></span><span class='op'>::</span><span class='const'><span class='object_link'><a href="Common/Markup.html" title="Lich::Common::Markup (module)">Markup</a></span></span><span class='period'>.</span><span class='id identifier rubyid_strip_xml'><span class='object_link'><a href="Common/Markup.html#strip_xml-class_method" title="Lich::Common::Markup.strip_xml (method)">strip_xml</a></span></span><span class='lparen'>(</span><span class='id identifier rubyid_chunk'>chunk</span><span class='comma'>,</span> <span class='label'>type:</span> <span class='id identifier rubyid_strip_key'>strip_key</span><span class='rparen'>)</span><span class='period'>.</span><span class='id identifier rubyid_to_s'><span class='object_link'><a href="../String.html#to_s-instance_method" title="String#to_s (method)">to_s</a></span></span><span class='period'>.</span><span class='id identifier rubyid_split'>split</span><span class='lparen'>(</span><span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>\r\n</span><span class='tstring_end'>&quot;</span></span><span class='rparen'>)</span><span class='period'>.</span><span class='id identifier rubyid_reject'>reject</span><span class='lparen'>(</span><span class='op'>&amp;</span><span class='symbol'>:empty?</span><span class='rparen'>)</span>
+    <span class='kw'>end</span>
+  <span class='kw'>end</span>
+
+  <span class='id identifier rubyid_observer'>observer</span> <span class='op'>=</span> <span class='id identifier rubyid_proc'>proc</span> <span class='kw'>do</span> <span class='op'>|</span><span class='id identifier rubyid_chunk'>chunk</span><span class='op'>|</span>
+    <span class='id identifier rubyid_lock'>lock</span><span class='period'>.</span><span class='id identifier rubyid_synchronize'>synchronize</span> <span class='kw'>do</span>
+      <span class='id identifier rubyid_suppress_current'>suppress_current</span> <span class='op'>=</span> <span class='kw'>false</span>
+      <span class='kw'>if</span> <span class='qsymbols_beg'>%i[</span><span class='tstring_content'>waiting</span><span class='words_sep'> </span><span class='tstring_content'>capturing</span><span class='tstring_end'>]</span></span><span class='period'>.</span><span class='id identifier rubyid_include?'>include?</span><span class='lparen'>(</span><span class='id identifier rubyid_phase'>phase</span><span class='rparen'>)</span> <span class='op'>&amp;&amp;</span> <span class='const'>Process</span><span class='period'>.</span><span class='id identifier rubyid_clock_gettime'>clock_gettime</span><span class='lparen'>(</span><span class='const'>Process</span><span class='op'>::</span><span class='const'>CLOCK_MONOTONIC</span><span class='rparen'>)</span> <span class='op'>&gt;=</span> <span class='id identifier rubyid_deadline'>deadline</span>
+        <span class='comment'># Past the deadline nothing more is matched or hidden, and what
+</span>        <span class='comment'># arrives from here on stays in the script&#39;s buffer: mark the
+</span>        <span class='comment'># boundary after this string, keeping its lines. A reply that
+</span>        <span class='comment'># completed in time stays complete.
+</span>        <span class='kw'>begin</span>
+          <span class='id identifier rubyid_keep_after_end'>keep_after_end</span> <span class='op'>=</span> <span class='id identifier rubyid_buffered_lines'>buffered_lines</span><span class='period'>.</span><span class='id identifier rubyid_call'>call</span><span class='lparen'>(</span><span class='id identifier rubyid_chunk'>chunk</span><span class='rparen'>)</span><span class='period'>.</span><span class='id identifier rubyid_size'>size</span>
+        <span class='kw'>rescue</span> <span class='const'>StandardError</span>
+          <span class='id identifier rubyid_keep_after_end'>keep_after_end</span> <span class='op'>=</span> <span class='int'>0</span>
+        <span class='kw'>end</span>
+        <span class='id identifier rubyid_phase'>phase</span> <span class='op'>=</span> <span class='symbol'>:abandoned</span>
+        <span class='id identifier rubyid_script'>script</span><span class='op'>&amp;.</span><span class='id identifier rubyid_downstream_buffer'>downstream_buffer</span><span class='op'>&amp;.</span><span class='id identifier rubyid_push'>push</span><span class='lparen'>(</span><span class='id identifier rubyid_marker'>marker</span><span class='rparen'>)</span>
+        <span class='id identifier rubyid_marker_pushed'>marker_pushed</span> <span class='op'>=</span> <span class='kw'>true</span>
+        <span class='id identifier rubyid_done'>done</span> <span class='op'>&lt;&lt;</span> <span class='id identifier rubyid_phase'>phase</span>
+      <span class='kw'>end</span>
+      <span class='kw'>if</span> <span class='qsymbols_beg'>%i[</span><span class='tstring_content'>waiting</span><span class='words_sep'> </span><span class='tstring_content'>capturing</span><span class='tstring_end'>]</span></span><span class='period'>.</span><span class='id identifier rubyid_include?'>include?</span><span class='lparen'>(</span><span class='id identifier rubyid_phase'>phase</span><span class='rparen'>)</span>
+        <span class='kw'>begin</span>
+          <span class='id identifier rubyid_texts'>texts</span> <span class='op'>=</span> <span class='id identifier rubyid_buffered_lines'>buffered_lines</span><span class='period'>.</span><span class='id identifier rubyid_call'>call</span><span class='lparen'>(</span><span class='id identifier rubyid_chunk'>chunk</span><span class='rparen'>)</span>
+          <span class='id identifier rubyid_was_capturing'>was_capturing</span> <span class='op'>=</span> <span class='id identifier rubyid_phase'>phase</span> <span class='op'>==</span> <span class='symbol'>:capturing</span>
+          <span class='id identifier rubyid_in_reply'>in_reply</span> <span class='op'>=</span> <span class='kw'>false</span>
+          <span class='id identifier rubyid_texts'>texts</span><span class='period'>.</span><span class='id identifier rubyid_each_with_index'>each_with_index</span> <span class='kw'>do</span> <span class='op'>|</span><span class='id identifier rubyid_text'>text</span><span class='comma'>,</span> <span class='id identifier rubyid_index'>index</span><span class='op'>|</span>
+            <span class='kw'>next</span> <span class='kw'>unless</span> <span class='id identifier rubyid_advance'>advance</span><span class='period'>.</span><span class='id identifier rubyid_call'>call</span><span class='lparen'>(</span><span class='id identifier rubyid_text'>text</span><span class='rparen'>)</span>
+
+            <span class='id identifier rubyid_in_reply'>in_reply</span> <span class='op'>=</span> <span class='kw'>true</span>
+            <span class='id identifier rubyid_keep_after_end'>keep_after_end</span> <span class='op'>=</span> <span class='id identifier rubyid_texts'>texts</span><span class='period'>.</span><span class='id identifier rubyid_size'>size</span> <span class='op'>-</span> <span class='id identifier rubyid_index'>index</span> <span class='op'>-</span> <span class='int'>1</span> <span class='kw'>if</span> <span class='id identifier rubyid_phase'>phase</span> <span class='op'>==</span> <span class='symbol'>:done</span>
+          <span class='kw'>end</span>
+          <span class='comment'># Only after the start line&#39;s server string, as the start
+</span>          <span class='comment'># line itself is never ended by a prompt riding on it.
+</span>          <span class='id identifier rubyid_phase'>phase</span> <span class='op'>=</span> <span class='symbol'>:done</span> <span class='kw'>if</span> <span class='id identifier rubyid_markup_end'>markup_end</span> <span class='op'>&amp;&amp;</span> <span class='id identifier rubyid_was_capturing'>was_capturing</span> <span class='op'>&amp;&amp;</span> <span class='id identifier rubyid_phase'>phase</span> <span class='op'>==</span> <span class='symbol'>:capturing</span> <span class='op'>&amp;&amp;</span> <span class='id identifier rubyid_chunk'>chunk</span><span class='period'>.</span><span class='id identifier rubyid_chomp'>chomp</span><span class='period'>.</span><span class='id identifier rubyid_match?'>match?</span><span class='lparen'>(</span><span class='id identifier rubyid_end_pattern'>end_pattern</span><span class='rparen'>)</span>
+          <span class='id identifier rubyid_suppress_current'>suppress_current</span> <span class='op'>=</span> <span class='id identifier rubyid_quiet'>quiet</span> <span class='op'>&amp;&amp;</span> <span class='lparen'>(</span><span class='id identifier rubyid_was_capturing'>was_capturing</span> <span class='op'>||</span> <span class='id identifier rubyid_in_reply'>in_reply</span><span class='rparen'>)</span>
+        <span class='kw'>rescue</span> <span class='const'>StandardError</span> <span class='op'>=&gt;</span> <span class='id identifier rubyid_e'><span class='object_link'><a href="../top-level-namespace.html#e-instance_method" title="#e (method)">e</a></span></span>
+          <span class='const'><span class='object_link'><a href="../Lich.html" title="Lich (module)">Lich</a></span></span><span class='period'>.</span><span class='id identifier rubyid_log'><span class='object_link'><a href="../Lich.html#log-class_method" title="Lich.log (method)">log</a></span></span> <span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>error: Util.capture_command(</span><span class='embexpr_beg'>#{</span><span class='id identifier rubyid_command'>command</span><span class='period'>.</span><span class='id identifier rubyid_inspect'>inspect</span><span class='embexpr_end'>}</span><span class='tstring_content'>): </span><span class='embexpr_beg'>#{</span><span class='id identifier rubyid_e'><span class='object_link'><a href="../top-level-namespace.html#e-instance_method" title="#e (method)">e</a></span></span><span class='period'>.</span><span class='id identifier rubyid_class'>class</span><span class='embexpr_end'>}</span><span class='tstring_content'>: </span><span class='embexpr_beg'>#{</span><span class='id identifier rubyid_e'><span class='object_link'><a href="../top-level-namespace.html#e-instance_method" title="#e (method)">e</a></span></span><span class='period'>.</span><span class='id identifier rubyid_message'>message</span><span class='embexpr_end'>}</span><span class='tstring_end'>&quot;</span></span>
+          <span class='id identifier rubyid_phase'>phase</span> <span class='op'>=</span> <span class='symbol'>:error</span>
+          <span class='id identifier rubyid_keep_after_end'>keep_after_end</span> <span class='op'>=</span> <span class='int'>0</span>
+        <span class='kw'>end</span>
+        <span class='kw'>if</span> <span class='qsymbols_beg'>%i[</span><span class='tstring_content'>done</span><span class='words_sep'> </span><span class='tstring_content'>error</span><span class='tstring_end'>]</span></span><span class='period'>.</span><span class='id identifier rubyid_include?'>include?</span><span class='lparen'>(</span><span class='id identifier rubyid_phase'>phase</span><span class='rparen'>)</span>
+          <span class='comment'># Also on :error, so a waiting fput reads a line and returns.
+</span>          <span class='id identifier rubyid_script'>script</span><span class='op'>&amp;.</span><span class='id identifier rubyid_downstream_buffer'>downstream_buffer</span><span class='op'>&amp;.</span><span class='id identifier rubyid_push'>push</span><span class='lparen'>(</span><span class='id identifier rubyid_marker'>marker</span><span class='rparen'>)</span>
+          <span class='id identifier rubyid_marker_pushed'>marker_pushed</span> <span class='op'>=</span> <span class='kw'>true</span>
+          <span class='id identifier rubyid_done'>done</span> <span class='op'>&lt;&lt;</span> <span class='id identifier rubyid_phase'>phase</span>
+        <span class='kw'>end</span>
+      <span class='kw'>end</span>
+    <span class='kw'>end</span>
+    <span class='id identifier rubyid_chunk'>chunk</span>
+  <span class='kw'>end</span>
+
+  <span class='id identifier rubyid_suppressor'>suppressor</span> <span class='op'>=</span> <span class='id identifier rubyid_proc'>proc</span> <span class='kw'>do</span> <span class='op'>|</span><span class='id identifier rubyid_chunk'>chunk</span><span class='op'>|</span>
+    <span class='id identifier rubyid_suppress'>suppress</span> <span class='op'>=</span> <span class='id identifier rubyid_lock'>lock</span><span class='period'>.</span><span class='id identifier rubyid_synchronize'>synchronize</span> <span class='kw'>do</span>
+      <span class='id identifier rubyid_s'><span class='object_link'><a href="../top-level-namespace.html#s-instance_method" title="#s (method)">s</a></span></span> <span class='op'>=</span> <span class='id identifier rubyid_suppress_current'>suppress_current</span>
+      <span class='id identifier rubyid_suppress_current'>suppress_current</span> <span class='op'>=</span> <span class='kw'>false</span>
+      <span class='id identifier rubyid_settled'>settled</span><span class='period'>.</span><span class='id identifier rubyid_broadcast'>broadcast</span>
+      <span class='id identifier rubyid_s'><span class='object_link'><a href="../top-level-namespace.html#s-instance_method" title="#s (method)">s</a></span></span>
+    <span class='kw'>end</span>
+    <span class='id identifier rubyid_suppress'>suppress</span> <span class='op'>?</span> <span class='id identifier rubyid_preserve_quiet_state_tags'>preserve_quiet_state_tags</span><span class='lparen'>(</span><span class='id identifier rubyid_chunk'>chunk</span><span class='comma'>,</span> <span class='id identifier rubyid_hidden_streams'>hidden_streams</span><span class='rparen'>)</span> <span class='op'>:</span> <span class='id identifier rubyid_chunk'>chunk</span>
+  <span class='kw'>end</span>
+
+  <span class='kw'>if</span> <span class='id identifier rubyid_script'>script</span>
+    <span class='id identifier rubyid_save_script_silent'>save_script_silent</span> <span class='op'>=</span> <span class='id identifier rubyid_script'>script</span><span class='period'>.</span><span class='id identifier rubyid_silent'>silent</span>
+    <span class='id identifier rubyid_save_want_downstream'>save_want_downstream</span> <span class='op'>=</span> <span class='id identifier rubyid_script'>script</span><span class='period'>.</span><span class='id identifier rubyid_want_downstream'>want_downstream</span>
+    <span class='id identifier rubyid_save_want_downstream_xml'>save_want_downstream_xml</span> <span class='op'>=</span> <span class='id identifier rubyid_script'>script</span><span class='period'>.</span><span class='id identifier rubyid_want_downstream_xml'>want_downstream_xml</span>
+    <span class='id identifier rubyid_script'>script</span><span class='period'>.</span><span class='id identifier rubyid_silent'>silent</span> <span class='op'>=</span> <span class='id identifier rubyid_silent'>silent</span> <span class='kw'>unless</span> <span class='id identifier rubyid_silent'>silent</span><span class='period'>.</span><span class='id identifier rubyid_nil?'>nil?</span>
+    <span class='id identifier rubyid_script'>script</span><span class='period'>.</span><span class='id identifier rubyid_want_downstream'>want_downstream</span> <span class='op'>=</span> <span class='op'>!</span><span class='id identifier rubyid_usexml'>usexml</span>
+    <span class='id identifier rubyid_script'>script</span><span class='period'>.</span><span class='id identifier rubyid_want_downstream_xml'>want_downstream_xml</span> <span class='op'>=</span> <span class='id identifier rubyid_usexml'>usexml</span>
+  <span class='kw'>end</span>
+
+  <span class='id identifier rubyid_completed'>completed</span> <span class='op'>=</span> <span class='kw'>false</span>
+  <span class='kw'>begin</span>
+    <span class='const'>DownstreamHook</span><span class='period'>.</span><span class='id identifier rubyid_add'>add</span><span class='lparen'>(</span><span class='id identifier rubyid_name'>name</span><span class='comma'>,</span> <span class='id identifier rubyid_observer'>observer</span><span class='comma'>,</span> <span class='label'>persist:</span> <span class='kw'>false</span><span class='comma'>,</span> <span class='label'>priority:</span> <span class='const'><span class='object_link'><a href="#CAPTURE_OBSERVER_PRIORITY-constant" title="Lich::Util::CAPTURE_OBSERVER_PRIORITY (constant)">CAPTURE_OBSERVER_PRIORITY</a></span></span><span class='rparen'>)</span>
+    <span class='const'>DownstreamHook</span><span class='period'>.</span><span class='id identifier rubyid_add'>add</span><span class='lparen'>(</span><span class='tstring'><span class='tstring_beg'>&quot;</span><span class='embexpr_beg'>#{</span><span class='id identifier rubyid_name'>name</span><span class='embexpr_end'>}</span><span class='tstring_content'>-quiet</span><span class='tstring_end'>&quot;</span></span><span class='comma'>,</span> <span class='id identifier rubyid_suppressor'>suppressor</span><span class='comma'>,</span> <span class='label'>persist:</span> <span class='kw'>false</span><span class='comma'>,</span> <span class='label'>priority:</span> <span class='const'><span class='object_link'><a href="#CAPTURE_SUPPRESSOR_PRIORITY-constant" title="Lich::Util::CAPTURE_SUPPRESSOR_PRIORITY (constant)">CAPTURE_SUPPRESSOR_PRIORITY</a></span></span><span class='rparen'>)</span> <span class='kw'>if</span> <span class='id identifier rubyid_quiet'>quiet</span>
+
+    <span class='id identifier rubyid_remaining'>remaining</span> <span class='op'>=</span> <span class='tlambda'>-&gt;</span> <span class='tlambeg'>{</span> <span class='id identifier rubyid_deadline'>deadline</span> <span class='op'>-</span> <span class='const'>Process</span><span class='period'>.</span><span class='id identifier rubyid_clock_gettime'>clock_gettime</span><span class='lparen'>(</span><span class='const'>Process</span><span class='op'>::</span><span class='const'>CLOCK_MONOTONIC</span><span class='rparen'>)</span> <span class='rbrace'>}</span>
+    <span class='kw'>if</span> <span class='id identifier rubyid_use_fput'>use_fput</span> <span class='op'>&amp;&amp;</span> <span class='id identifier rubyid_script'>script</span>
+      <span class='comment'># fput calls on_send before every send, resends and &#39;stand&#39;
+</span>      <span class='comment'># included, after clearing the script&#39;s buffer. Restart the capture
+</span>      <span class='comment'># there: whatever it matched so far answered an earlier send. The
+</span>      <span class='comment'># game thread can complete that earlier capture between fput&#39;s
+</span>      <span class='comment'># clear and this restart, leaving its marker in the buffer; remove
+</span>      <span class='comment'># it, or fput would read it as the reply to the next send, and take
+</span>      <span class='comment'># a fresh marker. fput is not interrupted when the capture
+</span>      <span class='comment'># completes, so a refusal that matched cannot cancel the resend.
+</span>      <span class='comment'># suppress_current is left for the suppressor of the chunk in
+</span>      <span class='comment'># flight, which may be the refusal itself.
+</span>      <span class='id identifier rubyid_restart'>restart</span> <span class='op'>=</span> <span class='id identifier rubyid_lambda'>lambda</span> <span class='kw'>do</span> <span class='op'>|</span><span class='id identifier rubyid__sent'>_sent</span><span class='op'>|</span>
+        <span class='id identifier rubyid_lock'>lock</span><span class='period'>.</span><span class='id identifier rubyid_synchronize'>synchronize</span> <span class='kw'>do</span>
+          <span class='kw'>next</span> <span class='kw'>if</span> <span class='qsymbols_beg'>%i[</span><span class='tstring_content'>error</span><span class='words_sep'> </span><span class='tstring_content'>abandoned</span><span class='tstring_end'>]</span></span><span class='period'>.</span><span class='id identifier rubyid_include?'>include?</span><span class='lparen'>(</span><span class='id identifier rubyid_phase'>phase</span><span class='rparen'>)</span>
+
+          <span class='id identifier rubyid_stale'>stale</span> <span class='op'>=</span> <span class='id identifier rubyid_marker'>marker</span>
+          <span class='id identifier rubyid_script'>script</span><span class='period'>.</span><span class='id identifier rubyid_downstream_buffer'>downstream_buffer</span><span class='period'>.</span><span class='id identifier rubyid_delete_if'>delete_if</span> <span class='lbrace'>{</span> <span class='op'>|</span><span class='id identifier rubyid_line'>line</span><span class='op'>|</span> <span class='id identifier rubyid_line'>line</span><span class='period'>.</span><span class='id identifier rubyid_equal?'>equal?</span><span class='lparen'>(</span><span class='id identifier rubyid_stale'>stale</span><span class='rparen'>)</span> <span class='rbrace'>}</span>
+          <span class='id identifier rubyid_phase'>phase</span> <span class='op'>=</span> <span class='symbol'>:waiting</span>
+          <span class='id identifier rubyid_lines'>lines</span><span class='period'>.</span><span class='id identifier rubyid_clear'>clear</span>
+          <span class='id identifier rubyid_keep_after_end'>keep_after_end</span> <span class='op'>=</span> <span class='int'>0</span>
+          <span class='id identifier rubyid_marker_pushed'>marker_pushed</span> <span class='op'>=</span> <span class='kw'>false</span>
+          <span class='id identifier rubyid_marker'>marker</span> <span class='op'>=</span> <span class='const'><span class='object_link'><a href="#CAPTURE_END_MARKER-constant" title="Lich::Util::CAPTURE_END_MARKER (constant)">CAPTURE_END_MARKER</a></span></span><span class='period'>.</span><span class='id identifier rubyid_dup'>dup</span>
+          <span class='id identifier rubyid_done'>done</span><span class='period'>.</span><span class='id identifier rubyid_clear'>clear</span>
+          <span class='gvar'>$strip_xml_multiline</span><span class='op'>&amp;.</span><span class='id identifier rubyid_delete'>delete</span><span class='lparen'>(</span><span class='id identifier rubyid_strip_key'>strip_key</span><span class='rparen'>)</span>
+        <span class='kw'>end</span>
+      <span class='kw'>end</span>
+      <span class='id identifier rubyid_sent'>sent</span> <span class='op'>=</span> <span class='id identifier rubyid_fput'><span class='object_link'><a href="../top-level-namespace.html#fput-instance_method" title="#fput (method)">fput</a></span></span><span class='lparen'>(</span><span class='id identifier rubyid_command'>command</span><span class='comma'>,</span> <span class='label'>timeout:</span> <span class='lbracket'>[</span><span class='id identifier rubyid_remaining'>remaining</span><span class='period'>.</span><span class='id identifier rubyid_call'>call</span><span class='comma'>,</span> <span class='float'>0.001</span><span class='rbracket'>]</span><span class='period'>.</span><span class='id identifier rubyid_max'>max</span><span class='comma'>,</span> <span class='label'>interrupt:</span> <span class='tlambda'>-&gt;</span> <span class='tlambeg'>{</span> <span class='id identifier rubyid_remaining'>remaining</span><span class='period'>.</span><span class='id identifier rubyid_call'>call</span> <span class='op'>&lt;=</span> <span class='int'>0</span> <span class='rbrace'>}</span><span class='comma'>,</span>
+                           <span class='label'>on_send:</span> <span class='id identifier rubyid_restart'>restart</span><span class='comma'>,</span> <span class='label'>failures:</span> <span class='symbol'>:symbol</span><span class='rparen'>)</span>
+      <span class='comment'># Out of time before fput saw a reply to its last send (a roundtime
+</span>      <span class='comment'># longer than the timeout): anything captured answered a refusal.
+</span>      <span class='comment'># Its marker goes too, so cleanup removes everything up to now,
+</span>      <span class='comment'># unless the marker is the deadline boundary the observer set.
+</span>      <span class='kw'>if</span> <span class='id identifier rubyid_sent'>sent</span> <span class='op'>==</span> <span class='symbol'>:interrupted</span>
+        <span class='id identifier rubyid_lock'>lock</span><span class='period'>.</span><span class='id identifier rubyid_synchronize'>synchronize</span> <span class='kw'>do</span>
+          <span class='kw'>unless</span> <span class='id identifier rubyid_phase'>phase</span> <span class='op'>==</span> <span class='symbol'>:error</span>
+            <span class='kw'>unless</span> <span class='id identifier rubyid_phase'>phase</span> <span class='op'>==</span> <span class='symbol'>:abandoned</span>
+              <span class='id identifier rubyid_stale'>stale</span> <span class='op'>=</span> <span class='id identifier rubyid_marker'>marker</span>
+              <span class='id identifier rubyid_script'>script</span><span class='period'>.</span><span class='id identifier rubyid_downstream_buffer'>downstream_buffer</span><span class='period'>.</span><span class='id identifier rubyid_delete_if'>delete_if</span> <span class='lbrace'>{</span> <span class='op'>|</span><span class='id identifier rubyid_line'>line</span><span class='op'>|</span> <span class='id identifier rubyid_line'>line</span><span class='period'>.</span><span class='id identifier rubyid_equal?'>equal?</span><span class='lparen'>(</span><span class='id identifier rubyid_stale'>stale</span><span class='rparen'>)</span> <span class='rbrace'>}</span>
+              <span class='id identifier rubyid_keep_after_end'>keep_after_end</span> <span class='op'>=</span> <span class='int'>0</span>
+              <span class='id identifier rubyid_marker_pushed'>marker_pushed</span> <span class='op'>=</span> <span class='kw'>false</span>
+            <span class='kw'>end</span>
+            <span class='id identifier rubyid_lines'>lines</span><span class='period'>.</span><span class='id identifier rubyid_clear'>clear</span>
+            <span class='id identifier rubyid_done'>done</span><span class='period'>.</span><span class='id identifier rubyid_clear'>clear</span>
+            <span class='id identifier rubyid_phase'>phase</span> <span class='op'>=</span> <span class='symbol'>:abandoned</span>
+          <span class='kw'>end</span>
+        <span class='kw'>end</span>
+      <span class='kw'>end</span>
+    <span class='kw'>else</span>
+      <span class='id identifier rubyid_put'><span class='object_link'><a href="../top-level-namespace.html#put-instance_method" title="#put (method)">put</a></span></span><span class='lparen'>(</span><span class='id identifier rubyid_command'>command</span><span class='rparen'>)</span>
+    <span class='kw'>end</span>
+    <span class='comment'># A guarded script is checked for cancellation while it waits, as
+</span>    <span class='comment'># Script#gets does; anything it raises reaches the ensure below.
+</span>    <span class='id identifier rubyid_guarded'>guarded</span> <span class='op'>=</span> <span class='id identifier rubyid_script'>script</span><span class='period'>.</span><span class='id identifier rubyid_respond_to?'>respond_to?</span><span class='lparen'>(</span><span class='symbol'>:execution_guard_active?</span><span class='rparen'>)</span> <span class='op'>&amp;&amp;</span> <span class='id identifier rubyid_script'>script</span><span class='period'>.</span><span class='id identifier rubyid_execution_guard_active?'>execution_guard_active?</span>
+    <span class='id identifier rubyid_outcome'>outcome</span> <span class='op'>=</span> <span class='kw'>nil</span>
+    <span class='id identifier rubyid_loop'>loop</span> <span class='kw'>do</span>
+      <span class='id identifier rubyid_script'>script</span><span class='period'>.</span><span class='id identifier rubyid_check_execution_guard!'>check_execution_guard!</span> <span class='kw'>if</span> <span class='id identifier rubyid_guarded'>guarded</span>
+      <span class='id identifier rubyid_left'>left</span> <span class='op'>=</span> <span class='lbracket'>[</span><span class='id identifier rubyid_remaining'>remaining</span><span class='period'>.</span><span class='id identifier rubyid_call'>call</span><span class='comma'>,</span> <span class='int'>0</span><span class='rbracket'>]</span><span class='period'>.</span><span class='id identifier rubyid_max'>max</span>
+      <span class='id identifier rubyid_outcome'>outcome</span> <span class='op'>=</span> <span class='id identifier rubyid_done'>done</span><span class='period'>.</span><span class='id identifier rubyid_pop'>pop</span><span class='lparen'>(</span><span class='label'>timeout:</span> <span class='id identifier rubyid_guarded'>guarded</span> <span class='op'>?</span> <span class='lbracket'>[</span><span class='id identifier rubyid_left'>left</span><span class='comma'>,</span> <span class='id identifier rubyid_script'>script</span><span class='period'>.</span><span class='id identifier rubyid_class'>class</span><span class='op'>::</span><span class='const'>EXECUTION_GUARD_POLL_INTERVAL</span><span class='rbracket'>]</span><span class='period'>.</span><span class='id identifier rubyid_min'>min</span> <span class='op'>:</span> <span class='id identifier rubyid_left'>left</span><span class='rparen'>)</span>
+      <span class='kw'>break</span> <span class='kw'>if</span> <span class='id identifier rubyid_outcome'>outcome</span> <span class='op'>||</span> <span class='id identifier rubyid_remaining'>remaining</span><span class='period'>.</span><span class='id identifier rubyid_call'>call</span> <span class='op'>&lt;=</span> <span class='int'>0</span>
+    <span class='kw'>end</span>
+    <span class='id identifier rubyid_completed'>completed</span> <span class='op'>=</span> <span class='id identifier rubyid_outcome'>outcome</span> <span class='op'>==</span> <span class='symbol'>:done</span>
+  <span class='kw'>ensure</span>
+    <span class='kw'>begin</span>
+      <span class='kw'>if</span> <span class='id identifier rubyid_quiet'>quiet</span>
+        <span class='comment'># The observer releases this thread from the top of the hook
+</span>        <span class='comment'># chain; give the suppressor at the bottom up to
+</span>        <span class='comment'># CAPTURE_QUIET_SETTLE to hide the line the observer flagged.
+</span>        <span class='id identifier rubyid_settle_until'>settle_until</span> <span class='op'>=</span> <span class='const'>Process</span><span class='period'>.</span><span class='id identifier rubyid_clock_gettime'>clock_gettime</span><span class='lparen'>(</span><span class='const'>Process</span><span class='op'>::</span><span class='const'>CLOCK_MONOTONIC</span><span class='rparen'>)</span> <span class='op'>+</span> <span class='const'><span class='object_link'><a href="#CAPTURE_QUIET_SETTLE-constant" title="Lich::Util::CAPTURE_QUIET_SETTLE (constant)">CAPTURE_QUIET_SETTLE</a></span></span>
+        <span class='id identifier rubyid_lock'>lock</span><span class='period'>.</span><span class='id identifier rubyid_synchronize'>synchronize</span> <span class='kw'>do</span>
+          <span class='kw'>while</span> <span class='id identifier rubyid_suppress_current'>suppress_current</span> <span class='op'>&amp;&amp;</span> <span class='lparen'>(</span><span class='id identifier rubyid_left'>left</span> <span class='op'>=</span> <span class='id identifier rubyid_settle_until'>settle_until</span> <span class='op'>-</span> <span class='const'>Process</span><span class='period'>.</span><span class='id identifier rubyid_clock_gettime'>clock_gettime</span><span class='lparen'>(</span><span class='const'>Process</span><span class='op'>::</span><span class='const'>CLOCK_MONOTONIC</span><span class='rparen'>)</span><span class='rparen'>)</span><span class='period'>.</span><span class='id identifier rubyid_positive?'>positive?</span>
+            <span class='id identifier rubyid_settled'>settled</span><span class='period'>.</span><span class='id identifier rubyid_wait'>wait</span><span class='lparen'>(</span><span class='id identifier rubyid_lock'>lock</span><span class='comma'>,</span> <span class='id identifier rubyid_left'>left</span><span class='rparen'>)</span>
+          <span class='kw'>end</span>
+        <span class='kw'>end</span>
+      <span class='kw'>end</span>
+    <span class='kw'>ensure</span>
+      <span class='comment'># Runs however the settle wait ends, an interrupt included.
+</span>      <span class='const'>DownstreamHook</span><span class='period'>.</span><span class='id identifier rubyid_remove'>remove</span><span class='lparen'>(</span><span class='id identifier rubyid_name'>name</span><span class='rparen'>)</span>
+      <span class='const'>DownstreamHook</span><span class='period'>.</span><span class='id identifier rubyid_remove'>remove</span><span class='lparen'>(</span><span class='tstring'><span class='tstring_beg'>&quot;</span><span class='embexpr_beg'>#{</span><span class='id identifier rubyid_name'>name</span><span class='embexpr_end'>}</span><span class='tstring_content'>-quiet</span><span class='tstring_end'>&quot;</span></span><span class='rparen'>)</span>
+      <span class='id identifier rubyid_push_marker'>push_marker</span> <span class='op'>=</span> <span class='kw'>false</span>
+      <span class='id identifier rubyid_status'>status</span> <span class='op'>=</span> <span class='id identifier rubyid_lock'>lock</span><span class='period'>.</span><span class='id identifier rubyid_synchronize'>synchronize</span> <span class='kw'>do</span>
+        <span class='comment'># The reply may have completed in the instant the wait timed out.
+</span>        <span class='id identifier rubyid_completed'>completed</span> <span class='op'>||=</span> <span class='id identifier rubyid_phase'>phase</span> <span class='op'>==</span> <span class='symbol'>:done</span>
+        <span class='id identifier rubyid_failed'>failed</span> <span class='op'>=</span> <span class='id identifier rubyid_phase'>phase</span> <span class='op'>==</span> <span class='symbol'>:error</span>
+        <span class='id identifier rubyid_phase'>phase</span> <span class='op'>=</span> <span class='symbol'>:abandoned</span> <span class='kw'>unless</span> <span class='id identifier rubyid_completed'>completed</span>
+        <span class='id identifier rubyid_suppress_current'>suppress_current</span> <span class='op'>=</span> <span class='kw'>false</span>
+        <span class='comment'># With the phase settled, the observer pushes no more markers.
+</span>        <span class='id identifier rubyid_push_marker'>push_marker</span> <span class='op'>=</span> <span class='op'>!</span><span class='id identifier rubyid_marker_pushed'>marker_pushed</span>
+        <span class='id identifier rubyid_marker_pushed'>marker_pushed</span> <span class='op'>=</span> <span class='kw'>true</span>
+        <span class='kw'>if</span> <span class='id identifier rubyid_completed'>completed</span> <span class='kw'>then</span> <span class='symbol'>:complete</span>
+        <span class='kw'>elsif</span> <span class='id identifier rubyid_failed'>failed</span> <span class='kw'>then</span> <span class='symbol'>:error</span>
+        <span class='kw'>elsif</span> <span class='id identifier rubyid_lines'>lines</span><span class='period'>.</span><span class='id identifier rubyid_empty?'>empty?</span> <span class='kw'>then</span> <span class='symbol'>:no_start</span>
+        <span class='kw'>else</span> <span class='symbol'>:no_end</span>
+        <span class='kw'>end</span>
+      <span class='kw'>end</span>
+      <span class='gvar'>$strip_xml_multiline</span><span class='op'>&amp;.</span><span class='id identifier rubyid_delete'>delete</span><span class='lparen'>(</span><span class='id identifier rubyid_strip_key'>strip_key</span><span class='rparen'>)</span>
+      <span class='kw'>if</span> <span class='id identifier rubyid_script'>script</span>
+        <span class='kw'>begin</span>
+          <span class='comment'># Consume the reply from the script&#39;s own buffer, as the old
+</span>          <span class='comment'># get-loop did: atomically through the marker, keeping the
+</span>          <span class='comment'># lines counted in keep_after_end. The observer pushed it after
+</span>          <span class='comment'># the end line, or after the first string past the deadline;
+</span>          <span class='comment'># with neither, it goes on now and everything before it is
+</span>          <span class='comment'># removed. If the marker was evicted at capacity, what it
+</span>          <span class='comment'># bounded went with it and what remains came after it, so
+</span>          <span class='comment'># nothing is removed.
+</span>          <span class='id identifier rubyid_script'>script</span><span class='period'>.</span><span class='id identifier rubyid_downstream_buffer'>downstream_buffer</span><span class='period'>.</span><span class='id identifier rubyid_push'>push</span><span class='lparen'>(</span><span class='id identifier rubyid_marker'>marker</span><span class='rparen'>)</span> <span class='kw'>if</span> <span class='id identifier rubyid_push_marker'>push_marker</span>
+          <span class='id identifier rubyid_script'>script</span><span class='period'>.</span><span class='id identifier rubyid_downstream_buffer'>downstream_buffer</span><span class='period'>.</span><span class='id identifier rubyid_shift_through'>shift_through</span><span class='lparen'>(</span><span class='id identifier rubyid_marker'>marker</span><span class='comma'>,</span> <span class='label'>keep:</span> <span class='id identifier rubyid_keep_after_end'>keep_after_end</span><span class='rparen'>)</span>
+        <span class='kw'>ensure</span>
+          <span class='id identifier rubyid_script'>script</span><span class='period'>.</span><span class='id identifier rubyid_silent'>silent</span> <span class='op'>=</span> <span class='id identifier rubyid_save_script_silent'>save_script_silent</span> <span class='kw'>unless</span> <span class='id identifier rubyid_silent'>silent</span><span class='period'>.</span><span class='id identifier rubyid_nil?'>nil?</span>
+          <span class='id identifier rubyid_script'>script</span><span class='period'>.</span><span class='id identifier rubyid_want_downstream'>want_downstream</span> <span class='op'>=</span> <span class='id identifier rubyid_save_want_downstream'>save_want_downstream</span>
+          <span class='id identifier rubyid_script'>script</span><span class='period'>.</span><span class='id identifier rubyid_want_downstream_xml'>want_downstream_xml</span> <span class='op'>=</span> <span class='id identifier rubyid_save_want_downstream_xml'>save_want_downstream_xml</span>
+        <span class='kw'>end</span>
+      <span class='kw'>end</span>
+    <span class='kw'>end</span>
+  <span class='kw'>end</span>
+  <span class='const'><span class='object_link'><a href="Util/CommandCapture.html" title="Lich::Util::CommandCapture (class)">CommandCapture</a></span></span><span class='period'>.</span><span class='id identifier rubyid_new'>new</span><span class='lparen'>(</span><span class='label'>lines:</span> <span class='id identifier rubyid_lock'>lock</span><span class='period'>.</span><span class='id identifier rubyid_synchronize'>synchronize</span> <span class='lbrace'>{</span> <span class='id identifier rubyid_lines'>lines</span><span class='period'>.</span><span class='id identifier rubyid_dup'>dup</span> <span class='rbrace'>}</span><span class='comma'>,</span> <span class='label'>status:</span> <span class='id identifier rubyid_status'>status</span><span class='rparen'>)</span>
 <span class='kw'>end</span></pre>
     </td>
   </tr>
@@ -668,64 +1536,64 @@ or values that are not TrueClass/FalseClass.</p></div>
       <pre class="lines">
 
 
-342
-343
-344
-345
-346
-347
-348
-349
-350
-351
-352
-353
-354
-355
-356
-357
-358
-359
-360
-361
-362
-363
-364
-365
-366
-367
-368
-369
-370
-371
-372
-373
-374
-375
-376
-377
-378
-379
-380
-381
-382
-383
-384
-385
-386
-387
-388
-389
-390
-391</pre>
+693
+694
+695
+696
+697
+698
+699
+700
+701
+702
+703
+704
+705
+706
+707
+708
+709
+710
+711
+712
+713
+714
+715
+716
+717
+718
+719
+720
+721
+722
+723
+724
+725
+726
+727
+728
+729
+730
+731
+732
+733
+734
+735
+736
+737
+738
+739
+740
+741
+742</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'documented/util/util.rb', line 342</span>
+      <pre class="code"><span class="info file"># File 'documented/util/util.rb', line 693</span>
 
 <span class='kw'>def</span> <span class='kw'>self</span><span class='period'>.</span><span class='id identifier rubyid_install_gem_requirements'>install_gem_requirements</span><span class='lparen'>(</span><span class='id identifier rubyid_gems_to_install'>gems_to_install</span><span class='comma'>,</span> <span class='label'>user_install:</span> <span class='kw'>false</span><span class='rparen'>)</span>
   <span class='id identifier rubyid_raise'>raise</span> <span class='const'>ArgumentError</span><span class='comma'>,</span> <span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>install_gem_requirements must be passed a Hash</span><span class='tstring_end'>&quot;</span></span> <span class='kw'>unless</span> <span class='id identifier rubyid_gems_to_install'>gems_to_install</span><span class='period'>.</span><span class='id identifier rubyid_is_a?'>is_a?</span><span class='lparen'>(</span><span class='const'><span class='object_link'><a href="../Hash.html" title="Hash (class)">Hash</a></span></span><span class='rparen'>)</span>
-  <span class='id identifier rubyid_require'>require</span> <span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>rubygems</span><span class='tstring_end'>&quot;</span></span>
-  <span class='id identifier rubyid_require'>require</span> <span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>rubygems/dependency_installer</span><span class='tstring_end'>&quot;</span></span>
+  <span class='id identifier rubyid_require'><span class='object_link'><a href="Common/ScriptScope/Gtk/RequireBoundary/Loaders.html#require-instance_method" title="Lich::Common::ScriptScope::Gtk::RequireBoundary::Loaders#require (method)">require</a></span></span> <span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>rubygems</span><span class='tstring_end'>&quot;</span></span>
+  <span class='id identifier rubyid_require'><span class='object_link'><a href="Common/ScriptScope/Gtk/RequireBoundary/Loaders.html#require-instance_method" title="Lich::Common::ScriptScope::Gtk::RequireBoundary::Loaders#require (method)">require</a></span></span> <span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>rubygems/dependency_installer</span><span class='tstring_end'>&quot;</span></span>
   <span class='id identifier rubyid_installer'>installer</span> <span class='op'>=</span> <span class='const'>Gem</span><span class='op'>::</span><span class='const'>DependencyInstaller</span><span class='period'>.</span><span class='id identifier rubyid_new'>new</span><span class='lparen'>(</span><span class='lbrace'>{</span> <span class='symbol'>:user_install</span> <span class='op'>=&gt;</span> <span class='id identifier rubyid_user_install'>user_install</span><span class='comma'>,</span> <span class='symbol'>:document</span> <span class='op'>=&gt;</span> <span class='kw'>nil</span> <span class='rbrace'>}</span><span class='rparen'>)</span>
   <span class='id identifier rubyid_installed_gems'>installed_gems</span> <span class='op'>=</span> <span class='const'>Gem</span><span class='op'>::</span><span class='const'>Specification</span><span class='period'>.</span><span class='id identifier rubyid_map'>map</span> <span class='lbrace'>{</span> <span class='op'>|</span><span class='id identifier rubyid_gem'>gem</span><span class='op'>|</span> <span class='id identifier rubyid_gem'>gem</span><span class='period'>.</span><span class='id identifier rubyid_name'>name</span> <span class='rbrace'>}</span><span class='period'>.</span><span class='id identifier rubyid_sort'>sort</span><span class='period'>.</span><span class='id identifier rubyid_uniq'>uniq</span>
   <span class='id identifier rubyid_failed_gems'>failed_gems</span> <span class='op'>=</span> <span class='lbracket'>[</span><span class='rbracket'>]</span>
@@ -754,7 +1622,7 @@ or values that are not TrueClass/FalseClass.</p></div>
         <span class='id identifier rubyid_respond'><span class='object_link'><a href="../top-level-namespace.html#respond-instance_method" title="#respond (method)">respond</a></span></span><span class='lparen'>(</span><span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>--- Lich: Done installing &#39;</span><span class='embexpr_beg'>#{</span><span class='id identifier rubyid_gem_name'>gem_name</span><span class='embexpr_end'>}</span><span class='tstring_content'>&#39; gem!</span><span class='tstring_end'>&quot;</span></span><span class='rparen'>)</span> <span class='kw'>if</span> <span class='kw'>defined?</span><span class='lparen'>(</span><span class='const'>Script</span><span class='rparen'>)</span>
         <span class='const'><span class='object_link'><a href="../Lich.html" title="Lich (module)">Lich</a></span></span><span class='period'>.</span><span class='id identifier rubyid_log'><span class='object_link'><a href="../Lich.html#log-class_method" title="Lich.log (method)">log</a></span></span><span class='lparen'>(</span><span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>--- Lich: Done installing &#39;</span><span class='embexpr_beg'>#{</span><span class='id identifier rubyid_gem_name'>gem_name</span><span class='embexpr_end'>}</span><span class='tstring_content'>&#39; gem!</span><span class='tstring_end'>&quot;</span></span><span class='rparen'>)</span>
       <span class='kw'>end</span>
-      <span class='id identifier rubyid_require'>require</span> <span class='id identifier rubyid_gem_name'>gem_name</span> <span class='kw'>if</span> <span class='id identifier rubyid_should_require'>should_require</span>
+      <span class='id identifier rubyid_require'><span class='object_link'><a href="Common/ScriptScope/Gtk/RequireBoundary/Loaders.html#require-instance_method" title="Lich::Common::ScriptScope::Gtk::RequireBoundary::Loaders#require (method)">require</a></span></span> <span class='id identifier rubyid_gem_name'>gem_name</span> <span class='kw'>if</span> <span class='id identifier rubyid_should_require'>should_require</span>
     <span class='kw'>rescue</span> <span class='const'>LoadError</span><span class='comma'>,</span> <span class='const'>StandardError</span>
       <span class='id identifier rubyid_respond'><span class='object_link'><a href="../top-level-namespace.html#respond-instance_method" title="#respond (method)">respond</a></span></span><span class='lparen'>(</span><span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>--- Lich: error: Failed to install/require Ruby gem: </span><span class='embexpr_beg'>#{</span><span class='id identifier rubyid_gem_name'>gem_name</span><span class='embexpr_end'>}</span><span class='tstring_end'>&quot;</span></span><span class='rparen'>)</span> <span class='kw'>if</span> <span class='kw'>defined?</span><span class='lparen'>(</span><span class='const'>Script</span><span class='rparen'>)</span>
       <span class='id identifier rubyid_respond'><span class='object_link'><a href="../top-level-namespace.html#respond-instance_method" title="#respond (method)">respond</a></span></span><span class='lparen'>(</span><span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>--- Lich: error: </span><span class='embexpr_beg'>#{</span><span class='gvar'>$!</span><span class='embexpr_end'>}</span><span class='tstring_end'>&quot;</span></span><span class='rparen'>)</span> <span class='kw'>if</span> <span class='kw'>defined?</span><span class='lparen'>(</span><span class='const'>Script</span><span class='rparen'>)</span>
@@ -788,7 +1656,9 @@ or values that are not TrueClass/FalseClass.</p></div>
   
 </h3><div class="docstring">
   <div class="discussion">
-    <p>Issues a command to the game and captures output between start and end patterns.</p>
+    <p>Issues a command and returns its captured reply lines. See
+<span class='object_link'><a href="#capture_command-class_method" title="Lich::Util.capture_command (method)">capture_command</a></span> for the matching rules; use that method directly to
+tell a complete reply from a timed-out one.</p>
 
   </div>
 </div>
@@ -806,7 +1676,7 @@ or values that are not TrueClass/FalseClass.</p></div>
       
       
         &mdash;
-        <div class='inline'><p>The command to send.</p></div>
+        <div class='inline'><p>the command to send</p></div>
       
     </li>
   
@@ -820,7 +1690,7 @@ or values that are not TrueClass/FalseClass.</p></div>
       
       
         &mdash;
-        <div class='inline'><p>Pattern marking the start of output capture.</p></div>
+        <div class='inline'><p>marks the first line of the reply</p></div>
       
     </li>
   
@@ -836,7 +1706,8 @@ or values that are not TrueClass/FalseClass.</p></div>
       
       
         &mdash;
-        <div class='inline'><p>Pattern marking the end of output capture. Defaults to /&lt;prompt/. Use :ignore for single-line capture.</p></div>
+        <div class='inline'><p>marks the last line of the reply;
+:ignore captures the start line only</p></div>
       
     </li>
   
@@ -852,7 +1723,9 @@ or values that are not TrueClass/FalseClass.</p></div>
       
       
         &mdash;
-        <div class='inline'><p>Whether to include the end line in the result. Defaults to true.</p></div>
+        <div class='inline'><p>whether a separate end line is kept in the
+result (a start line that is also the end line is always kept; a
+text-mode capture that ends on a markup-only string has no end line)</p></div>
       
     </li>
   
@@ -861,14 +1734,16 @@ or values that are not TrueClass/FalseClass.</p></div>
         <span class='name'>timeout</span>
       
       
-        <span class='type'>(<tt>Integer</tt>)</span>
+        <span class='type'>(<tt><span class='object_link'><a href="../Numeric.html" title="Numeric (class)">Numeric</a></span></tt>, <tt>nil</tt>)</span>
       
       
         <em class="default">(defaults to: <tt>5</tt>)</em>
       
       
         &mdash;
-        <div class='inline'><p>Timeout in seconds for the command. Defaults to 5.</p></div>
+        <div class='inline'><p>seconds to wait for the whole reply; 0 or
+nil returns at once with an empty result (the command is still sent,
+and its reply stays in the script's buffer)</p></div>
       
     </li>
   
@@ -884,7 +1759,8 @@ or values that are not TrueClass/FalseClass.</p></div>
       
       
         &mdash;
-        <div class='inline'><p>Whether to silence script output. Defaults to nil (no change).</p></div>
+        <div class='inline'><p>the script's silent flag for the duration
+(nil: unchanged)</p></div>
       
     </li>
   
@@ -900,7 +1776,7 @@ or values that are not TrueClass/FalseClass.</p></div>
       
       
         &mdash;
-        <div class='inline'><p>Whether to use XML downstream. Defaults to true.</p></div>
+        <div class='inline'><p>match and return raw XML (true) or stripped text</p></div>
       
     </li>
   
@@ -916,7 +1792,9 @@ or values that are not TrueClass/FalseClass.</p></div>
       
       
         &mdash;
-        <div class='inline'><p>If true, suppresses output of lines to FE starting with the start_pattern and ending with the end_pattern. Defaults to false.</p></div>
+        <div class='inline'><p>hide the reply, start through end line, from the
+frontend (formatting tags on hidden lines are still forwarded, and
+stream tags where needed to keep the frontend's stream nesting matched)</p></div>
       
     </li>
   
@@ -932,7 +1810,7 @@ or values that are not TrueClass/FalseClass.</p></div>
       
       
         &mdash;
-        <div class='inline'><p>If true, uses fput to send the command; otherwise uses put. Defaults to true.</p></div>
+        <div class='inline'><p>send with fput (true) or put</p></div>
       
     </li>
   
@@ -949,7 +1827,7 @@ or values that are not TrueClass/FalseClass.</p></div>
       
       
         &mdash;
-        <div class='inline'><p>Lines of output captured between start and end patterns.</p></div>
+        <div class='inline'><p>the captured lines (partial or empty on timeout)</p></div>
       
     </li>
   
@@ -961,147 +1839,17 @@ or values that are not TrueClass/FalseClass.</p></div>
       <pre class="lines">
 
 
-156
-157
-158
-159
-160
-161
-162
-163
-164
-165
-166
-167
-168
-169
-170
-171
-172
-173
-174
-175
-176
-177
-178
-179
-180
-181
-182
-183
-184
-185
-186
-187
-188
-189
-190
-191
-192
-193
-194
-195
-196
-197
-198
-199
-200
-201
-202
-203
-204
-205
-206
-207
-208
-209
-210
-211
-212
-213
-214
-215
-216
-217
-218
-219
-220
-221
-222
-223
-224</pre>
+575
+576
+577
+578</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'documented/util/util.rb', line 156</span>
+      <pre class="code"><span class="info file"># File 'documented/util/util.rb', line 575</span>
 
 <span class='kw'>def</span> <span class='kw'>self</span><span class='period'>.</span><span class='id identifier rubyid_issue_command'>issue_command</span><span class='lparen'>(</span><span class='id identifier rubyid_command'>command</span><span class='comma'>,</span> <span class='id identifier rubyid_start_pattern'>start_pattern</span><span class='comma'>,</span> <span class='id identifier rubyid_end_pattern'>end_pattern</span> <span class='op'>=</span> <span class='tstring'><span class='regexp_beg'>/</span><span class='tstring_content'>&lt;prompt</span><span class='regexp_end'>/</span></span><span class='comma'>,</span> <span class='label'>include_end:</span> <span class='kw'>true</span><span class='comma'>,</span> <span class='label'>timeout:</span> <span class='int'>5</span><span class='comma'>,</span> <span class='label'>silent:</span> <span class='kw'>nil</span><span class='comma'>,</span> <span class='label'>usexml:</span> <span class='kw'>true</span><span class='comma'>,</span> <span class='label'>quiet:</span> <span class='kw'>false</span><span class='comma'>,</span> <span class='label'>use_fput:</span> <span class='kw'>true</span><span class='rparen'>)</span>
-  <span class='id identifier rubyid_result'>result</span> <span class='op'>=</span> <span class='lbracket'>[</span><span class='rbracket'>]</span>
-  <span class='id identifier rubyid_name'>name</span> <span class='op'>=</span> <span class='kw'>self</span><span class='period'>.</span><span class='id identifier rubyid_anon_hook'>anon_hook</span>
-  <span class='id identifier rubyid_filter'>filter</span> <span class='op'>=</span> <span class='kw'>false</span>
-  <span class='id identifier rubyid_ignore_end'>ignore_end</span> <span class='op'>=</span> <span class='id identifier rubyid_end_pattern'>end_pattern</span><span class='period'>.</span><span class='id identifier rubyid_eql?'>eql?</span><span class='lparen'>(</span><span class='symbol'>:ignore</span><span class='rparen'>)</span>
-
-  <span class='id identifier rubyid_save_script_silent'>save_script_silent</span> <span class='op'>=</span> <span class='const'>Script</span><span class='period'>.</span><span class='id identifier rubyid_current'>current</span><span class='period'>.</span><span class='id identifier rubyid_silent'>silent</span>
-  <span class='id identifier rubyid_save_want_downstream'>save_want_downstream</span> <span class='op'>=</span> <span class='const'>Script</span><span class='period'>.</span><span class='id identifier rubyid_current'>current</span><span class='period'>.</span><span class='id identifier rubyid_want_downstream'>want_downstream</span>
-  <span class='id identifier rubyid_save_want_downstream_xml'>save_want_downstream_xml</span> <span class='op'>=</span> <span class='const'>Script</span><span class='period'>.</span><span class='id identifier rubyid_current'>current</span><span class='period'>.</span><span class='id identifier rubyid_want_downstream_xml'>want_downstream_xml</span>
-
-  <span class='const'>Script</span><span class='period'>.</span><span class='id identifier rubyid_current'>current</span><span class='period'>.</span><span class='id identifier rubyid_silent'>silent</span> <span class='op'>=</span> <span class='id identifier rubyid_silent'>silent</span> <span class='kw'>if</span> <span class='op'>!</span><span class='id identifier rubyid_silent'>silent</span><span class='period'>.</span><span class='id identifier rubyid_nil?'>nil?</span>
-  <span class='const'>Script</span><span class='period'>.</span><span class='id identifier rubyid_current'>current</span><span class='period'>.</span><span class='id identifier rubyid_want_downstream'>want_downstream</span> <span class='op'>=</span> <span class='op'>!</span><span class='id identifier rubyid_usexml'>usexml</span>
-  <span class='const'>Script</span><span class='period'>.</span><span class='id identifier rubyid_current'>current</span><span class='period'>.</span><span class='id identifier rubyid_want_downstream_xml'>want_downstream_xml</span> <span class='op'>=</span> <span class='id identifier rubyid_usexml'>usexml</span>
-
-  <span class='kw'>begin</span>
-    <span class='const'>Timeout</span><span class='op'>::</span><span class='id identifier rubyid_timeout'>timeout</span><span class='lparen'>(</span><span class='id identifier rubyid_timeout'>timeout</span><span class='comma'>,</span> <span class='const'>Interrupt</span><span class='rparen'>)</span> <span class='lbrace'>{</span>
-      <span class='const'>DownstreamHook</span><span class='period'>.</span><span class='id identifier rubyid_add'>add</span><span class='lparen'>(</span><span class='id identifier rubyid_name'>name</span><span class='comma'>,</span> <span class='id identifier rubyid_proc'>proc</span> <span class='lbrace'>{</span> <span class='op'>|</span><span class='id identifier rubyid_line'>line</span><span class='op'>|</span>
-        <span class='kw'>if</span> <span class='id identifier rubyid_filter'>filter</span>
-          <span class='kw'>if</span> <span class='id identifier rubyid_ignore_end'>ignore_end</span> <span class='op'>||</span> <span class='id identifier rubyid_line'>line</span> <span class='op'>=~</span> <span class='id identifier rubyid_end_pattern'>end_pattern</span>
-            <span class='const'>DownstreamHook</span><span class='period'>.</span><span class='id identifier rubyid_remove'>remove</span><span class='lparen'>(</span><span class='id identifier rubyid_name'>name</span><span class='rparen'>)</span>
-            <span class='id identifier rubyid_filter'>filter</span> <span class='op'>=</span> <span class='kw'>false</span>
-            <span class='kw'>if</span> <span class='id identifier rubyid_quiet'>quiet</span> <span class='op'>&amp;&amp;</span> <span class='op'>!</span><span class='id identifier rubyid_ignore_end'>ignore_end</span>
-              <span class='kw'>next</span><span class='lparen'>(</span><span class='id identifier rubyid_preserve_quiet_state_tags'>preserve_quiet_state_tags</span><span class='lparen'>(</span><span class='id identifier rubyid_line'>line</span><span class='rparen'>)</span><span class='rparen'>)</span>
-            <span class='kw'>else</span>
-              <span class='id identifier rubyid_line'>line</span>
-            <span class='kw'>end</span>
-          <span class='kw'>else</span>
-            <span class='kw'>if</span> <span class='id identifier rubyid_quiet'>quiet</span>
-              <span class='kw'>next</span><span class='lparen'>(</span><span class='id identifier rubyid_preserve_quiet_state_tags'>preserve_quiet_state_tags</span><span class='lparen'>(</span><span class='id identifier rubyid_line'>line</span><span class='rparen'>)</span><span class='rparen'>)</span>
-            <span class='kw'>else</span>
-              <span class='id identifier rubyid_line'>line</span>
-            <span class='kw'>end</span>
-          <span class='kw'>end</span>
-        <span class='kw'>elsif</span> <span class='id identifier rubyid_line'>line</span> <span class='op'>=~</span> <span class='id identifier rubyid_start_pattern'>start_pattern</span>
-          <span class='id identifier rubyid_filter'>filter</span> <span class='op'>=</span> <span class='kw'>true</span>
-          <span class='kw'>if</span> <span class='id identifier rubyid_quiet'>quiet</span>
-            <span class='kw'>next</span><span class='lparen'>(</span><span class='id identifier rubyid_preserve_quiet_state_tags'>preserve_quiet_state_tags</span><span class='lparen'>(</span><span class='id identifier rubyid_line'>line</span><span class='rparen'>)</span><span class='rparen'>)</span>
-          <span class='kw'>else</span>
-            <span class='id identifier rubyid_line'>line</span>
-          <span class='kw'>end</span>
-        <span class='kw'>else</span>
-          <span class='id identifier rubyid_line'>line</span>
-        <span class='kw'>end</span>
-      <span class='rbrace'>}</span><span class='comma'>,</span> <span class='label'>persist:</span> <span class='kw'>false</span><span class='rparen'>)</span> <span class='comment'># scoped to this command; removed in the ensure below
-</span>      <span class='id identifier rubyid_use_fput'>use_fput</span> <span class='op'>?</span> <span class='id identifier rubyid_fput'><span class='object_link'><a href="../top-level-namespace.html#fput-instance_method" title="#fput (method)">fput</a></span></span><span class='lparen'>(</span><span class='id identifier rubyid_command'>command</span><span class='rparen'>)</span> <span class='op'>:</span> <span class='id identifier rubyid_put'><span class='object_link'><a href="../top-level-namespace.html#put-instance_method" title="#put (method)">put</a></span></span><span class='lparen'>(</span><span class='id identifier rubyid_command'>command</span><span class='rparen'>)</span>
-
-      <span class='kw'>until</span> <span class='lparen'>(</span><span class='id identifier rubyid_line'>line</span> <span class='op'>=</span> <span class='id identifier rubyid_get'><span class='object_link'><a href="../top-level-namespace.html#get-instance_method" title="#get (method)">get</a></span></span><span class='rparen'>)</span> <span class='op'>=~</span> <span class='id identifier rubyid_start_pattern'>start_pattern</span><span class='semicolon'>;</span> <span class='kw'>end</span>
-      <span class='id identifier rubyid_result'>result</span> <span class='op'>&lt;&lt;</span> <span class='id identifier rubyid_line'>line</span><span class='period'>.</span><span class='id identifier rubyid_rstrip'>rstrip</span>
-      <span class='kw'>unless</span> <span class='id identifier rubyid_ignore_end'>ignore_end</span>
-        <span class='kw'>until</span> <span class='lparen'>(</span><span class='id identifier rubyid_line'>line</span> <span class='op'>=</span> <span class='id identifier rubyid_get'><span class='object_link'><a href="../top-level-namespace.html#get-instance_method" title="#get (method)">get</a></span></span><span class='rparen'>)</span> <span class='op'>=~</span> <span class='id identifier rubyid_end_pattern'>end_pattern</span>
-          <span class='id identifier rubyid_result'>result</span> <span class='op'>&lt;&lt;</span> <span class='id identifier rubyid_line'>line</span><span class='period'>.</span><span class='id identifier rubyid_rstrip'>rstrip</span>
-        <span class='kw'>end</span>
-      <span class='kw'>end</span>
-      <span class='kw'>unless</span> <span class='id identifier rubyid_ignore_end'>ignore_end</span>
-        <span class='kw'>if</span> <span class='id identifier rubyid_include_end'>include_end</span>
-          <span class='id identifier rubyid_result'>result</span> <span class='op'>&lt;&lt;</span> <span class='id identifier rubyid_line'>line</span><span class='period'>.</span><span class='id identifier rubyid_rstrip'>rstrip</span>
-        <span class='kw'>end</span>
-      <span class='kw'>end</span>
-    <span class='rbrace'>}</span>
-  <span class='kw'>rescue</span> <span class='const'>Interrupt</span>
-    <span class='kw'>nil</span>
-  <span class='kw'>ensure</span>
-    <span class='const'>DownstreamHook</span><span class='period'>.</span><span class='id identifier rubyid_remove'>remove</span><span class='lparen'>(</span><span class='id identifier rubyid_name'>name</span><span class='rparen'>)</span>
-    <span class='const'>Script</span><span class='period'>.</span><span class='id identifier rubyid_current'>current</span><span class='period'>.</span><span class='id identifier rubyid_silent'>silent</span> <span class='op'>=</span> <span class='id identifier rubyid_save_script_silent'>save_script_silent</span> <span class='kw'>if</span> <span class='op'>!</span><span class='id identifier rubyid_silent'>silent</span><span class='period'>.</span><span class='id identifier rubyid_nil?'>nil?</span>
-    <span class='const'>Script</span><span class='period'>.</span><span class='id identifier rubyid_current'>current</span><span class='period'>.</span><span class='id identifier rubyid_want_downstream'>want_downstream</span> <span class='op'>=</span> <span class='id identifier rubyid_save_want_downstream'>save_want_downstream</span>
-    <span class='const'>Script</span><span class='period'>.</span><span class='id identifier rubyid_current'>current</span><span class='period'>.</span><span class='id identifier rubyid_want_downstream_xml'>want_downstream_xml</span> <span class='op'>=</span> <span class='id identifier rubyid_save_want_downstream_xml'>save_want_downstream_xml</span>
-  <span class='kw'>end</span>
-  <span class='kw'>return</span> <span class='id identifier rubyid_result'>result</span>
+  <span class='id identifier rubyid_capture_command'>capture_command</span><span class='lparen'>(</span><span class='id identifier rubyid_command'>command</span><span class='comma'>,</span> <span class='id identifier rubyid_start_pattern'>start_pattern</span><span class='comma'>,</span> <span class='id identifier rubyid_end_pattern'>end_pattern</span><span class='comma'>,</span> <span class='label'>include_end:</span> <span class='id identifier rubyid_include_end'>include_end</span><span class='comma'>,</span> <span class='label'>timeout:</span> <span class='id identifier rubyid_timeout'>timeout</span><span class='comma'>,</span> <span class='label'>silent:</span> <span class='id identifier rubyid_silent'>silent</span><span class='comma'>,</span>
+                                                       <span class='label'>usexml:</span> <span class='id identifier rubyid_usexml'>usexml</span><span class='comma'>,</span> <span class='label'>quiet:</span> <span class='id identifier rubyid_quiet'>quiet</span><span class='comma'>,</span> <span class='label'>use_fput:</span> <span class='id identifier rubyid_use_fput'>use_fput</span><span class='rparen'>)</span><span class='period'>.</span><span class='id identifier rubyid_lines'>lines</span>
 <span class='kw'>end</span></pre>
     </td>
   </tr>
@@ -1205,7 +1953,6 @@ matches an effect key that contains punctuation (e.g. &quot;Covert Art: Escape A
       <pre class="lines">
 
 
-27
 28
 29
 30
@@ -1217,10 +1964,11 @@ matches an effect key that contains punctuation (e.g. &quot;Covert Art: Escape A
 36
 37
 38
-39</pre>
+39
+40</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'documented/util/util.rb', line 27</span>
+      <pre class="code"><span class="info file"># File 'documented/util/util.rb', line 28</span>
 
 <span class='kw'>def</span> <span class='kw'>self</span><span class='period'>.</span><span class='id identifier rubyid_normalize_lookup'>normalize_lookup</span><span class='lparen'>(</span><span class='id identifier rubyid_effect'>effect</span><span class='comma'>,</span> <span class='id identifier rubyid_val'>val</span><span class='rparen'>)</span>
   <span class='id identifier rubyid_caller_type'>caller_type</span> <span class='op'>=</span> <span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>Effects::</span><span class='embexpr_beg'>#{</span><span class='id identifier rubyid_effect'>effect</span><span class='embexpr_end'>}</span><span class='tstring_end'>&quot;</span></span>
@@ -1312,17 +2060,17 @@ matches an effect key that contains punctuation (e.g. &quot;Covert Art: Escape A
       <pre class="lines">
 
 
-59
 60
 61
 62
 63
 64
 65
-66</pre>
+66
+67</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'documented/util/util.rb', line 59</span>
+      <pre class="code"><span class="info file"># File 'documented/util/util.rb', line 60</span>
 
 <span class='kw'>def</span> <span class='kw'>self</span><span class='period'>.</span><span class='id identifier rubyid_normalize_name'>normalize_name</span><span class='lparen'>(</span><span class='id identifier rubyid_name'>name</span><span class='rparen'>)</span>
   <span class='id identifier rubyid_normal_name'>normal_name</span> <span class='op'>=</span> <span class='id identifier rubyid_name'>name</span><span class='period'>.</span><span class='id identifier rubyid_to_s'>to_s</span><span class='period'>.</span><span class='id identifier rubyid_downcase'>downcase</span>
@@ -1340,7 +2088,7 @@ matches an effect key that contains punctuation (e.g. &quot;Covert Art: Escape A
       <div class="method_details ">
   <h3 class="signature " id="preserve_quiet_state_tags-class_method">
   
-    .<strong>preserve_quiet_state_tags</strong>(chunk)  &#x21d2; <tt><span class='object_link'><a href="../String.html" title="String (class)">String</a></span></tt><sup>?</sup> 
+    .<strong>preserve_quiet_state_tags</strong>(chunk, hidden_streams = nil)  &#x21d2; <tt><span class='object_link'><a href="../String.html" title="String (class)">String</a></span></tt><sup>?</sup> 
   
 
   
@@ -1356,14 +2104,26 @@ themselves never include one. Every other chunk that reaches this
 pipeline is newline/CRLF-terminated as part of the game server's
 line-oriented stream framing; a bare, unterminated tag is not a shape
 of line this pipeline produced before this method existed. For
-sentinel-supporting frontends (currently only Saga -- see
-Frontend::ORIGIN_SENTINEL and Game#prefix_origin_sentinel), every
+sentinel-supporting sessions (Saga, or any frontend run with
+--sentinel -- see Frontend::ORIGIN_SENTINEL and
+Game#prefix_origin_sentinel), every
 forwarded line gets a leading origin-marker byte that the client is
 expected to consume as routing metadata and strip before display. That
 worked here once the segment was given the same line termination as
 everything else the client already handles; without it, the client had
 nothing to delimit an otherwise content-only segment, and the marker
 byte fell through to the display as a literal, visible character.</p>
+<p>With <code>hidden_streams</code>, stream tags are forwarded only when they keep
+the frontend's nesting matched to what it has been shown. A hidden
+pushStream is never forwarded (normally its stream's text is hidden
+too; a capture that ends inside the stream, such as one with an
+:ignore end pattern, leaves the rest of it visible) and is
+recorded instead; a hidden popStream that closes a recorded push is
+dropped with it, and one that closes a push the frontend did see is
+forwarded. So a reply hidden whole sends no stream tags at all, even
+when the server itself leaves a push unmatched (a room update can carry
+two room pushes and one pop), and a visible push whose pop is hidden
+still gets closed.</p>
 
   </div>
 </div>
@@ -1382,6 +2142,24 @@ byte fell through to the display as a literal, visible character.</p>
       
         &mdash;
         <div class='inline'><p>the raw stream chunk being suppressed.</p></div>
+      
+    </li>
+  
+    <li>
+      
+        <span class='name'>hidden_streams</span>
+      
+      
+        <span class='type'>(<tt>Array&lt;<span class='object_link'><a href="../String.html" title="String (class)">String</a></span>, true&gt;</tt>, <tt>nil</tt>)</span>
+      
+      
+        <em class="default">(defaults to: <tt>nil</tt>)</em>
+      
+      
+        &mdash;
+        <div class='inline'><p>the ids of hidden
+pushStreams still open, owned by one capture and updated in place;
+nil forwards every stream tag</p></div>
       
     </li>
   
@@ -1413,18 +2191,20 @@ this method existed).</p></div>
       <pre class="lines">
 
 
-137
-138
-139
-140
-141
-142</pre>
+163
+164
+165
+166
+167
+168
+169</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'documented/util/util.rb', line 137</span>
+      <pre class="code"><span class="info file"># File 'documented/util/util.rb', line 163</span>
 
-<span class='kw'>def</span> <span class='kw'>self</span><span class='period'>.</span><span class='id identifier rubyid_preserve_quiet_state_tags'>preserve_quiet_state_tags</span><span class='lparen'>(</span><span class='id identifier rubyid_chunk'>chunk</span><span class='rparen'>)</span>
+<span class='kw'>def</span> <span class='kw'>self</span><span class='period'>.</span><span class='id identifier rubyid_preserve_quiet_state_tags'>preserve_quiet_state_tags</span><span class='lparen'>(</span><span class='id identifier rubyid_chunk'>chunk</span><span class='comma'>,</span> <span class='id identifier rubyid_hidden_streams'>hidden_streams</span> <span class='op'>=</span> <span class='kw'>nil</span><span class='rparen'>)</span>
   <span class='id identifier rubyid_tags'>tags</span> <span class='op'>=</span> <span class='id identifier rubyid_chunk'>chunk</span><span class='period'>.</span><span class='id identifier rubyid_to_s'>to_s</span><span class='period'>.</span><span class='id identifier rubyid_scan'>scan</span><span class='lparen'>(</span><span class='const'><span class='object_link'><a href="#QUIET_STATE_TAG_PATTERN-constant" title="Lich::Util::QUIET_STATE_TAG_PATTERN (constant)">QUIET_STATE_TAG_PATTERN</a></span></span><span class='rparen'>)</span>
+  <span class='id identifier rubyid_tags'>tags</span> <span class='op'>=</span> <span class='id identifier rubyid_tags'>tags</span><span class='period'>.</span><span class='id identifier rubyid_select'>select</span> <span class='lbrace'>{</span> <span class='op'>|</span><span class='id identifier rubyid_tag'>tag</span><span class='op'>|</span> <span class='id identifier rubyid_forward_quiet_stream_tag?'>forward_quiet_stream_tag?</span><span class='lparen'>(</span><span class='id identifier rubyid_tag'>tag</span><span class='comma'>,</span> <span class='id identifier rubyid_hidden_streams'>hidden_streams</span><span class='rparen'>)</span> <span class='rbrace'>}</span> <span class='kw'>if</span> <span class='id identifier rubyid_hidden_streams'>hidden_streams</span>
   <span class='kw'>return</span> <span class='kw'>nil</span> <span class='kw'>if</span> <span class='id identifier rubyid_tags'>tags</span><span class='period'>.</span><span class='id identifier rubyid_empty?'>empty?</span>
 
   <span class='tstring'><span class='tstring_beg'>&quot;</span><span class='embexpr_beg'>#{</span><span class='id identifier rubyid_tags'>tags</span><span class='period'>.</span><span class='id identifier rubyid_join'>join</span><span class='embexpr_end'>}</span><span class='tstring_content'>\n</span><span class='tstring_end'>&quot;</span></span>
@@ -1445,10 +2225,10 @@ this method existed).</p></div>
   
 </h3><div class="docstring">
   <div class="discussion">
-    <p>Executes a game command and captures output between start and end patterns, suppressing output to the front-end.</p>
-<p>Wraps <span class='object_link'><a href="#issue_command-class_method" title="Lich::Util.issue_command (method)">issue_command</a></span> with XML downstream disabled and quiet output suppression.
-Output lines matching the start and end patterns are silenced at the front-end,
-though state-toggling tags embedded in those lines are preserved.</p>
+    <p>Issues a command and returns its captured reply lines as stripped text, with output hidden from the frontend.</p>
+<p>Convenience wrapper around <span class='object_link'><a href="#issue_command-class_method" title="Lich::Util.issue_command (method)">issue_command</a></span> that sets usexml: false and quiet: true,
+capturing the stripped text response while hiding it from display. Useful for silent info gathering
+without markup tags.</p>
 
   </div>
 </div>
@@ -1458,7 +2238,7 @@ though state-toggling tags embedded in those lines are preserved.</p>
     <h4 class="tag_title">Examples:</h4>
     
       
-      <pre class="example code"><code><span class='id identifier rubyid_lines'>lines</span> <span class='op'>=</span> <span class='const'><span class='object_link'><a href="" title="Lich::Util (module)">Util</a></span></span><span class='period'>.</span><span class='id identifier rubyid_quiet_command'>quiet_command</span><span class='lparen'>(</span><span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>info</span><span class='tstring_end'>&quot;</span></span><span class='comma'>,</span> <span class='tstring'><span class='regexp_beg'>/</span><span class='tstring_content'>^Name:</span><span class='regexp_end'>/</span></span><span class='comma'>,</span> <span class='tstring'><span class='regexp_beg'>/</span><span class='tstring_content'>^Mana</span><span class='regexp_end'>/</span></span><span class='comma'>,</span> <span class='label'>include_end:</span> <span class='kw'>false</span><span class='rparen'>)</span></code></pre>
+      <pre class="example code"><code><span class='id identifier rubyid_lines'>lines</span> <span class='op'>=</span> <span class='const'><span class='object_link'><a href="" title="Lich::Util (module)">Util</a></span></span><span class='period'>.</span><span class='id identifier rubyid_quiet_command'>quiet_command</span><span class='lparen'>(</span><span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>info</span><span class='tstring_end'>&quot;</span></span><span class='comma'>,</span> <span class='tstring'><span class='regexp_beg'>/</span><span class='tstring_content'>^Name:</span><span class='regexp_end'>/</span></span><span class='comma'>,</span> <span class='tstring'><span class='regexp_beg'>/</span><span class='tstring_content'>Silver:</span><span class='regexp_end'>/</span></span><span class='rparen'>)</span></code></pre>
     
   </div>
 <p class="tag_title">Parameters:</p>
@@ -1474,7 +2254,7 @@ though state-toggling tags embedded in those lines are preserved.</p>
       
       
         &mdash;
-        <div class='inline'><p>The command to send to the game.</p></div>
+        <div class='inline'><p>the command to send</p></div>
       
     </li>
   
@@ -1488,7 +2268,7 @@ though state-toggling tags embedded in those lines are preserved.</p>
       
       
         &mdash;
-        <div class='inline'><p>Pattern marking the start of output capture.</p></div>
+        <div class='inline'><p>marks the first line of the reply</p></div>
       
     </li>
   
@@ -1502,7 +2282,7 @@ though state-toggling tags embedded in those lines are preserved.</p>
       
       
         &mdash;
-        <div class='inline'><p>Pattern marking the end of output capture.</p></div>
+        <div class='inline'><p>marks the last line of the reply</p></div>
       
     </li>
   
@@ -1518,7 +2298,7 @@ though state-toggling tags embedded in those lines are preserved.</p>
       
       
         &mdash;
-        <div class='inline'><p>Whether to include the end line in the result. Defaults to true.</p></div>
+        <div class='inline'><p>whether a separate end line is kept in the result (default: true)</p></div>
       
     </li>
   
@@ -1534,7 +2314,7 @@ though state-toggling tags embedded in those lines are preserved.</p>
       
       
         &mdash;
-        <div class='inline'><p>Timeout in seconds for the command. Defaults to 5.</p></div>
+        <div class='inline'><p>seconds to wait for the whole reply (default: 5)</p></div>
       
     </li>
   
@@ -1550,7 +2330,7 @@ though state-toggling tags embedded in those lines are preserved.</p>
       
       
         &mdash;
-        <div class='inline'><p>Whether to silence script output. Defaults to true.</p></div>
+        <div class='inline'><p>the script's silent flag for the duration (default: true)</p></div>
       
     </li>
   
@@ -1567,7 +2347,7 @@ though state-toggling tags embedded in those lines are preserved.</p>
       
       
         &mdash;
-        <div class='inline'><p>Lines of output captured between start and end patterns.</p></div>
+        <div class='inline'><p>the captured text lines (partial or empty on timeout)</p></div>
       
     </li>
   
@@ -1578,8 +2358,6 @@ though state-toggling tags embedded in those lines are preserved.</p>
     
       <li><span class='object_link'><a href="#issue_command-class_method" title="Lich::Util.issue_command (method)">issue_command</a></span></li>
     
-      <li><span class='object_link'><a href="#quiet_command_xml-class_method" title="Lich::Util.quiet_command_xml (method)">quiet_command_xml</a></span></li>
-    
   </ul>
 
 </div><table class="source_code">
@@ -1588,12 +2366,12 @@ though state-toggling tags embedded in those lines are preserved.</p>
       <pre class="lines">
 
 
-264
-265
-266</pre>
+615
+616
+617</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'documented/util/util.rb', line 264</span>
+      <pre class="code"><span class="info file"># File 'documented/util/util.rb', line 615</span>
 
 <span class='kw'>def</span> <span class='kw'>self</span><span class='period'>.</span><span class='id identifier rubyid_quiet_command'>quiet_command</span><span class='lparen'>(</span><span class='id identifier rubyid_command'>command</span><span class='comma'>,</span> <span class='id identifier rubyid_start_pattern'>start_pattern</span><span class='comma'>,</span> <span class='id identifier rubyid_end_pattern'>end_pattern</span><span class='comma'>,</span> <span class='id identifier rubyid_include_end'>include_end</span> <span class='op'>=</span> <span class='kw'>true</span><span class='comma'>,</span> <span class='id identifier rubyid_timeout'>timeout</span> <span class='op'>=</span> <span class='int'>5</span><span class='comma'>,</span> <span class='id identifier rubyid_silent'>silent</span> <span class='op'>=</span> <span class='kw'>true</span><span class='rparen'>)</span>
   <span class='kw'>return</span> <span class='id identifier rubyid_issue_command'>issue_command</span><span class='lparen'>(</span><span class='id identifier rubyid_command'>command</span><span class='comma'>,</span> <span class='id identifier rubyid_start_pattern'>start_pattern</span><span class='comma'>,</span> <span class='id identifier rubyid_end_pattern'>end_pattern</span><span class='comma'>,</span> <span class='label'>include_end:</span> <span class='id identifier rubyid_include_end'>include_end</span><span class='comma'>,</span> <span class='label'>timeout:</span> <span class='id identifier rubyid_timeout'>timeout</span><span class='comma'>,</span> <span class='label'>silent:</span> <span class='id identifier rubyid_silent'>silent</span><span class='comma'>,</span> <span class='label'>usexml:</span> <span class='kw'>false</span><span class='comma'>,</span> <span class='label'>quiet:</span> <span class='kw'>true</span><span class='rparen'>)</span>
@@ -1614,10 +2392,9 @@ though state-toggling tags embedded in those lines are preserved.</p>
   
 </h3><div class="docstring">
   <div class="discussion">
-    <p>Executes a game command and captures output between start and end patterns, suppressing output to the front-end.</p>
-<p>Wraps <span class='object_link'><a href="#issue_command-class_method" title="Lich::Util.issue_command (method)">issue_command</a></span> with XML downstream enabled and quiet output suppression.
-Output lines matching the start and end patterns are silenced at the front-end,
-though state-toggling tags (e.g., mono mode) embedded in those lines are preserved.</p>
+    <p>Issues a command and returns its captured reply lines, with output hidden from the frontend.</p>
+<p>Convenience wrapper around <span class='object_link'><a href="#issue_command-class_method" title="Lich::Util.issue_command (method)">issue_command</a></span> that sets usexml: true and quiet: true,
+capturing the raw XML response while hiding it from display. Useful for silent info gathering.</p>
 
   </div>
 </div>
@@ -1627,7 +2404,7 @@ though state-toggling tags (e.g., mono mode) embedded in those lines are preserv
     <h4 class="tag_title">Examples:</h4>
     
       
-      <pre class="example code"><code><span class='id identifier rubyid_lines'>lines</span> <span class='op'>=</span> <span class='const'><span class='object_link'><a href="" title="Lich::Util (module)">Util</a></span></span><span class='period'>.</span><span class='id identifier rubyid_quiet_command_xml'>quiet_command_xml</span><span class='lparen'>(</span><span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>status</span><span class='tstring_end'>&quot;</span></span><span class='comma'>,</span> <span class='tstring'><span class='regexp_beg'>/</span><span class='tstring_content'>^Status:\s</span><span class='regexp_end'>/</span></span><span class='comma'>,</span> <span class='tstring'><span class='regexp_beg'>/</span><span class='tstring_content'>&lt;prompt</span><span class='regexp_end'>/</span></span><span class='comma'>,</span> <span class='label'>include_end:</span> <span class='kw'>true</span><span class='rparen'>)</span></code></pre>
+      <pre class="example code"><code><span class='id identifier rubyid_lines'>lines</span> <span class='op'>=</span> <span class='const'><span class='object_link'><a href="" title="Lich::Util (module)">Util</a></span></span><span class='period'>.</span><span class='id identifier rubyid_quiet_command_xml'>quiet_command_xml</span><span class='lparen'>(</span><span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>inventory</span><span class='tstring_end'>&quot;</span></span><span class='rparen'>)</span></code></pre>
     
   </div>
 <p class="tag_title">Parameters:</p>
@@ -1643,7 +2420,7 @@ though state-toggling tags (e.g., mono mode) embedded in those lines are preserv
       
       
         &mdash;
-        <div class='inline'><p>The command to send to the game.</p></div>
+        <div class='inline'><p>the command to send</p></div>
       
     </li>
   
@@ -1657,7 +2434,7 @@ though state-toggling tags (e.g., mono mode) embedded in those lines are preserv
       
       
         &mdash;
-        <div class='inline'><p>Pattern marking the start of output capture.</p></div>
+        <div class='inline'><p>marks the first line of the reply</p></div>
       
     </li>
   
@@ -1673,7 +2450,7 @@ though state-toggling tags (e.g., mono mode) embedded in those lines are preserv
       
       
         &mdash;
-        <div class='inline'><p>Pattern marking the end of output capture. Defaults to /&lt;prompt/.</p></div>
+        <div class='inline'><p>marks the last line of the reply (default: /&lt;prompt/)</p></div>
       
     </li>
   
@@ -1689,7 +2466,7 @@ though state-toggling tags (e.g., mono mode) embedded in those lines are preserv
       
       
         &mdash;
-        <div class='inline'><p>Whether to include the end line in the result. Defaults to true.</p></div>
+        <div class='inline'><p>whether a separate end line is kept in the result (default: true)</p></div>
       
     </li>
   
@@ -1705,7 +2482,7 @@ though state-toggling tags (e.g., mono mode) embedded in those lines are preserv
       
       
         &mdash;
-        <div class='inline'><p>Timeout in seconds for the command. Defaults to 5.</p></div>
+        <div class='inline'><p>seconds to wait for the whole reply (default: 5)</p></div>
       
     </li>
   
@@ -1721,7 +2498,7 @@ though state-toggling tags (e.g., mono mode) embedded in those lines are preserv
       
       
         &mdash;
-        <div class='inline'><p>Whether to silence script output. Defaults to true.</p></div>
+        <div class='inline'><p>the script's silent flag for the duration (default: true)</p></div>
       
     </li>
   
@@ -1738,7 +2515,7 @@ though state-toggling tags (e.g., mono mode) embedded in those lines are preserv
       
       
         &mdash;
-        <div class='inline'><p>Lines of output captured between start and end patterns.</p></div>
+        <div class='inline'><p>the captured XML lines (partial or empty on timeout)</p></div>
       
     </li>
   
@@ -1749,8 +2526,6 @@ though state-toggling tags (e.g., mono mode) embedded in those lines are preserv
     
       <li><span class='object_link'><a href="#issue_command-class_method" title="Lich::Util.issue_command (method)">issue_command</a></span></li>
     
-      <li><span class='object_link'><a href="#quiet_command-class_method" title="Lich::Util.quiet_command (method)">quiet_command</a></span></li>
-    
   </ul>
 
 </div><table class="source_code">
@@ -1759,12 +2534,12 @@ though state-toggling tags (e.g., mono mode) embedded in those lines are preserv
       <pre class="lines">
 
 
-243
-244
-245</pre>
+595
+596
+597</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'documented/util/util.rb', line 243</span>
+      <pre class="code"><span class="info file"># File 'documented/util/util.rb', line 595</span>
 
 <span class='kw'>def</span> <span class='kw'>self</span><span class='period'>.</span><span class='id identifier rubyid_quiet_command_xml'>quiet_command_xml</span><span class='lparen'>(</span><span class='id identifier rubyid_command'>command</span><span class='comma'>,</span> <span class='id identifier rubyid_start_pattern'>start_pattern</span><span class='comma'>,</span> <span class='id identifier rubyid_end_pattern'>end_pattern</span> <span class='op'>=</span> <span class='tstring'><span class='regexp_beg'>/</span><span class='tstring_content'>&lt;prompt</span><span class='regexp_end'>/</span></span><span class='comma'>,</span> <span class='id identifier rubyid_include_end'>include_end</span> <span class='op'>=</span> <span class='kw'>true</span><span class='comma'>,</span> <span class='id identifier rubyid_timeout'>timeout</span> <span class='op'>=</span> <span class='int'>5</span><span class='comma'>,</span> <span class='id identifier rubyid_silent'>silent</span> <span class='op'>=</span> <span class='kw'>true</span><span class='rparen'>)</span>
   <span class='kw'>return</span> <span class='id identifier rubyid_issue_command'>issue_command</span><span class='lparen'>(</span><span class='id identifier rubyid_command'>command</span><span class='comma'>,</span> <span class='id identifier rubyid_start_pattern'>start_pattern</span><span class='comma'>,</span> <span class='id identifier rubyid_end_pattern'>end_pattern</span><span class='comma'>,</span> <span class='label'>include_end:</span> <span class='id identifier rubyid_include_end'>include_end</span><span class='comma'>,</span> <span class='label'>timeout:</span> <span class='id identifier rubyid_timeout'>timeout</span><span class='comma'>,</span> <span class='label'>silent:</span> <span class='id identifier rubyid_silent'>silent</span><span class='comma'>,</span> <span class='label'>usexml:</span> <span class='kw'>true</span><span class='comma'>,</span> <span class='label'>quiet:</span> <span class='kw'>true</span><span class='rparen'>)</span>
@@ -1845,52 +2620,52 @@ lines, and restores the previous silence state after completion.</p>
       <pre class="lines">
 
 
-279
-280
-281
-282
-283
-284
-285
-286
-287
-288
-289
-290
-291
-292
-293
-294
-295
-296
-297
-298
-299
-300
-301
-302
-303
-304
-305
-306
-307
-308
-309
-310
-311
-312
-313
-314
-315
-316
-317
-318
-319
-320
-321</pre>
+630
+631
+632
+633
+634
+635
+636
+637
+638
+639
+640
+641
+642
+643
+644
+645
+646
+647
+648
+649
+650
+651
+652
+653
+654
+655
+656
+657
+658
+659
+660
+661
+662
+663
+664
+665
+666
+667
+668
+669
+670
+671
+672</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'documented/util/util.rb', line 279</span>
+      <pre class="code"><span class="info file"># File 'documented/util/util.rb', line 630</span>
 
 <span class='kw'>def</span> <span class='kw'>self</span><span class='period'>.</span><span class='id identifier rubyid_silver_count'>silver_count</span><span class='lparen'>(</span><span class='id identifier rubyid_timeout'>timeout</span> <span class='op'>=</span> <span class='int'>3</span><span class='rparen'>)</span>
   <span class='id identifier rubyid_silence_me'><span class='object_link'><a href="../top-level-namespace.html#silence_me-instance_method" title="#silence_me (method)">silence_me</a></span></span> <span class='kw'>unless</span> <span class='lparen'>(</span><span class='id identifier rubyid_undo_silence'>undo_silence</span> <span class='op'>=</span> <span class='id identifier rubyid_silence_me'><span class='object_link'><a href="../top-level-namespace.html#silence_me-instance_method" title="#silence_me (method)">silence_me</a></span></span><span class='rparen'>)</span>
@@ -1945,9 +2720,9 @@ lines, and restores the previous silence state after completion.</p>
 </div>
 
       <div id="footer">
-  Generated on Wed Oct 28 05:27:09 2026 by
+  Generated on Sun Dec  6 03:45:49 2026 by
   <a href="https://yardoc.org" title="Yay! A Ruby Documentation Tool" target="_parent">yard</a>
-  0.9.45 (ruby-3.2.11).
+  0.9.46 (ruby-3.2.11).
 </div>
 
     </div>

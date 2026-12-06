@@ -88,11 +88,10 @@
 
 <h2>Overview</h2><div class="docstring">
   <div class="discussion">
-    <p>Collection of utilities for game login, character selection, and CLI argument resolution.</p>
-<p>Provides methods to parse login credentials, resolve game instances and frontends
-from command-line arguments, search and select characters across accounts, and
-manage game/realm mappings. All methods are accessible via
-<code>Lich::Common::Authentication::LoginHelpers.method_name</code>.</p>
+    <p>Collection of utilities for login argument parsing, character lookup, and game instance resolution.</p>
+<p>Methods in this module handle CLI argument parsing, saved character data lookup across
+YAML and legacy formats, game code/realm mappings, and frontend resolution for Lich
+session spawning.</p>
 
   </div>
 </div>
@@ -214,10 +213,9 @@ other values are treated as frontend launch selectors/modifiers.</p>
         <dt id="REGISTERED_FRONTEND_PATTERN-constant" class="">REGISTERED_FRONTEND_PATTERN =
           <div class="docstring">
   <div class="discussion">
-    <p>Matches a long-form custom frontend identifier flag.</p>
-<p>Captures the frontend name (1-64 characters: alphanumeric, hyphen, underscore)
-from <code>--frontend=NAME</code> syntax. Used to validate registry-backed custom frontend
-launch configurations.</p>
+    <p>Regex pattern for custom-registered frontend identifiers passed via CLI.</p>
+<p>Matches long-form <code>--frontend=ID</code> where ID is a registered custom frontend name
+(lowercase alphanumeric with optional hyphens and underscores, 1-64 characters).</p>
 
   </div>
 </div>
@@ -227,14 +225,7 @@ launch configurations.</p>
     <h4 class="tag_title">Examples:</h4>
     
       
-        <h5 class="example_title"><div class='inline'><p>Match a custom frontend</p></div></h5>
-      
-      <pre class="example code"><code><span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>--frontend=my-custom-frontend</span><span class='tstring_end'>&quot;</span></span><span class='lbracket'>[</span><span class='const'>REGISTERED_FRONTEND_PATTERN</span><span class='comma'>,</span> <span class='symbol'>:fe</span><span class='rbracket'>]</span> <span class='comment'>#=&gt; &quot;my-custom-frontend&quot;</span></code></pre>
-    
-      
-        <h5 class="example_title"><div class='inline'><p>No match for invalid name length</p></div></h5>
-      
-      <pre class="example code"><code><span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>--frontend=a</span><span class='tstring_end'>&quot;</span></span> <span class='op'>=~</span> <span class='const'>REGISTERED_FRONTEND_PATTERN</span> <span class='comment'>#=&gt; 0 (matches header only, not full)</span></code></pre>
+      <pre class="example code"><code><span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>--frontend=my-custom-fe</span><span class='tstring_end'>&quot;</span></span> <span class='comment'>#=&gt; match with fe=&quot;my-custom-fe&quot;</span></code></pre>
     
   </div>
 
@@ -255,10 +246,9 @@ launch configurations.</p>
         <dt id="INSTANCE_PATTERN-constant" class="">INSTANCE_PATTERN =
           <div class="docstring">
   <div class="discussion">
-    <p>Matches a CLI flag for a game instance code (GS3, GST, GSF, GSX, DR, DRT, DRX, DRF).</p>
-<p>Captures the instance identifier from <code>--GSXX</code> or <code>--DRXX</code> syntax, case-insensitive.
-Accepts any two-letter game prefix followed by zero or one character, allowing
-both short forms (--gs, --dr) and full codes (--GS3, --DRT).</p>
+    <p>Regex pattern for direct game instance selectors passed via CLI.</p>
+<p>Matches game code flags in the form <code>--GS3</code>, <code>--GST</code>, <code>--GSF</code>, <code>--GSX</code>, <code>--DR</code>, <code>--DRT</code>, <code>--DRX</code>, <code>--DRF</code>.
+Captures the instance code (case-insensitive) in the <code>inst</code> named group.</p>
 
   </div>
 </div>
@@ -268,27 +258,14 @@ both short forms (--gs, --dr) and full codes (--GS3, --DRT).</p>
     <h4 class="tag_title">Examples:</h4>
     
       
-        <h5 class="example_title"><div class='inline'><p>Match GemStone instance</p></div></h5>
-      
-      <pre class="example code"><code><span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>--GS3</span><span class='tstring_end'>&quot;</span></span><span class='lbracket'>[</span><span class='const'>INSTANCE_PATTERN</span><span class='comma'>,</span> <span class='symbol'>:inst</span><span class='rbracket'>]</span> <span class='comment'>#=&gt; &quot;GS3&quot;</span></code></pre>
-    
-      
-        <h5 class="example_title"><div class='inline'><p>Match DragonRealms instance</p></div></h5>
-      
-      <pre class="example code"><code><span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>--DRX</span><span class='tstring_end'>&quot;</span></span><span class='lbracket'>[</span><span class='const'>INSTANCE_PATTERN</span><span class='comma'>,</span> <span class='symbol'>:inst</span><span class='rbracket'>]</span> <span class='comment'>#=&gt; &quot;DRX&quot;</span></code></pre>
-    
-      
-        <h5 class="example_title"><div class='inline'><p>Case-insensitive</p></div></h5>
-      
-      <pre class="example code"><code><span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>--gs3</span><span class='tstring_end'>&quot;</span></span><span class='lbracket'>[</span><span class='const'>INSTANCE_PATTERN</span><span class='comma'>,</span> <span class='symbol'>:inst</span><span class='rbracket'>]</span> <span class='comment'>#=&gt; &quot;gs3&quot;</span></code></pre>
+      <pre class="example code"><code><span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>--GS3</span><span class='tstring_end'>&quot;</span></span> <span class='comment'>#=&gt; match with inst=&quot;GS3&quot;
+</span><span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>--drt</span><span class='tstring_end'>&quot;</span></span> <span class='comment'>#=&gt; match with inst=&quot;drt&quot; (case-insensitive)</span></code></pre>
     
   </div>
 
 
   <p class="tag_title">See Also:</p>
   <ul class="see">
-    
-      <li><span class='object_link'><a href="#VALID_GAME_CODES-constant" title="Lich::Common::Authentication::LoginHelpers::VALID_GAME_CODES (constant)">VALID_GAME_CODES</a></span></li>
     
       <li><span class='object_link'><a href="#resolve_instance-class_method" title="Lich::Common::Authentication::LoginHelpers.resolve_instance (method)">resolve_instance</a></span></li>
     
@@ -327,7 +304,7 @@ both short forms (--gs, --dr) and full codes (--GS3, --DRT).</p>
         <dd><pre class="code"><span class='qwords_beg'>%w[</span><span class='words_sep'>
   </span><span class='tstring_content'>keep-fe-string</span><span class='words_sep'>
   </span><span class='tstring_content'>login</span><span class='words_sep'> </span><span class='tstring_content'>gui</span><span class='words_sep'> </span><span class='tstring_content'>no-gui</span><span class='words_sep'> </span><span class='tstring_content'>without-frontend</span><span class='words_sep'> </span><span class='tstring_content'>headless</span><span class='words_sep'> </span><span class='tstring_content'>reconnect</span><span class='words_sep'> </span><span class='tstring_content'>reconnected</span><span class='words_sep'> </span><span class='tstring_content'>save</span><span class='words_sep'>
-  </span><span class='tstring_content'>genie</span><span class='words_sep'> </span><span class='tstring_content'>frostbite</span><span class='words_sep'> </span><span class='tstring_content'>wrayth</span><span class='words_sep'> </span><span class='tstring_content'>saga</span><span class='words_sep'> </span><span class='tstring_content'>suks</span><span class='words_sep'> </span><span class='tstring_content'>sentinel</span><span class='words_sep'> </span><span class='tstring_content'>pipe</span><span class='words_sep'> </span><span class='tstring_content'>no-wine</span><span class='words_sep'> </span><span class='tstring_content'>no-gtk</span><span class='words_sep'> </span><span class='tstring_content'>debug</span><span class='words_sep'>
+  </span><span class='tstring_content'>genie</span><span class='words_sep'> </span><span class='tstring_content'>frostbite</span><span class='words_sep'> </span><span class='tstring_content'>wrayth</span><span class='words_sep'> </span><span class='tstring_content'>saga</span><span class='words_sep'> </span><span class='tstring_content'>suks</span><span class='words_sep'> </span><span class='tstring_content'>sentinel</span><span class='words_sep'> </span><span class='tstring_content'>pipe</span><span class='words_sep'> </span><span class='tstring_content'>no-wine</span><span class='words_sep'> </span><span class='tstring_content'>no-gtk</span><span class='words_sep'> </span><span class='tstring_content'>debug</span><span class='words_sep'> </span><span class='tstring_content'>bypass-gemcheck</span><span class='words_sep'>
 </span><span class='tstring_end'>]</span></span><span class='period'>.</span><span class='id identifier rubyid_freeze'>freeze</span></pre></dd>
       
         <dt id="NON_INSTANCE_OPTION_KEYS-constant" class="">NON_INSTANCE_OPTION_KEYS =
@@ -412,6 +389,23 @@ Game code to realm mappings</p>
   <span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_content'>DRF</span><span class='tstring_end'>&#39;</span></span> <span class='op'>=&gt;</span> <span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_content'>DragonRealms Fallen</span><span class='tstring_end'>&#39;</span></span><span class='comma'>,</span>
   <span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_content'>DRT</span><span class='tstring_end'>&#39;</span></span> <span class='op'>=&gt;</span> <span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_content'>DragonRealms Test</span><span class='tstring_end'>&#39;</span></span>
 <span class='rbrace'>}</span><span class='period'>.</span><span class='id identifier rubyid_freeze'>freeze</span></pre></dd>
+      
+        <dt id="GAME_NAMES-constant" class="">GAME_NAMES =
+          <div class="docstring">
+  <div class="discussion">
+    <p>CLI/WebUI labels use accepted codes and retain their Prime Test wording.
+Legacy lookup labels and retired codes remain in GAME_CODE_TO_NAME.</p>
+
+  </div>
+</div>
+<div class="tags">
+  
+
+</div>
+        </dt>
+        <dd><pre class="code"><span class='const'><span class='object_link'><a href="#VALID_GAME_CODES-constant" title="Lich::Common::Authentication::LoginHelpers::VALID_GAME_CODES (constant)">VALID_GAME_CODES</a></span></span><span class='period'>.</span><span class='id identifier rubyid_to_h'>to_h</span> <span class='lbrace'>{</span> <span class='op'>|</span><span class='id identifier rubyid_code'>code</span><span class='op'>|</span> <span class='lbracket'>[</span><span class='id identifier rubyid_code'>code</span><span class='comma'>,</span> <span class='const'><span class='object_link'><a href="#GAME_CODE_TO_NAME-constant" title="Lich::Common::Authentication::LoginHelpers::GAME_CODE_TO_NAME (constant)">GAME_CODE_TO_NAME</a></span></span><span class='period'>.</span><span class='id identifier rubyid_fetch'>fetch</span><span class='lparen'>(</span><span class='id identifier rubyid_code'>code</span><span class='rparen'>)</span><span class='rbracket'>]</span> <span class='rbrace'>}</span><span class='period'>.</span><span class='id identifier rubyid_merge'>merge</span><span class='lparen'>(</span>
+  <span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_content'>GST</span><span class='tstring_end'>&#39;</span></span> <span class='op'>=&gt;</span> <span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_content'>GemStone IV Prime Test</span><span class='tstring_end'>&#39;</span></span><span class='comma'>,</span> <span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_content'>DRT</span><span class='tstring_end'>&#39;</span></span> <span class='op'>=&gt;</span> <span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_content'>DragonRealms Prime Test</span><span class='tstring_end'>&#39;</span></span>
+<span class='rparen'>)</span><span class='period'>.</span><span class='id identifier rubyid_freeze'>freeze</span></pre></dd>
       
     </dl>
   
@@ -667,7 +661,7 @@ Game code to realm mappings</p>
   
 
   
-    <span class="summary_desc"><div class='inline'><p>Converts a game code to its human-readable game name, falling back to default if not found.</p></div></span>
+    <span class="summary_desc"><div class='inline'><p>Returns the human-readable game name for a given game code.</p></div></span>
   
 </li>
 
@@ -755,7 +749,7 @@ Game code to realm mappings</p>
   
 
   
-    <span class="summary_desc"><div class='inline'><p>Converts a game code to its realm name, falling back to default if not mapped.</p></div></span>
+    <span class="summary_desc"><div class='inline'><p>Returns the realm name for a given game code.</p></div></span>
   
 </li>
 
@@ -777,7 +771,7 @@ Game code to realm mappings</p>
   
 
   
-    <span class="summary_desc"><div class='inline'><p>Converts a realm name to its corresponding game code, or nil if not found.</p></div></span>
+    <span class="summary_desc"><div class='inline'><p>Returns the game code for a given realm name.</p></div></span>
   
 </li>
 
@@ -997,7 +991,7 @@ Game code to realm mappings</p>
   
 
   
-    <span class="summary_desc"><div class='inline'><p>Checks whether a realm name is valid for elogin support.</p></div></span>
+    <span class="summary_desc"><div class='inline'><p>Returns whether a realm name is valid for elogin support.</p></div></span>
   
 </li>
 
@@ -1100,26 +1094,26 @@ For YAML-sourced data, it extracts username/password and flattens the result.</p
       <pre class="lines">
 
 
+353
+354
+355
+356
+357
+358
+359
+360
+361
+362
+363
 364
 365
 366
 367
 368
-369
-370
-371
-372
-373
-374
-375
-376
-377
-378
-379
-380</pre>
+369</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'documented/common/authentication/login_helpers.rb', line 364</span>
+      <pre class="code"><span class="info file"># File 'documented/common/authentication/login_helpers.rb', line 353</span>
 
 <span class='kw'>def</span> <span class='kw'>self</span><span class='period'>.</span><span class='id identifier rubyid_build_character_result'>build_character_result</span><span class='lparen'>(</span><span class='id identifier rubyid_account_name'>account_name</span><span class='comma'>,</span> <span class='id identifier rubyid_account_data'>account_data</span><span class='comma'>,</span> <span class='id identifier rubyid_character'>character</span><span class='rparen'>)</span>
   <span class='kw'>return</span> <span class='id identifier rubyid_character'>character</span> <span class='kw'>if</span> <span class='id identifier rubyid_account_name'>account_name</span><span class='period'>.</span><span class='id identifier rubyid_nil?'>nil?</span> <span class='op'>&amp;&amp;</span> <span class='id identifier rubyid_account_data'>account_data</span><span class='period'>.</span><span class='id identifier rubyid_nil?'>nil?</span>
@@ -1201,14 +1195,14 @@ For YAML-sourced data, it extracts username/password and flattens the result.</p
       <pre class="lines">
 
 
-239
-240
-241
-242
-243</pre>
+228
+229
+230
+231
+232</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'documented/common/authentication/login_helpers.rb', line 239</span>
+      <pre class="code"><span class="info file"># File 'documented/common/authentication/login_helpers.rb', line 228</span>
 
 <span class='kw'>def</span> <span class='kw'>self</span><span class='period'>.</span><span class='id identifier rubyid_data_format'>data_format</span><span class='lparen'>(</span><span class='id identifier rubyid_data'>data</span><span class='rparen'>)</span>
   <span class='kw'>return</span> <span class='symbol'>:legacy_array</span> <span class='kw'>if</span> <span class='id identifier rubyid_data'>data</span><span class='period'>.</span><span class='id identifier rubyid_is_a?'>is_a?</span><span class='lparen'>(</span><span class='const'>Array</span><span class='rparen'>)</span>
@@ -1278,12 +1272,12 @@ For YAML-sourced data, it extracts username/password and flattens the result.</p
       <pre class="lines">
 
 
-585
-586
-587</pre>
+574
+575
+576</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'documented/common/authentication/login_helpers.rb', line 585</span>
+      <pre class="code"><span class="info file"># File 'documented/common/authentication/login_helpers.rb', line 574</span>
 
 <span class='kw'>def</span> <span class='kw'>self</span><span class='period'>.</span><span class='id identifier rubyid_dragonrealms_flag?'>dragonrealms_flag?</span><span class='lparen'>(</span><span class='id identifier rubyid_argv'>argv</span><span class='rparen'>)</span>
   <span class='const'><span class='object_link'><a href="#DRAGONREALMS_FLAGS-constant" title="Lich::Common::Authentication::LoginHelpers::DRAGONREALMS_FLAGS (constant)">DRAGONREALMS_FLAGS</a></span></span><span class='period'>.</span><span class='id identifier rubyid_any?'>any?</span> <span class='lbrace'>{</span> <span class='op'>|</span><span class='id identifier rubyid_flag'>flag</span><span class='op'>|</span> <span class='id identifier rubyid_argv'>argv</span><span class='period'>.</span><span class='id identifier rubyid_include?'>include?</span><span class='lparen'>(</span><span class='id identifier rubyid_flag'>flag</span><span class='rparen'>)</span> <span class='rbrace'>}</span>
@@ -1351,25 +1345,25 @@ For YAML-sourced data, it extracts username/password and flattens the result.</p
       <pre class="lines">
 
 
+238
+239
+240
+241
+242
+243
+244
+245
+246
+247
+248
 249
 250
 251
 252
-253
-254
-255
-256
-257
-258
-259
-260
-261
-262
-263
-264</pre>
+253</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'documented/common/authentication/login_helpers.rb', line 249</span>
+      <pre class="code"><span class="info file"># File 'documented/common/authentication/login_helpers.rb', line 238</span>
 
 <span class='kw'>def</span> <span class='kw'>self</span><span class='period'>.</span><span class='id identifier rubyid_extract_candidate_characters_with_accounts'>extract_candidate_characters_with_accounts</span><span class='lparen'>(</span><span class='id identifier rubyid_data'>data</span><span class='rparen'>)</span>
   <span class='kw'>case</span> <span class='id identifier rubyid_data_format'>data_format</span><span class='lparen'>(</span><span class='id identifier rubyid_data'>data</span><span class='rparen'>)</span>
@@ -1531,6 +1525,17 @@ other parameters are provided, multiple character records may be returned.</p>
       <pre class="lines">
 
 
+279
+280
+281
+282
+283
+284
+285
+286
+287
+288
+289
 290
 291
 292
@@ -1583,21 +1588,10 @@ other parameters are provided, multiple character records may be returned.</p>
 339
 340
 341
-342
-343
-344
-345
-346
-347
-348
-349
-350
-351
-352
-353</pre>
+342</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'documented/common/authentication/login_helpers.rb', line 290</span>
+      <pre class="code"><span class="info file"># File 'documented/common/authentication/login_helpers.rb', line 279</span>
 
 <span class='kw'>def</span> <span class='kw'>self</span><span class='period'>.</span><span class='id identifier rubyid_find_character_by_attributes'>find_character_by_attributes</span><span class='lparen'>(</span><span class='id identifier rubyid_symbolized_data'>symbolized_data</span><span class='comma'>,</span> <span class='label'>char_name:</span> <span class='kw'>nil</span><span class='comma'>,</span> <span class='label'>game_code:</span> <span class='symbol'>:__unset</span><span class='comma'>,</span> <span class='label'>frontend:</span> <span class='symbol'>:__unset</span><span class='comma'>,</span> <span class='label'>custom_launch:</span> <span class='symbol'>:__unset</span><span class='rparen'>)</span>
   <span class='id identifier rubyid_candidates'>candidates</span> <span class='op'>=</span> <span class='id identifier rubyid_extract_candidate_characters_with_accounts'>extract_candidate_characters_with_accounts</span><span class='lparen'>(</span><span class='id identifier rubyid_symbolized_data'>symbolized_data</span><span class='rparen'>)</span>
@@ -1740,12 +1734,12 @@ other parameters are provided, multiple character records may be returned.</p>
       <pre class="lines">
 
 
-403
-404
-405</pre>
+392
+393
+394</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'documented/common/authentication/login_helpers.rb', line 403</span>
+      <pre class="code"><span class="info file"># File 'documented/common/authentication/login_helpers.rb', line 392</span>
 
 <span class='kw'>def</span> <span class='kw'>self</span><span class='period'>.</span><span class='id identifier rubyid_find_character_by_name'>find_character_by_name</span><span class='lparen'>(</span><span class='id identifier rubyid_symbolized_data'>symbolized_data</span><span class='comma'>,</span> <span class='id identifier rubyid_char_name'>char_name</span><span class='rparen'>)</span>
   <span class='id identifier rubyid_find_character_by_attributes'>find_character_by_attributes</span><span class='lparen'>(</span><span class='id identifier rubyid_symbolized_data'>symbolized_data</span><span class='comma'>,</span> <span class='label'>char_name:</span> <span class='id identifier rubyid_char_name'>char_name</span><span class='rparen'>)</span>
@@ -1841,12 +1835,12 @@ other parameters are provided, multiple character records may be returned.</p>
       <pre class="lines">
 
 
-413
-414
-415</pre>
+402
+403
+404</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'documented/common/authentication/login_helpers.rb', line 413</span>
+      <pre class="code"><span class="info file"># File 'documented/common/authentication/login_helpers.rb', line 402</span>
 
 <span class='kw'>def</span> <span class='kw'>self</span><span class='period'>.</span><span class='id identifier rubyid_find_character_by_name_and_game'>find_character_by_name_and_game</span><span class='lparen'>(</span><span class='id identifier rubyid_symbolized_data'>symbolized_data</span><span class='comma'>,</span> <span class='id identifier rubyid_char_name'>char_name</span><span class='comma'>,</span> <span class='id identifier rubyid_game_code'>game_code</span><span class='rparen'>)</span>
   <span class='id identifier rubyid_find_character_by_attributes'>find_character_by_attributes</span><span class='lparen'>(</span><span class='id identifier rubyid_symbolized_data'>symbolized_data</span><span class='comma'>,</span> <span class='label'>char_name:</span> <span class='id identifier rubyid_char_name'>char_name</span><span class='comma'>,</span> <span class='label'>game_code:</span> <span class='id identifier rubyid_game_code'>game_code</span><span class='rparen'>)</span>
@@ -1975,12 +1969,12 @@ frontend filter is ignored for matching purposes.</p>
       <pre class="lines">
 
 
-429
-430
-431</pre>
+418
+419
+420</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'documented/common/authentication/login_helpers.rb', line 429</span>
+      <pre class="code"><span class="info file"># File 'documented/common/authentication/login_helpers.rb', line 418</span>
 
 <span class='kw'>def</span> <span class='kw'>self</span><span class='period'>.</span><span class='id identifier rubyid_find_character_by_name_game_and_frontend'>find_character_by_name_game_and_frontend</span><span class='lparen'>(</span><span class='id identifier rubyid_symbolized_data'>symbolized_data</span><span class='comma'>,</span> <span class='id identifier rubyid_char_name'>char_name</span><span class='comma'>,</span> <span class='id identifier rubyid_game_code'>game_code</span><span class='comma'>,</span> <span class='id identifier rubyid_frontend'>frontend</span><span class='comma'>,</span> <span class='id identifier rubyid_custom_launch'>custom_launch</span> <span class='op'>=</span> <span class='symbol'>:__unset</span><span class='rparen'>)</span>
   <span class='id identifier rubyid_find_character_by_attributes'>find_character_by_attributes</span><span class='lparen'>(</span><span class='id identifier rubyid_symbolized_data'>symbolized_data</span><span class='comma'>,</span> <span class='label'>char_name:</span> <span class='id identifier rubyid_char_name'>char_name</span><span class='comma'>,</span> <span class='label'>game_code:</span> <span class='id identifier rubyid_game_code'>game_code</span><span class='comma'>,</span> <span class='label'>frontend:</span> <span class='id identifier rubyid_frontend'>frontend</span><span class='comma'>,</span> <span class='label'>custom_launch:</span> <span class='id identifier rubyid_custom_launch'>custom_launch</span><span class='rparen'>)</span>
@@ -2099,13 +2093,13 @@ character from potentially multiple matches.</p>
       <pre class="lines">
 
 
-393
-394
-395
-396</pre>
+382
+383
+384
+385</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'documented/common/authentication/login_helpers.rb', line 393</span>
+      <pre class="code"><span class="info file"># File 'documented/common/authentication/login_helpers.rb', line 382</span>
 
 <span class='kw'>def</span> <span class='kw'>self</span><span class='period'>.</span><span class='id identifier rubyid_find_first_character_by_attributes'>find_first_character_by_attributes</span><span class='lparen'>(</span><span class='id identifier rubyid_symbolized_data'>symbolized_data</span><span class='comma'>,</span> <span class='label'>char_name:</span> <span class='kw'>nil</span><span class='comma'>,</span> <span class='label'>game_code:</span> <span class='kw'>nil</span><span class='comma'>,</span> <span class='label'>frontend:</span> <span class='kw'>nil</span><span class='rparen'>)</span>
   <span class='id identifier rubyid_matches'>matches</span> <span class='op'>=</span> <span class='id identifier rubyid_find_character_by_attributes'>find_character_by_attributes</span><span class='lparen'>(</span><span class='id identifier rubyid_symbolized_data'>symbolized_data</span><span class='comma'>,</span> <span class='label'>char_name:</span> <span class='id identifier rubyid_char_name'>char_name</span><span class='comma'>,</span> <span class='label'>game_code:</span> <span class='id identifier rubyid_game_code'>game_code</span><span class='comma'>,</span> <span class='label'>frontend:</span> <span class='id identifier rubyid_frontend'>frontend</span><span class='rparen'>)</span>
@@ -2179,14 +2173,14 @@ invalid instance itself.</p>
       <pre class="lines">
 
 
-709
-710
-711
-712
-713</pre>
+698
+699
+700
+701
+702</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'documented/common/authentication/login_helpers.rb', line 709</span>
+      <pre class="code"><span class="info file"># File 'documented/common/authentication/login_helpers.rb', line 698</span>
 
 <span class='kw'>def</span> <span class='kw'>self</span><span class='period'>.</span><span class='id identifier rubyid_format_launch_flag'>format_launch_flag</span><span class='lparen'>(</span><span class='id identifier rubyid_game_code'>game_code</span><span class='rparen'>)</span>
   <span class='kw'>return</span> <span class='kw'>nil</span> <span class='kw'>if</span> <span class='id identifier rubyid_game_code'>game_code</span><span class='period'>.</span><span class='id identifier rubyid_to_s'>to_s</span><span class='period'>.</span><span class='id identifier rubyid_strip'>strip</span><span class='period'>.</span><span class='id identifier rubyid_empty?'>empty?</span>
@@ -2209,9 +2203,9 @@ invalid instance itself.</p>
   
 </h3><div class="docstring">
   <div class="discussion">
-    <p>Converts a game code to its human-readable game name, falling back to default if not found.</p>
-<p>Maps game codes to their display names used in UI and logging. Unmapped codes
-return the default game name via <code>GameConfig::DEFAULT_GAME_NAME</code>.</p>
+    <p>Returns the human-readable game name for a given game code.</p>
+<p>Looks up the game code in GAME_CODE_TO_NAME. Codes not in the mapping
+return the default game name from GameConfig.</p>
 
   </div>
 </div>
@@ -2221,10 +2215,8 @@ return the default game name via <code>GameConfig::DEFAULT_GAME_NAME</code>.</p>
     <h4 class="tag_title">Examples:</h4>
     
       
-      <pre class="example code"><code><span class='id identifier rubyid_game_name_from_game_code'>game_name_from_game_code</span><span class='lparen'>(</span><span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_content'>GS3</span><span class='tstring_end'>&#39;</span></span><span class='rparen'>)</span> <span class='comment'>#=&gt; &#39;GemStone IV&#39;</span></code></pre>
-    
-      
-      <pre class="example code"><code><span class='id identifier rubyid_game_name_from_game_code'>game_name_from_game_code</span><span class='lparen'>(</span><span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_content'>DRX</span><span class='tstring_end'>&#39;</span></span><span class='rparen'>)</span> <span class='comment'>#=&gt; &#39;DragonRealms Platinum&#39;</span></code></pre>
+      <pre class="example code"><code><span class='const'><span class='object_link'><a href="" title="Lich::Common::Authentication::LoginHelpers (module)">LoginHelpers</a></span></span><span class='period'>.</span><span class='id identifier rubyid_game_name_from_game_code'>game_name_from_game_code</span><span class='lparen'>(</span><span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_content'>GS3</span><span class='tstring_end'>&#39;</span></span><span class='rparen'>)</span> <span class='comment'>#=&gt; &quot;GemStone IV&quot;
+</span><span class='const'><span class='object_link'><a href="" title="Lich::Common::Authentication::LoginHelpers (module)">LoginHelpers</a></span></span><span class='period'>.</span><span class='id identifier rubyid_game_name_from_game_code'>game_name_from_game_code</span><span class='lparen'>(</span><span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_content'>DRX</span><span class='tstring_end'>&#39;</span></span><span class='rparen'>)</span> <span class='comment'>#=&gt; &quot;DragonRealms Platinum&quot;</span></code></pre>
     
   </div>
 <p class="tag_title">Parameters:</p>
@@ -2257,18 +2249,11 @@ return the default game name via <code>GameConfig::DEFAULT_GAME_NAME</code>.</p>
       
       
         &mdash;
-        <div class='inline'><p>the game name ('GemStone IV', 'DragonRealms', etc.), or default game name</p></div>
+        <div class='inline'><p>the game display name (e.g., 'GemStone IV', 'DragonRealms Platinum')</p></div>
       
     </li>
   
 </ul>
-
-  <p class="tag_title">See Also:</p>
-  <ul class="see">
-    
-      <li><span class='object_link'><a href="#GAME_CODE_TO_NAME-constant" title="Lich::Common::Authentication::LoginHelpers::GAME_CODE_TO_NAME (constant)">GAME_CODE_TO_NAME</a></span></li>
-    
-  </ul>
 
 </div><table class="source_code">
   <tr>
@@ -2276,12 +2261,12 @@ return the default game name via <code>GameConfig::DEFAULT_GAME_NAME</code>.</p>
       <pre class="lines">
 
 
-183
-184
-185</pre>
+173
+174
+175</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'documented/common/authentication/login_helpers.rb', line 183</span>
+      <pre class="code"><span class="info file"># File 'documented/common/authentication/login_helpers.rb', line 173</span>
 
 <span class='kw'>def</span> <span class='kw'>self</span><span class='period'>.</span><span class='id identifier rubyid_game_name_from_game_code'>game_name_from_game_code</span><span class='lparen'>(</span><span class='id identifier rubyid_game_code'>game_code</span><span class='rparen'>)</span>
   <span class='const'><span class='object_link'><a href="#GAME_CODE_TO_NAME-constant" title="Lich::Common::Authentication::LoginHelpers::GAME_CODE_TO_NAME (constant)">GAME_CODE_TO_NAME</a></span></span><span class='period'>.</span><span class='id identifier rubyid_fetch'>fetch</span><span class='lparen'>(</span><span class='id identifier rubyid_game_code'>game_code</span><span class='comma'>,</span> <span class='const'>GameConfig</span><span class='op'>::</span><span class='const'>DEFAULT_GAME_NAME</span><span class='rparen'>)</span>
@@ -2349,12 +2334,12 @@ return the default game name via <code>GameConfig::DEFAULT_GAME_NAME</code>.</p>
       <pre class="lines">
 
 
-577
-578
-579</pre>
+566
+567
+568</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'documented/common/authentication/login_helpers.rb', line 577</span>
+      <pre class="code"><span class="info file"># File 'documented/common/authentication/login_helpers.rb', line 566</span>
 
 <span class='kw'>def</span> <span class='kw'>self</span><span class='period'>.</span><span class='id identifier rubyid_gemstone_flag?'>gemstone_flag?</span><span class='lparen'>(</span><span class='id identifier rubyid_argv'>argv</span><span class='rparen'>)</span>
   <span class='const'><span class='object_link'><a href="#GEMSTONE_FLAGS-constant" title="Lich::Common::Authentication::LoginHelpers::GEMSTONE_FLAGS (constant)">GEMSTONE_FLAGS</a></span></span><span class='period'>.</span><span class='id identifier rubyid_any?'>any?</span> <span class='lbrace'>{</span> <span class='op'>|</span><span class='id identifier rubyid_flag'>flag</span><span class='op'>|</span> <span class='id identifier rubyid_argv'>argv</span><span class='period'>.</span><span class='id identifier rubyid_include?'>include?</span><span class='lparen'>(</span><span class='id identifier rubyid_flag'>flag</span><span class='rparen'>)</span> <span class='rbrace'>}</span>
@@ -2421,15 +2406,15 @@ available in the current runtime or isolated spec context.</p>
       <pre class="lines">
 
 
-206
-207
-208
-209
-210
-211</pre>
+195
+196
+197
+198
+199
+200</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'documented/common/authentication/login_helpers.rb', line 206</span>
+      <pre class="code"><span class="info file"># File 'documented/common/authentication/login_helpers.rb', line 195</span>
 
 <span class='kw'>def</span> <span class='kw'>self</span><span class='period'>.</span><span class='id identifier rubyid_messaging_msg'>messaging_msg</span><span class='lparen'>(</span><span class='id identifier rubyid_level'>level</span><span class='comma'>,</span> <span class='id identifier rubyid_text'>text</span><span class='rparen'>)</span>
   <span class='kw'>return</span> <span class='kw'>unless</span> <span class='kw'>defined?</span><span class='lparen'>(</span><span class='const'><span class='object_link'><a href="../../../Lich.html" title="Lich (module)">Lich</a></span></span><span class='op'>::</span><span class='const'><span class='object_link'><a href="../../Messaging.html" title="Lich::Messaging (module)">Messaging</a></span></span><span class='rparen'>)</span>
@@ -2497,16 +2482,16 @@ available in the current runtime or isolated spec context.</p>
       <pre class="lines">
 
 
-565
-566
-567
-568
-569
-570
-571</pre>
+554
+555
+556
+557
+558
+559
+560</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'documented/common/authentication/login_helpers.rb', line 565</span>
+      <pre class="code"><span class="info file"># File 'documented/common/authentication/login_helpers.rb', line 554</span>
 
 <span class='kw'>def</span> <span class='kw'>self</span><span class='period'>.</span><span class='id identifier rubyid_non_instance_option_flag?'>non_instance_option_flag?</span><span class='lparen'>(</span><span class='id identifier rubyid_flag'>flag</span><span class='rparen'>)</span>
   <span class='kw'>return</span> <span class='kw'>true</span> <span class='kw'>if</span> <span class='const'><span class='object_link'><a href="#VALID_FRONTENDS-constant" title="Lich::Common::Authentication::LoginHelpers::VALID_FRONTENDS (constant)">VALID_FRONTENDS</a></span></span><span class='period'>.</span><span class='id identifier rubyid_include?'>include?</span><span class='lparen'>(</span><span class='id identifier rubyid_flag'>flag</span><span class='rparen'>)</span>
@@ -2531,10 +2516,9 @@ available in the current runtime or isolated spec context.</p>
   
 </h3><div class="docstring">
   <div class="discussion">
-    <p>Converts a game code to its realm name, falling back to default if not mapped.</p>
-<p>Maps legacy game codes to realm identifiers. Codes not found in the mapping
-(such as 'GS3' and 'DR' which default to 'prime' and 'prime' respectively via
-<code>GameConfig::DEFAULT_REALM</code>) return the default realm.</p>
+    <p>Returns the realm name for a given game code.</p>
+<p>Looks up the realm mapping in GAME_CODE_TO_REALM. Codes not in the mapping
+(such as 'GS3' for prime) return the default realm from GameConfig.</p>
 
   </div>
 </div>
@@ -2544,10 +2528,9 @@ available in the current runtime or isolated spec context.</p>
     <h4 class="tag_title">Examples:</h4>
     
       
-      <pre class="example code"><code><span class='id identifier rubyid_realm_from_game_code'>realm_from_game_code</span><span class='lparen'>(</span><span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_content'>GST</span><span class='tstring_end'>&#39;</span></span><span class='rparen'>)</span> <span class='comment'>#=&gt; &#39;test&#39;</span></code></pre>
-    
-      
-      <pre class="example code"><code><span class='id identifier rubyid_realm_from_game_code'>realm_from_game_code</span><span class='lparen'>(</span><span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_content'>GSX</span><span class='tstring_end'>&#39;</span></span><span class='rparen'>)</span> <span class='comment'>#=&gt; &#39;platinum&#39;</span></code></pre>
+      <pre class="example code"><code><span class='const'><span class='object_link'><a href="" title="Lich::Common::Authentication::LoginHelpers (module)">LoginHelpers</a></span></span><span class='period'>.</span><span class='id identifier rubyid_realm_from_game_code'>realm_from_game_code</span><span class='lparen'>(</span><span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_content'>GST</span><span class='tstring_end'>&#39;</span></span><span class='rparen'>)</span> <span class='comment'>#=&gt; &quot;test&quot;
+</span><span class='const'><span class='object_link'><a href="" title="Lich::Common::Authentication::LoginHelpers (module)">LoginHelpers</a></span></span><span class='period'>.</span><span class='id identifier rubyid_realm_from_game_code'>realm_from_game_code</span><span class='lparen'>(</span><span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_content'>GSX</span><span class='tstring_end'>&#39;</span></span><span class='rparen'>)</span> <span class='comment'>#=&gt; &quot;platinum&quot;
+</span><span class='const'><span class='object_link'><a href="" title="Lich::Common::Authentication::LoginHelpers (module)">LoginHelpers</a></span></span><span class='period'>.</span><span class='id identifier rubyid_realm_from_game_code'>realm_from_game_code</span><span class='lparen'>(</span><span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_content'>GS3</span><span class='tstring_end'>&#39;</span></span><span class='rparen'>)</span> <span class='comment'>#=&gt; &quot;prime&quot; (default)</span></code></pre>
     
   </div>
 <p class="tag_title">Parameters:</p>
@@ -2563,7 +2546,7 @@ available in the current runtime or isolated spec context.</p>
       
       
         &mdash;
-        <div class='inline'><p>the game code (e.g., 'GST', 'GSF', 'GSX')</p></div>
+        <div class='inline'><p>the game code (e.g., 'GST', 'GSX', 'GSF')</p></div>
       
     </li>
   
@@ -2580,20 +2563,11 @@ available in the current runtime or isolated spec context.</p>
       
       
         &mdash;
-        <div class='inline'><p>the realm name ('prime', 'platinum', 'shattered', 'test'), or default realm</p></div>
+        <div class='inline'><p>the realm name ('prime', 'platinum', 'shattered', or 'test')</p></div>
       
     </li>
   
 </ul>
-
-  <p class="tag_title">See Also:</p>
-  <ul class="see">
-    
-      <li><span class='object_link'><a href="#GAME_CODE_TO_REALM-constant" title="Lich::Common::Authentication::LoginHelpers::GAME_CODE_TO_REALM (constant)">GAME_CODE_TO_REALM</a></span></li>
-    
-      <li><span class='object_link'><a href="#realm_to_game_code-class_method" title="Lich::Common::Authentication::LoginHelpers.realm_to_game_code (method)">realm_to_game_code</a></span></li>
-    
-  </ul>
 
 </div><table class="source_code">
   <tr>
@@ -2601,12 +2575,12 @@ available in the current runtime or isolated spec context.</p>
       <pre class="lines">
 
 
-150
-151
-152</pre>
+144
+145
+146</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'documented/common/authentication/login_helpers.rb', line 150</span>
+      <pre class="code"><span class="info file"># File 'documented/common/authentication/login_helpers.rb', line 144</span>
 
 <span class='kw'>def</span> <span class='kw'>self</span><span class='period'>.</span><span class='id identifier rubyid_realm_from_game_code'>realm_from_game_code</span><span class='lparen'>(</span><span class='id identifier rubyid_code'>code</span><span class='rparen'>)</span>
   <span class='const'><span class='object_link'><a href="#GAME_CODE_TO_REALM-constant" title="Lich::Common::Authentication::LoginHelpers::GAME_CODE_TO_REALM (constant)">GAME_CODE_TO_REALM</a></span></span><span class='period'>.</span><span class='id identifier rubyid_fetch'>fetch</span><span class='lparen'>(</span><span class='id identifier rubyid_code'>code</span><span class='period'>.</span><span class='id identifier rubyid_to_s'>to_s</span><span class='period'>.</span><span class='id identifier rubyid_upcase'>upcase</span><span class='comma'>,</span> <span class='const'>GameConfig</span><span class='op'>::</span><span class='const'>DEFAULT_REALM</span><span class='rparen'>)</span>
@@ -2627,9 +2601,9 @@ available in the current runtime or isolated spec context.</p>
   
 </h3><div class="docstring">
   <div class="discussion">
-    <p>Converts a realm name to its corresponding game code, or nil if not found.</p>
-<p>Maps realm identifiers to game codes for Lich login. Returns nil when the
-realm is not recognized in the mapping.</p>
+    <p>Returns the game code for a given realm name.</p>
+<p>Looks up the realm-to-code mapping in REALM_TO_GAME_CODE. Only realms with
+explicit mappings are supported.</p>
 
   </div>
 </div>
@@ -2639,10 +2613,9 @@ realm is not recognized in the mapping.</p>
     <h4 class="tag_title">Examples:</h4>
     
       
-      <pre class="example code"><code><span class='id identifier rubyid_realm_to_game_code'>realm_to_game_code</span><span class='lparen'>(</span><span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_content'>prime</span><span class='tstring_end'>&#39;</span></span><span class='rparen'>)</span> <span class='comment'>#=&gt; &#39;GS3&#39;</span></code></pre>
-    
-      
-      <pre class="example code"><code><span class='id identifier rubyid_realm_to_game_code'>realm_to_game_code</span><span class='lparen'>(</span><span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_content'>test</span><span class='tstring_end'>&#39;</span></span><span class='rparen'>)</span> <span class='comment'>#=&gt; &#39;GST&#39;</span></code></pre>
+      <pre class="example code"><code><span class='const'><span class='object_link'><a href="" title="Lich::Common::Authentication::LoginHelpers (module)">LoginHelpers</a></span></span><span class='period'>.</span><span class='id identifier rubyid_realm_to_game_code'>realm_to_game_code</span><span class='lparen'>(</span><span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_content'>platinum</span><span class='tstring_end'>&#39;</span></span><span class='rparen'>)</span> <span class='comment'>#=&gt; &quot;GSX&quot;
+</span><span class='const'><span class='object_link'><a href="" title="Lich::Common::Authentication::LoginHelpers (module)">LoginHelpers</a></span></span><span class='period'>.</span><span class='id identifier rubyid_realm_to_game_code'>realm_to_game_code</span><span class='lparen'>(</span><span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_content'>test</span><span class='tstring_end'>&#39;</span></span><span class='rparen'>)</span> <span class='comment'>#=&gt; &quot;GST&quot;
+</span><span class='const'><span class='object_link'><a href="" title="Lich::Common::Authentication::LoginHelpers (module)">LoginHelpers</a></span></span><span class='period'>.</span><span class='id identifier rubyid_realm_to_game_code'>realm_to_game_code</span><span class='lparen'>(</span><span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_content'>unknown</span><span class='tstring_end'>&#39;</span></span><span class='rparen'>)</span> <span class='comment'>#=&gt; nil</span></code></pre>
     
   </div>
 <p class="tag_title">Parameters:</p>
@@ -2658,7 +2631,7 @@ realm is not recognized in the mapping.</p>
       
       
         &mdash;
-        <div class='inline'><p>the realm name ('prime', 'platinum', 'shattered', 'test')</p></div>
+        <div class='inline'><p>the realm name ('prime', 'platinum', 'shattered', or 'test')</p></div>
       
     </li>
   
@@ -2675,20 +2648,11 @@ realm is not recognized in the mapping.</p>
       
       
         &mdash;
-        <div class='inline'><p>the game code ('GS3', 'GSX', 'GSF', 'GST'), or nil if realm is unknown</p></div>
+        <div class='inline'><p>the game code (e.g., 'GS3', 'GSX', 'GSF', 'GST'), or nil if the realm is not found</p></div>
       
     </li>
   
 </ul>
-
-  <p class="tag_title">See Also:</p>
-  <ul class="see">
-    
-      <li><span class='object_link'><a href="#REALM_TO_GAME_CODE-constant" title="Lich::Common::Authentication::LoginHelpers::REALM_TO_GAME_CODE (constant)">REALM_TO_GAME_CODE</a></span></li>
-    
-      <li><span class='object_link'><a href="#realm_from_game_code-class_method" title="Lich::Common::Authentication::LoginHelpers.realm_from_game_code (method)">realm_from_game_code</a></span></li>
-    
-  </ul>
 
 </div><table class="source_code">
   <tr>
@@ -2696,12 +2660,12 @@ realm is not recognized in the mapping.</p>
       <pre class="lines">
 
 
-167
-168
-169</pre>
+159
+160
+161</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'documented/common/authentication/login_helpers.rb', line 167</span>
+      <pre class="code"><span class="info file"># File 'documented/common/authentication/login_helpers.rb', line 159</span>
 
 <span class='kw'>def</span> <span class='kw'>self</span><span class='period'>.</span><span class='id identifier rubyid_realm_to_game_code'>realm_to_game_code</span><span class='lparen'>(</span><span class='id identifier rubyid_realm'>realm</span><span class='rparen'>)</span>
   <span class='const'><span class='object_link'><a href="#REALM_TO_GAME_CODE-constant" title="Lich::Common::Authentication::LoginHelpers::REALM_TO_GAME_CODE (constant)">REALM_TO_GAME_CODE</a></span></span><span class='lbracket'>[</span><span class='id identifier rubyid_realm'>realm</span><span class='rbracket'>]</span>
@@ -2771,21 +2735,21 @@ this path so login matching and detachable runtime identity agree.</p>
       <pre class="lines">
 
 
-629
-630
-631
-632
-633
-634
-635
-636
-637
-638
-639
-640</pre>
+618
+619
+620
+621
+622
+623
+624
+625
+626
+627
+628
+629</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'documented/common/authentication/login_helpers.rb', line 629</span>
+      <pre class="code"><span class="info file"># File 'documented/common/authentication/login_helpers.rb', line 618</span>
 
 <span class='kw'>def</span> <span class='kw'>self</span><span class='period'>.</span><span class='id identifier rubyid_resolve_frontend_arg'>resolve_frontend_arg</span><span class='lparen'>(</span><span class='id identifier rubyid_argv'>argv</span><span class='rparen'>)</span>
   <span class='id identifier rubyid_frontend'>frontend</span> <span class='op'>=</span> <span class='symbol'>:__unset</span>
@@ -2886,17 +2850,17 @@ XML parser as if it were a tag.</p>
       <pre class="lines">
 
 
-673
-674
-675
-676
-677
-678
-679
-680</pre>
+662
+663
+664
+665
+666
+667
+668
+669</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'documented/common/authentication/login_helpers.rb', line 673</span>
+      <pre class="code"><span class="info file"># File 'documented/common/authentication/login_helpers.rb', line 662</span>
 
 <span class='kw'>def</span> <span class='kw'>self</span><span class='period'>.</span><span class='id identifier rubyid_resolve_headless_frontend'>resolve_headless_frontend</span><span class='lparen'>(</span><span class='id identifier rubyid_argv'>argv</span><span class='comma'>,</span> <span class='label'>detachable_client:</span> <span class='kw'>false</span><span class='rparen'>)</span>
   <span class='id identifier rubyid_requested_frontend'>requested_frontend</span> <span class='op'>=</span> <span class='id identifier rubyid_resolve_frontend_arg'>resolve_frontend_arg</span><span class='lparen'>(</span><span class='id identifier rubyid_argv'>argv</span><span class='rparen'>)</span>
@@ -2973,6 +2937,17 @@ selector is present, or nil for probable invalid instance intent.</p></div>
       <pre class="lines">
 
 
+494
+495
+496
+497
+498
+499
+500
+501
+502
+503
+504
 505
 506
 507
@@ -3016,21 +2991,10 @@ selector is present, or nil for probable invalid instance intent.</p></div>
 545
 546
 547
-548
-549
-550
-551
-552
-553
-554
-555
-556
-557
-558
-559</pre>
+548</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'documented/common/authentication/login_helpers.rb', line 505</span>
+      <pre class="code"><span class="info file"># File 'documented/common/authentication/login_helpers.rb', line 494</span>
 
 <span class='kw'>def</span> <span class='kw'>self</span><span class='period'>.</span><span class='id identifier rubyid_resolve_instance'>resolve_instance</span><span class='lparen'>(</span><span class='id identifier rubyid_argv'>argv</span><span class='rparen'>)</span>
   <span class='id identifier rubyid_instance_flags_seen'>instance_flags_seen</span> <span class='op'>=</span> <span class='kw'>false</span>
@@ -3157,6 +3121,17 @@ Invalid game codes resolve to nil through the canonical game-code validator.</p>
       <pre class="lines">
 
 
+591
+592
+593
+594
+595
+596
+597
+598
+599
+600
+601
 602
 603
 604
@@ -3165,21 +3140,10 @@ Invalid game codes resolve to nil through the canonical game-code validator.</p>
 607
 608
 609
-610
-611
-612
-613
-614
-615
-616
-617
-618
-619
-620
-621</pre>
+610</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'documented/common/authentication/login_helpers.rb', line 602</span>
+      <pre class="code"><span class="info file"># File 'documented/common/authentication/login_helpers.rb', line 591</span>
 
 <span class='kw'>def</span> <span class='kw'>self</span><span class='period'>.</span><span class='id identifier rubyid_resolve_login_args'>resolve_login_args</span><span class='lparen'>(</span><span class='id identifier rubyid_argv'>argv</span><span class='rparen'>)</span>
   <span class='id identifier rubyid_frontend'>frontend</span> <span class='op'>=</span> <span class='id identifier rubyid_resolve_frontend_arg'>resolve_frontend_arg</span><span class='lparen'>(</span><span class='id identifier rubyid_argv'>argv</span><span class='rparen'>)</span>
@@ -3283,14 +3247,14 @@ when headless mode should ignore frontend during matching</p></div>
       <pre class="lines">
 
 
-653
-654
-655
-656
-657</pre>
+642
+643
+644
+645
+646</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'documented/common/authentication/login_helpers.rb', line 653</span>
+      <pre class="code"><span class="info file"># File 'documented/common/authentication/login_helpers.rb', line 642</span>
 
 <span class='kw'>def</span> <span class='kw'>self</span><span class='period'>.</span><span class='id identifier rubyid_resolve_lookup_frontend'>resolve_lookup_frontend</span><span class='lparen'>(</span><span class='id identifier rubyid_requested_frontend'>requested_frontend</span><span class='comma'>,</span> <span class='id identifier rubyid_argv'>argv</span><span class='rparen'>)</span>
   <span class='kw'>return</span> <span class='symbol'>:__unset</span> <span class='kw'>if</span> <span class='id identifier rubyid_argv'>argv</span><span class='period'>.</span><span class='id identifier rubyid_include?'>include?</span><span class='lparen'>(</span><span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_content'>--without-frontend</span><span class='tstring_end'>&#39;</span></span><span class='rparen'>)</span>
@@ -3365,15 +3329,15 @@ keeps the stream untouched for consumers that are not frontends
       <pre class="lines">
 
 
-692
-693
-694
-695
-696
-697</pre>
+681
+682
+683
+684
+685
+686</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'documented/common/authentication/login_helpers.rb', line 692</span>
+      <pre class="code"><span class="info file"># File 'documented/common/authentication/login_helpers.rb', line 681</span>
 
 <span class='kw'>def</span> <span class='kw'>self</span><span class='period'>.</span><span class='id identifier rubyid_resolve_pipe_frontend'>resolve_pipe_frontend</span><span class='lparen'>(</span><span class='id identifier rubyid_argv'>argv</span><span class='rparen'>)</span>
   <span class='id identifier rubyid_requested_frontend'>requested_frontend</span> <span class='op'>=</span> <span class='id identifier rubyid_resolve_frontend_arg'>resolve_frontend_arg</span><span class='lparen'>(</span><span class='id identifier rubyid_argv'>argv</span><span class='rparen'>)</span>
@@ -3504,6 +3468,17 @@ the first highest-scoring hash encountered is returned.</p>
       <pre class="lines">
 
 
+442
+443
+444
+445
+446
+447
+448
+449
+450
+451
+452
 453
 454
 455
@@ -3535,21 +3510,10 @@ the first highest-scoring hash encountered is returned.</p>
 481
 482
 483
-484
-485
-486
-487
-488
-489
-490
-491
-492
-493
-494
-495</pre>
+484</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'documented/common/authentication/login_helpers.rb', line 453</span>
+      <pre class="code"><span class="info file"># File 'documented/common/authentication/login_helpers.rb', line 442</span>
 
 <span class='kw'>def</span> <span class='kw'>self</span><span class='period'>.</span><span class='id identifier rubyid_select_best_fit'>select_best_fit</span><span class='lparen'>(</span><span class='label'>char_data_sets:</span><span class='comma'>,</span> <span class='label'>requested_character:</span><span class='comma'>,</span> <span class='label'>requested_instance:</span> <span class='symbol'>:__unset</span><span class='comma'>,</span> <span class='label'>requested_fe:</span> <span class='symbol'>:__unset</span><span class='rparen'>)</span>
   <span class='kw'>return</span> <span class='kw'>nil</span> <span class='kw'>if</span> <span class='id identifier rubyid_char_data_sets'>char_data_sets</span><span class='period'>.</span><span class='id identifier rubyid_nil?'>nil?</span> <span class='op'>||</span> <span class='id identifier rubyid_char_data_sets'>char_data_sets</span><span class='period'>.</span><span class='id identifier rubyid_empty?'>empty?</span>
@@ -3659,22 +3623,22 @@ using Ruby symbols, which is the preferred approach for hash keys in Ruby.</p>
       <pre class="lines">
 
 
+210
+211
+212
+213
+214
+215
+216
+217
+218
+219
+220
 221
-222
-223
-224
-225
-226
-227
-228
-229
-230
-231
-232
-233</pre>
+222</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'documented/common/authentication/login_helpers.rb', line 221</span>
+      <pre class="code"><span class="info file"># File 'documented/common/authentication/login_helpers.rb', line 210</span>
 
 <span class='kw'>def</span> <span class='kw'>self</span><span class='period'>.</span><span class='id identifier rubyid_symbolize_keys'>symbolize_keys</span><span class='lparen'>(</span><span class='id identifier rubyid_obj'>obj</span><span class='rparen'>)</span>
   <span class='kw'>case</span> <span class='id identifier rubyid_obj'>obj</span>
@@ -3750,12 +3714,12 @@ Callers remain responsible for any input normalization they require.</p>
       <pre class="lines">
 
 
+31
 32
-33
-34</pre>
+33</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'documented/common/authentication/login_helpers.rb', line 32</span>
+      <pre class="code"><span class="info file"># File 'documented/common/authentication/login_helpers.rb', line 31</span>
 
 <span class='kw'>def</span> <span class='kw'>self</span><span class='period'>.</span><span class='id identifier rubyid_valid_game_code?'>valid_game_code?</span><span class='lparen'>(</span><span class='id identifier rubyid_game_code'>game_code</span><span class='rparen'>)</span>
   <span class='const'><span class='object_link'><a href="#VALID_GAME_CODES-constant" title="Lich::Common::Authentication::LoginHelpers::VALID_GAME_CODES (constant)">VALID_GAME_CODES</a></span></span><span class='period'>.</span><span class='id identifier rubyid_include?'>include?</span><span class='lparen'>(</span><span class='id identifier rubyid_game_code'>game_code</span><span class='rparen'>)</span>
@@ -3776,7 +3740,7 @@ Callers remain responsible for any input normalization they require.</p>
   
 </h3><div class="docstring">
   <div class="discussion">
-    <p>Checks whether a realm name is valid for elogin support.</p>
+    <p>Returns whether a realm name is valid for elogin support.</p>
 
   </div>
 </div>
@@ -3786,10 +3750,9 @@ Callers remain responsible for any input normalization they require.</p>
     <h4 class="tag_title">Examples:</h4>
     
       
-      <pre class="example code"><code><span class='id identifier rubyid_valid_realm?'>valid_realm?</span><span class='lparen'>(</span><span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_content'>prime</span><span class='tstring_end'>&#39;</span></span><span class='rparen'>)</span> <span class='comment'>#=&gt; true</span></code></pre>
-    
-      
-      <pre class="example code"><code><span class='id identifier rubyid_valid_realm?'>valid_realm?</span><span class='lparen'>(</span><span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_content'>invalid</span><span class='tstring_end'>&#39;</span></span><span class='rparen'>)</span> <span class='comment'>#=&gt; false</span></code></pre>
+      <pre class="example code"><code><span class='const'><span class='object_link'><a href="" title="Lich::Common::Authentication::LoginHelpers (module)">LoginHelpers</a></span></span><span class='period'>.</span><span class='id identifier rubyid_valid_realm?'>valid_realm?</span><span class='lparen'>(</span><span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_content'>prime</span><span class='tstring_end'>&#39;</span></span><span class='rparen'>)</span> <span class='comment'>#=&gt; true
+</span><span class='const'><span class='object_link'><a href="" title="Lich::Common::Authentication::LoginHelpers (module)">LoginHelpers</a></span></span><span class='period'>.</span><span class='id identifier rubyid_valid_realm?'>valid_realm?</span><span class='lparen'>(</span><span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_content'>platinum</span><span class='tstring_end'>&#39;</span></span><span class='rparen'>)</span> <span class='comment'>#=&gt; true
+</span><span class='const'><span class='object_link'><a href="" title="Lich::Common::Authentication::LoginHelpers (module)">LoginHelpers</a></span></span><span class='period'>.</span><span class='id identifier rubyid_valid_realm?'>valid_realm?</span><span class='lparen'>(</span><span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_content'>invalid</span><span class='tstring_end'>&#39;</span></span><span class='rparen'>)</span> <span class='comment'>#=&gt; false</span></code></pre>
     
   </div>
 <p class="tag_title">Parameters:</p>
@@ -3822,18 +3785,11 @@ Callers remain responsible for any input normalization they require.</p>
       
       
         &mdash;
-        <div class='inline'><p>true if realm is in the accepted set ('prime', 'platinum', 'shattered', 'test')</p></div>
+        <div class='inline'><p>true if the realm is in VALID_REALMS</p></div>
       
     </li>
   
 </ul>
-
-  <p class="tag_title">See Also:</p>
-  <ul class="see">
-    
-      <li><span class='object_link'><a href="#VALID_REALMS-constant" title="Lich::Common::Authentication::LoginHelpers::VALID_REALMS (constant)">VALID_REALMS</a></span></li>
-    
-  </ul>
 
 </div><table class="source_code">
   <tr>
@@ -3841,12 +3797,12 @@ Callers remain responsible for any input normalization they require.</p>
       <pre class="lines">
 
 
-196
-197
-198</pre>
+185
+186
+187</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'documented/common/authentication/login_helpers.rb', line 196</span>
+      <pre class="code"><span class="info file"># File 'documented/common/authentication/login_helpers.rb', line 185</span>
 
 <span class='kw'>def</span> <span class='kw'>self</span><span class='period'>.</span><span class='id identifier rubyid_valid_realm?'>valid_realm?</span><span class='lparen'>(</span><span class='id identifier rubyid_realm'>realm</span><span class='rparen'>)</span>
   <span class='const'><span class='object_link'><a href="#VALID_REALMS-constant" title="Lich::Common::Authentication::LoginHelpers::VALID_REALMS (constant)">VALID_REALMS</a></span></span><span class='period'>.</span><span class='id identifier rubyid_include?'>include?</span><span class='lparen'>(</span><span class='id identifier rubyid_realm'>realm</span><span class='rparen'>)</span>
@@ -3861,9 +3817,9 @@ Callers remain responsible for any input normalization they require.</p>
 </div>
 
       <div id="footer">
-  Generated on Wed Oct 28 05:27:21 2026 by
+  Generated on Sun Dec  6 03:46:07 2026 by
   <a href="https://yardoc.org" title="Yay! A Ruby Documentation Tool" target="_parent">yard</a>
-  0.9.45 (ruby-3.2.11).
+  0.9.46 (ruby-3.2.11).
 </div>
 
     </div>

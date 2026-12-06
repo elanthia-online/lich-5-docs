@@ -104,9 +104,11 @@
 
 <h2>Overview</h2><div class="docstring">
   <div class="discussion">
-    <p>Holds parsed YAML file content with metadata for cache validation.</p>
-<p>Provides deep-cloned data access to prevent external mutation of cached settings,
-with automatic retry on transient Ruby iteration errors.</p>
+    <p>Container for a parsed YAML file's metadata and content.</p>
+<p>Provides deep-cloned access to cached file data to prevent scripts from
+mutating shared settings, and efficient single-property access via <span class='object_link'><a href="#peek-instance_method" title="Lich::Common::SetupFiles::FileInfo#peek (method)">#peek</a></span>.
+Retries deep copies up to DEEP_COPY_ATTEMPTS times if a concurrent modification
+error occurs.</p>
 
   </div>
 </div>
@@ -307,7 +309,7 @@ with automatic retry on transient Ruby iteration errors.</p>
   
 
   
-    <span class="summary_desc"><div class='inline'><p>Creates a FileInfo instance with parsed YAML content and metadata.</p></div></span>
+    <span class="summary_desc"><div class='inline'><p>Creates a FileInfo for a parsed YAML file.</p></div></span>
   
 </li>
 
@@ -329,7 +331,7 @@ with automatic retry on transient Ruby iteration errors.</p>
   
 
   
-    <span class="summary_desc"><div class='inline'><p>Returns a string representation of this FileInfo for debugging.</p></div></span>
+    <span class="summary_desc"><div class='inline'><p>Returns a developer-friendly representation.</p></div></span>
   
 </li>
 
@@ -373,7 +375,7 @@ with automatic retry on transient Ruby iteration errors.</p>
   
 
   
-    <span class="summary_desc"><div class='inline'><p>Returns the full path to the cached file.</p></div></span>
+    <span class="summary_desc"><div class='inline'><p>Returns the full path to the file.</p></div></span>
   
 </li>
 
@@ -396,7 +398,7 @@ with automatic retry on transient Ruby iteration errors.</p>
   
 </h3><div class="docstring">
   <div class="discussion">
-    <p>Creates a FileInfo instance with parsed YAML content and metadata.</p>
+    <p>Creates a FileInfo for a parsed YAML file.</p>
 
   </div>
 </div>
@@ -414,7 +416,7 @@ with automatic retry on transient Ruby iteration errors.</p>
       
       
         &mdash;
-        <div class='inline'><p>directory path where the file was loaded from</p></div>
+        <div class='inline'><p>directory path where the file resides</p></div>
       
     </li>
   
@@ -428,7 +430,7 @@ with automatic retry on transient Ruby iteration errors.</p>
       
       
         &mdash;
-        <div class='inline'><p>filename (basename without directory)</p></div>
+        <div class='inline'><p>basename of the file (e.g. &quot;setup.yaml&quot;)</p></div>
       
     </li>
   
@@ -437,12 +439,12 @@ with automatic retry on transient Ruby iteration errors.</p>
         <span class='name'>data</span>
       
       
-        <span class='type'>(<tt><span class='object_link'><a href="../../../Hash.html" title="Hash (class)">Hash</a></span></tt>)</span>
+        <span class='type'>(<tt><span class='object_link'><a href="../../../Hash.html" title="Hash (class)">Hash</a></span>{Symbol =&gt; Object}</tt>)</span>
       
       
       
         &mdash;
-        <div class='inline'><p>parsed YAML content</p></div>
+        <div class='inline'><p>parsed YAML data</p></div>
       
     </li>
   
@@ -456,7 +458,7 @@ with automatic retry on transient Ruby iteration errors.</p>
       
       
         &mdash;
-        <div class='inline'><p>file modification time from disk</p></div>
+        <div class='inline'><p>file modification time</p></div>
       
     </li>
   
@@ -472,7 +474,7 @@ with automatic retry on transient Ruby iteration errors.</p>
       
       
         &mdash;
-        <div class='inline'><p>SHA256 hexdigest for freshness validation; computed if not provided</p></div>
+        <div class='inline'><p>hex SHA256 of the file contents (optional)</p></div>
       
     </li>
   
@@ -485,16 +487,16 @@ with automatic retry on transient Ruby iteration errors.</p>
       <pre class="lines">
 
 
+63
 64
 65
 66
 67
 68
-69
-70</pre>
+69</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'documented/common/setup_files.rb', line 64</span>
+      <pre class="code"><span class="info file"># File 'documented/common/setup_files.rb', line 63</span>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_initialize'>initialize</span><span class='lparen'>(</span><span class='label'>path:</span><span class='comma'>,</span> <span class='label'>name:</span><span class='comma'>,</span> <span class='label'>data:</span><span class='comma'>,</span> <span class='label'>mtime:</span><span class='comma'>,</span> <span class='label'>digest:</span> <span class='kw'>nil</span><span class='rparen'>)</span>
   <span class='ivar'>@path</span> <span class='op'>=</span> <span class='id identifier rubyid_path'>path</span>
@@ -539,12 +541,12 @@ with automatic retry on transient Ruby iteration errors.</p>
       <pre class="lines">
 
 
+53
 54
-55
-56</pre>
+55</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'documented/common/setup_files.rb', line 54</span>
+      <pre class="code"><span class="info file"># File 'documented/common/setup_files.rb', line 53</span>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_digest'>digest</span>
   <span class='ivar'>@digest</span>
@@ -580,12 +582,12 @@ with automatic retry on transient Ruby iteration errors.</p>
       <pre class="lines">
 
 
+53
 54
-55
-56</pre>
+55</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'documented/common/setup_files.rb', line 54</span>
+      <pre class="code"><span class="info file"># File 'documented/common/setup_files.rb', line 53</span>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_mtime'>mtime</span>
   <span class='ivar'>@mtime</span>
@@ -621,12 +623,12 @@ with automatic retry on transient Ruby iteration errors.</p>
       <pre class="lines">
 
 
+53
 54
-55
-56</pre>
+55</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'documented/common/setup_files.rb', line 54</span>
+      <pre class="code"><span class="info file"># File 'documented/common/setup_files.rb', line 53</span>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_name'>name</span>
   <span class='ivar'>@name</span>
@@ -662,12 +664,12 @@ with automatic retry on transient Ruby iteration errors.</p>
       <pre class="lines">
 
 
+53
 54
-55
-56</pre>
+55</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'documented/common/setup_files.rb', line 54</span>
+      <pre class="code"><span class="info file"># File 'documented/common/setup_files.rb', line 53</span>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_path'>path</span>
   <span class='ivar'>@path</span>
@@ -708,12 +710,12 @@ with automatic retry on transient Ruby iteration errors.</p>
       <pre class="lines">
 
 
+72
 73
-74
-75</pre>
+74</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'documented/common/setup_files.rb', line 73</span>
+      <pre class="code"><span class="info file"># File 'documented/common/setup_files.rb', line 72</span>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_data'>data</span>
   <span class='id identifier rubyid_deep_copy'>deep_copy</span><span class='lparen'>(</span><span class='ivar'>@data</span><span class='rparen'>)</span>
@@ -734,7 +736,7 @@ with automatic retry on transient Ruby iteration errors.</p>
   
 </h3><div class="docstring">
   <div class="discussion">
-    <p>Returns a string representation of this FileInfo for debugging.</p>
+    <p>Returns a developer-friendly representation.</p>
 
   </div>
 </div>
@@ -751,7 +753,7 @@ with automatic retry on transient Ruby iteration errors.</p>
       
       
         &mdash;
-        <div class='inline'><p>formatted as #&lt;SetupFiles::FileInfo @name=..., @path=..., @mtime=..., @digest=...&gt;</p></div>
+        <div class='inline'><p>string with class name, basename, path, mtime, and digest</p></div>
       
     </li>
   
@@ -763,12 +765,12 @@ with automatic retry on transient Ruby iteration errors.</p>
       <pre class="lines">
 
 
+91
 92
-93
-94</pre>
+93</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'documented/common/setup_files.rb', line 92</span>
+      <pre class="code"><span class="info file"># File 'documented/common/setup_files.rb', line 91</span>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_inspect'>inspect</span>
   <span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>#&lt;SetupFiles::FileInfo @name=</span><span class='embexpr_beg'>#{</span><span class='ivar'>@name</span><span class='embexpr_end'>}</span><span class='tstring_content'>, @path=</span><span class='embexpr_beg'>#{</span><span class='ivar'>@path</span><span class='embexpr_end'>}</span><span class='tstring_content'>, @mtime=</span><span class='embexpr_beg'>#{</span><span class='ivar'>@mtime</span><span class='embexpr_end'>}</span><span class='tstring_content'>, @digest=</span><span class='embexpr_beg'>#{</span><span class='ivar'>@digest</span><span class='embexpr_end'>}</span><span class='tstring_content'>&gt;</span><span class='tstring_end'>&quot;</span></span>
@@ -802,12 +804,12 @@ with automatic retry on transient Ruby iteration errors.</p>
       <pre class="lines">
 
 
+77
 78
-79
-80</pre>
+79</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'documented/common/setup_files.rb', line 78</span>
+      <pre class="code"><span class="info file"># File 'documented/common/setup_files.rb', line 77</span>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_peek'>peek</span><span class='lparen'>(</span><span class='id identifier rubyid_property'>property</span><span class='rparen'>)</span>
   <span class='id identifier rubyid_deep_copy'>deep_copy</span><span class='lparen'>(</span><span class='ivar'>@data</span><span class='lbracket'>[</span><span class='id identifier rubyid_property'>property</span><span class='period'>.</span><span class='id identifier rubyid_to_sym'>to_sym</span><span class='rbracket'>]</span><span class='rparen'>)</span>
@@ -828,7 +830,7 @@ with automatic retry on transient Ruby iteration errors.</p>
   
 </h3><div class="docstring">
   <div class="discussion">
-    <p>Returns the full path to the cached file.</p>
+    <p>Returns the full path to the file.</p>
 
   </div>
 </div>
@@ -845,7 +847,7 @@ with automatic retry on transient Ruby iteration errors.</p>
       
       
         &mdash;
-        <div class='inline'><p>path joined from directory and filename</p></div>
+        <div class='inline'><p>the joined path and basename</p></div>
       
     </li>
   
@@ -857,12 +859,12 @@ with automatic retry on transient Ruby iteration errors.</p>
       <pre class="lines">
 
 
+84
 85
-86
-87</pre>
+86</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'documented/common/setup_files.rb', line 85</span>
+      <pre class="code"><span class="info file"># File 'documented/common/setup_files.rb', line 84</span>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_to_s'>to_s</span>
   <span class='const'>File</span><span class='period'>.</span><span class='id identifier rubyid_join'>join</span><span class='lparen'>(</span><span class='ivar'>@path</span><span class='comma'>,</span> <span class='ivar'>@name</span><span class='rparen'>)</span>
@@ -877,9 +879,9 @@ with automatic retry on transient Ruby iteration errors.</p>
 </div>
 
       <div id="footer">
-  Generated on Wed Oct 28 05:27:26 2026 by
+  Generated on Sun Dec  6 03:46:16 2026 by
   <a href="https://yardoc.org" title="Yay! A Ruby Documentation Tool" target="_parent">yard</a>
-  0.9.45 (ruby-3.2.11).
+  0.9.46 (ruby-3.2.11).
 </div>
 
     </div>

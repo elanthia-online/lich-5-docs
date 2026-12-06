@@ -89,8 +89,9 @@
 <h2>Overview</h2><div class="docstring">
   <div class="discussion">
     <p>Orchestrates CLI operations: early-exit handlers for password management,
-data conversion, and login flow. Uses CliOptionsRegistry for declarative
-option registration and handler execution.</p>
+data conversion, and login flow. Dispatches from
+OneShotCommands::HANDLERS, the table gem recovery also reads to decide
+whether to relaunch a command after a repair.</p>
 
   </div>
 </div>
@@ -98,6 +99,31 @@ option registration and handler execution.</p>
   
 
 </div>
+  
+    <h2>
+      Constant Summary
+      <small><a href="#" class="constants_summary_toggle">collapse</a></small>
+    </h2>
+
+    <dl class="constants">
+      
+        <dt id="PASSWORD_STDIN_FLAG-constant" class="">PASSWORD_STDIN_FLAG =
+          <div class="docstring">
+  <div class="discussion">
+    <p>Flag that tells a command to read its password from stdin.</p>
+
+  </div>
+</div>
+<div class="tags">
+  
+
+</div>
+        </dt>
+        <dd><pre class="code"><span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_content'>--password-stdin</span><span class='tstring_end'>&#39;</span></span></pre></dd>
+      
+    </dl>
+  
+
 
 
 
@@ -126,10 +152,10 @@ option registration and handler execution.</p>
   
   
   
-  <span class="private note title">private</span>
+  
 
   
-    <span class="summary_desc"><div class='inline'><p>Checks whether the legacy entry.dat format requires conversion before login is attempted.</p></div></span>
+    <span class="summary_desc"><div class='inline'><p>Checks whether a data conversion from legacy DAT to YAML format is required before login.</p></div></span>
   
 </li>
 
@@ -170,10 +196,10 @@ option registration and handler execution.</p>
   
   
   
-  <span class="private note title">private</span>
+  
 
   
-    <span class="summary_desc"><div class='inline'><p>Adds a new account with an optional frontend preference.</p></div></span>
+    <span class="summary_desc"><div class='inline'><p>Adds a new account with the given name and prompts for its password.</p></div></span>
   
 </li>
 
@@ -192,10 +218,10 @@ option registration and handler execution.</p>
   
   
   
-  <span class="private note title">private</span>
+  
 
   
-    <span class="summary_desc"><div class='inline'><p>Adds a new character to an account.</p></div></span>
+    <span class="summary_desc"><div class='inline'><p>Adds a new character to an existing account.</p></div></span>
   
 </li>
 
@@ -214,10 +240,10 @@ option registration and handler execution.</p>
   
   
   
-  <span class="private note title">private</span>
+  
 
   
-    <span class="summary_desc"><div class='inline'><p>Changes the password for an existing account.</p></div></span>
+    <span class="summary_desc"><div class='inline'><p>Changes the password for a named account.</p></div></span>
   
 </li>
 
@@ -236,10 +262,10 @@ option registration and handler execution.</p>
   
   
   
-  <span class="private note title">private</span>
+  
 
   
-    <span class="summary_desc"><div class='inline'><p>Changes the encryption mode for stored entries.</p></div></span>
+    <span class="summary_desc"><div class='inline'><p>Changes the encryption mode for the entry database to plaintext, standard, or enhanced security.</p></div></span>
   
 </li>
 
@@ -258,10 +284,10 @@ option registration and handler execution.</p>
   
   
   
-  <span class="private note title">private</span>
+  
 
   
-    <span class="summary_desc"><div class='inline'><p>Changes the master password protecting encrypted entries.</p></div></span>
+    <span class="summary_desc"><div class='inline'><p>Changes the master password used to encrypt account credentials.</p></div></span>
   
 </li>
 
@@ -280,10 +306,10 @@ option registration and handler execution.</p>
   
   
   
-  <span class="private note title">private</span>
+  
 
   
-    <span class="summary_desc"><div class='inline'><p>Converts entries to a new encryption mode.</p></div></span>
+    <span class="summary_desc"><div class='inline'><p>Converts account credentials from one encryption mode to another.</p></div></span>
   
 </li>
 
@@ -302,10 +328,10 @@ option registration and handler execution.</p>
   
   
   
-  <span class="private note title">private</span>
+  
 
   
-    <span class="summary_desc"><div class='inline'><p>Recovers the master password by setting a new one.</p></div></span>
+    <span class="summary_desc"><div class='inline'><p>Initiates recovery of a master password by verifying the current one.</p></div></span>
   
 </li>
 
@@ -324,10 +350,10 @@ option registration and handler execution.</p>
   
   
   
-  <span class="private note title">private</span>
+  
 
   
-    <span class="summary_desc"><div class='inline'><p>Refreshes the character list for an account from the authentication service.</p></div></span>
+    <span class="summary_desc"><div class='inline'><p>Refreshes the character list for the given account by contacting the authentication server.</p></div></span>
   
 </li>
 
@@ -349,7 +375,95 @@ option registration and handler execution.</p>
   
 
   
-    <span class="summary_desc"><div class='inline'><p>Standalone probe of the HTTPS web-login fallback path (see docs/connection/web-login-protocol-analysis.md).</p></div></span>
+    <span class="summary_desc"><div class='inline'><p>Standalone probe of the HTTPS web-login fallback path (see <a href="https://github.com/elanthia-online/lich-5/wiki/Web-Login-Protocol-Analysis">https://github.com/elanthia-online/lich-5/wiki/Web-Login-Protocol-Analysis</a>).</p></div></span>
+  
+</li>
+
+      
+        <li class="public ">
+  <span class="summary_signature">
+    
+      <a href="#piped_new_master_password-class_method" title="piped_new_master_password (class method)">.<strong>piped_new_master_password</strong>  &#x21d2; String </a>
+    
+
+    
+  </span>
+  
+  
+  
+  
+  
+  
+  
+
+  
+    <span class="summary_desc"><div class='inline'><p>Reads the new master password for --convert-entries enhanced from stdin and applies the rule every new master password must pass.</p></div></span>
+  
+</li>
+
+      
+        <li class="public ">
+  <span class="summary_signature">
+    
+      <a href="#read_confirmed_secret_or_exit-class_method" title="read_confirmed_secret_or_exit (class method)">.<strong>read_confirmed_secret_or_exit</strong>(prompt, confirm_prompt, usage:)  &#x21d2; String </a>
+    
+
+    
+  </span>
+  
+  
+  
+  
+  
+  
+  
+
+  
+    <span class="summary_desc"><div class='inline'><p>Prompts on the terminal for a new secret and its confirmation.</p></div></span>
+  
+</li>
+
+      
+        <li class="public ">
+  <span class="summary_signature">
+    
+      <a href="#read_secret_or_exit-class_method" title="read_secret_or_exit (class method)">.<strong>read_secret_or_exit</strong>(prompt, from_stdin:, usage:)  &#x21d2; String </a>
+    
+
+    
+  </span>
+  
+  
+  
+  
+  
+  
+  
+
+  
+    <span class="summary_desc"><div class='inline'><p>Reads a secret for a command handler, exiting with the usage text when it cannot be read.</p></div></span>
+  
+</li>
+
+      
+        <li class="public ">
+  <span class="summary_signature">
+    
+      <a href="#reject_command_line_secret-class_method" title="reject_command_line_secret (class method)">.<strong>reject_command_line_secret</strong>(slot, name:, usage:)  &#x21d2; void </a>
+    
+
+    
+  </span>
+  
+  
+  
+  
+  
+  
+  
+
+  
+    <span class="summary_desc"><div class='inline'><p>Exits with an error when the word in a secret's position is a password given on the command line.</p></div></span>
   
 </li>
 
@@ -375,17 +489,24 @@ option registration and handler execution.</p>
   
 </h3><div class="docstring">
   <div class="discussion">
-    <p class="note private">
-  <strong>This method is part of a private API.</strong>
-  You should avoid using this method if possible, as it may be removed or be changed in the future.
-</p>
-<p class="note returns_void">This method returns an undefined value.</p><p>Checks whether the legacy entry.dat format requires conversion before login is attempted.</p>
-<p>If conversion is needed, prints a help message and exits with status 1.</p>
+    <p class="note returns_void">This method returns an undefined value.</p><p>Checks whether a data conversion from legacy DAT to YAML format is required
+before login. If conversion is needed, prints help text and exits with status 1.</p>
+<p>This check runs only when <code>--login</code> is passed to the CLI, ensuring users are
+notified of the need to convert their account database before they can log in.</p>
 
   </div>
 </div>
 <div class="tags">
   
+
+  <p class="tag_title">See Also:</p>
+  <ul class="see">
+    
+      <li><span class='object_link'><a href="CLIConversion.html#conversion_needed%3F-class_method" title="Lich::Common::CLI::CLIConversion.conversion_needed? (method)">Lich::Common::CLI::CLIConversion.conversion_needed?</a></span></li>
+    
+      <li><span class='object_link'><a href="CLIConversion.html#print_conversion_help_message-class_method" title="Lich::Common::CLI::CLIConversion.print_conversion_help_message (method)">Lich::Common::CLI::CLIConversion.print_conversion_help_message</a></span></li>
+    
+  </ul>
 
 </div><table class="source_code">
   <tr>
@@ -393,16 +514,16 @@ option registration and handler execution.</p>
       <pre class="lines">
 
 
-66
-67
-68
-69
-70
-71
-72</pre>
+53
+54
+55
+56
+57
+58
+59</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'documented/common/cli/cli_orchestration.rb', line 66</span>
+      <pre class="code"><span class="info file"># File 'documented/common/cli/cli_orchestration.rb', line 53</span>
 
 <span class='kw'>def</span> <span class='kw'>self</span><span class='period'>.</span><span class='id identifier rubyid_check_conversion_needed_for_login'>check_conversion_needed_for_login</span>
   <span class='comment'># Check if conversion is required
@@ -442,8 +563,6 @@ Also handles conversion detection for login attempts</p>
       <pre class="lines">
 
 
-27
-28
 29
 30
 31
@@ -457,51 +576,17 @@ Also handles conversion detection for login attempts</p>
 39
 40
 41
-42
-43
-44
-45
-46
-47
-48
-49
-50
-51
-52
-53
-54
-55
-56
-57
-58</pre>
+42</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'documented/common/cli/cli_orchestration.rb', line 27</span>
+      <pre class="code"><span class="info file"># File 'documented/common/cli/cli_orchestration.rb', line 29</span>
 
 <span class='kw'>def</span> <span class='kw'>self</span><span class='period'>.</span><span class='id identifier rubyid_execute'>execute</span>
   <span class='const'><span class='object_link'><a href="ActiveSessionsQuery.html" title="Lich::Common::CLI::ActiveSessionsQuery (module)">ActiveSessionsQuery</a></span></span><span class='period'>.</span><span class='id identifier rubyid_execute'><span class='object_link'><a href="ActiveSessionsQuery.html#execute-class_method" title="Lich::Common::CLI::ActiveSessionsQuery.execute (method)">execute</a></span></span>
 
   <span class='const'>ARGV</span><span class='period'>.</span><span class='id identifier rubyid_each'>each</span> <span class='kw'>do</span> <span class='op'>|</span><span class='id identifier rubyid_arg'>arg</span><span class='op'>|</span>
-    <span class='kw'>case</span> <span class='id identifier rubyid_arg'>arg</span>
-    <span class='kw'>when</span> <span class='tstring'><span class='regexp_beg'>/</span><span class='tstring_content'>^--change-account-password$</span><span class='regexp_end'>/</span></span><span class='comma'>,</span> <span class='tstring'><span class='regexp_beg'>/</span><span class='tstring_content'>^-cap$</span><span class='regexp_end'>/</span></span>
-      <span class='id identifier rubyid_handle_change_account_password'>handle_change_account_password</span>
-    <span class='kw'>when</span> <span class='tstring'><span class='regexp_beg'>/</span><span class='tstring_content'>^--add-account$</span><span class='regexp_end'>/</span></span><span class='comma'>,</span> <span class='tstring'><span class='regexp_beg'>/</span><span class='tstring_content'>^-aa$</span><span class='regexp_end'>/</span></span>
-      <span class='id identifier rubyid_handle_add_account'>handle_add_account</span>
-    <span class='kw'>when</span> <span class='tstring'><span class='regexp_beg'>/</span><span class='tstring_content'>^--refresh-characters$</span><span class='regexp_end'>/</span></span><span class='comma'>,</span> <span class='tstring'><span class='regexp_beg'>/</span><span class='tstring_content'>^-rc$</span><span class='regexp_end'>/</span></span>
-      <span class='id identifier rubyid_handle_refresh_characters'>handle_refresh_characters</span>
-    <span class='kw'>when</span> <span class='tstring'><span class='regexp_beg'>/</span><span class='tstring_content'>^--add-character$</span><span class='regexp_end'>/</span></span><span class='comma'>,</span> <span class='tstring'><span class='regexp_beg'>/</span><span class='tstring_content'>^-ac$</span><span class='regexp_end'>/</span></span>
-      <span class='id identifier rubyid_handle_add_character'>handle_add_character</span>
-    <span class='kw'>when</span> <span class='tstring'><span class='regexp_beg'>/</span><span class='tstring_content'>^--change-master-password$</span><span class='regexp_end'>/</span></span><span class='comma'>,</span> <span class='tstring'><span class='regexp_beg'>/</span><span class='tstring_content'>^-cmp$</span><span class='regexp_end'>/</span></span>
-      <span class='id identifier rubyid_handle_change_master_password'>handle_change_master_password</span>
-    <span class='kw'>when</span> <span class='tstring'><span class='regexp_beg'>/</span><span class='tstring_content'>^--recover-master-password$</span><span class='regexp_end'>/</span></span><span class='comma'>,</span> <span class='tstring'><span class='regexp_beg'>/</span><span class='tstring_content'>^-rmp$</span><span class='regexp_end'>/</span></span>
-      <span class='id identifier rubyid_handle_recover_master_password'>handle_recover_master_password</span>
-    <span class='kw'>when</span> <span class='tstring'><span class='regexp_beg'>/</span><span class='tstring_content'>^--convert-entries$</span><span class='regexp_end'>/</span></span>
-      <span class='id identifier rubyid_handle_convert_entries'>handle_convert_entries</span>
-    <span class='kw'>when</span> <span class='tstring'><span class='regexp_beg'>/</span><span class='tstring_content'>^--change-encryption-mode$</span><span class='regexp_end'>/</span></span><span class='comma'>,</span> <span class='tstring'><span class='regexp_beg'>/</span><span class='tstring_content'>^-cem$</span><span class='regexp_end'>/</span></span>
-      <span class='id identifier rubyid_handle_change_encryption_mode'>handle_change_encryption_mode</span>
-    <span class='kw'>when</span> <span class='tstring'><span class='regexp_beg'>/</span><span class='tstring_content'>^--web-login-test$</span><span class='regexp_end'>/</span></span>
-      <span class='id identifier rubyid_handle_web_login_test'>handle_web_login_test</span>
-    <span class='kw'>end</span>
+    <span class='id identifier rubyid_handler'>handler</span> <span class='op'>=</span> <span class='const'><span class='object_link'><a href="OneShotCommands.html" title="Lich::Common::CLI::OneShotCommands (module)">OneShotCommands</a></span></span><span class='op'>::</span><span class='const'><span class='object_link'><a href="OneShotCommands.html#HANDLERS-constant" title="Lich::Common::CLI::OneShotCommands::HANDLERS (constant)">HANDLERS</a></span></span><span class='lbracket'>[</span><span class='id identifier rubyid_arg'>arg</span><span class='rbracket'>]</span>
+    <span class='id identifier rubyid_send'>send</span><span class='lparen'>(</span><span class='id identifier rubyid_handler'>handler</span><span class='rparen'>)</span> <span class='kw'>if</span> <span class='id identifier rubyid_handler'>handler</span>
   <span class='kw'>end</span>
 
   <span class='comment'># Check for conversion needed before login attempt
@@ -526,184 +611,39 @@ Also handles conversion detection for login attempts</p>
   
 </h3><div class="docstring">
   <div class="discussion">
-    <p class="note private">
-  <strong>This method is part of a private API.</strong>
-  You should avoid using this method if possible, as it may be removed or be changed in the future.
-</p>
-<p class="note returns_void">This method returns an undefined value.</p><p>Adds a new account with an optional frontend preference.</p>
-<p>Reads ACCOUNT and PASSWORD from ARGV following the --add-account or -aa flag,
-and an optional --frontend flag. If the entry.yaml file does not exist but
-legacy entry.dat is present, automatically converts to plaintext YAML with a
-security warning. Validates ACCOUNT (rejects option-shaped values) and PASSWORD
-(presence only). Exits with the result code from CLIPassword.add_account or
-with status 1 on validation failure.</p>
+    <p class="note returns_void">This method returns an undefined value.</p><p>Adds a new account with the given name and prompts for its password.
+Optional <code>--password-stdin</code> reads the password from stdin instead of the terminal.
+Optional <code>--frontend FRONTEND</code> sets the default GUI frontend for the account;
+if not provided and stdin is not used, the user is prompted to choose one.</p>
+<p>If no YAML entry file exists but legacy DAT data is present, automatically
+converts to plaintext YAML before adding the new account. Exits with status 1
+if the account name is missing, the password cannot be read, the frontend is
+invalid, or the add operation fails.</p>
 
   </div>
 </div>
 <div class="tags">
   
-
-</div><table class="source_code">
-  <tr>
-    <td>
-      <pre class="lines">
-
-
-109
-110
-111
-112
-113
-114
-115
-116
-117
-118
-119
-120
-121
-122
-123
-124
-125
-126
-127
-128
-129
-130
-131
-132
-133
-134
-135
-136
-137
-138
-139
-140
-141
-142
-143
-144
-145
-146
-147
-148
-149
-150
-151
-152
-153
-154
-155
-156
-157
-158
-159
-160
-161
-162
-163
-164
-165
-166
-167
-168</pre>
-    </td>
-    <td>
-      <pre class="code"><span class="info file"># File 'documented/common/cli/cli_orchestration.rb', line 109</span>
-
-<span class='kw'>def</span> <span class='kw'>self</span><span class='period'>.</span><span class='id identifier rubyid_handle_add_account'>handle_add_account</span>
-  <span class='id identifier rubyid_idx'>idx</span> <span class='op'>=</span> <span class='const'>ARGV</span><span class='period'>.</span><span class='id identifier rubyid_index'>index</span> <span class='lbrace'>{</span> <span class='op'>|</span><span class='id identifier rubyid_a'>a</span><span class='op'>|</span> <span class='id identifier rubyid_a'>a</span> <span class='op'>=~</span> <span class='tstring'><span class='regexp_beg'>/</span><span class='tstring_content'>^--add-account$|^-aa$</span><span class='regexp_end'>/</span></span> <span class='rbrace'>}</span>
-  <span class='id identifier rubyid_account'>account</span> <span class='op'>=</span> <span class='const'>ARGV</span><span class='lbracket'>[</span><span class='id identifier rubyid_idx'>idx</span> <span class='op'>+</span> <span class='int'>1</span><span class='rbracket'>]</span>
-  <span class='id identifier rubyid_password'>password</span> <span class='op'>=</span> <span class='const'>ARGV</span><span class='lbracket'>[</span><span class='id identifier rubyid_idx'>idx</span> <span class='op'>+</span> <span class='int'>2</span><span class='rbracket'>]</span>
-
-  <span class='id identifier rubyid_lich_script'>lich_script</span> <span class='op'>=</span> <span class='const'>File</span><span class='period'>.</span><span class='id identifier rubyid_join'>join</span><span class='lparen'>(</span><span class='const'>LICH_DIR</span><span class='comma'>,</span> <span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_content'>lich.rbw</span><span class='tstring_end'>&#39;</span></span><span class='rparen'>)</span>
-  <span class='id identifier rubyid_usage'>usage</span> <span class='op'>=</span> <span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>Usage: ruby </span><span class='embexpr_beg'>#{</span><span class='id identifier rubyid_lich_script'>lich_script</span><span class='embexpr_end'>}</span><span class='tstring_content'> --add-account ACCOUNT PASSWORD [--frontend FRONTEND]\n</span><span class='tstring_end'>&quot;</span></span> \
-          <span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>   or: ruby </span><span class='embexpr_beg'>#{</span><span class='id identifier rubyid_lich_script'>lich_script</span><span class='embexpr_end'>}</span><span class='tstring_content'> -aa ACCOUNT PASSWORD [--frontend FRONTEND]</span><span class='tstring_end'>&quot;</span></span>
-
-  <span class='id identifier rubyid_account'>account</span> <span class='op'>=</span> <span class='const'><span class='object_link'><a href="CliOptionValidator.html" title="Lich::Common::CLI::CliOptionValidator (module)">CliOptionValidator</a></span></span><span class='period'>.</span><span class='id identifier rubyid_require_positional'><span class='object_link'><a href="CliOptionValidator.html#require_positional-class_method" title="Lich::Common::CLI::CliOptionValidator.require_positional (method)">require_positional</a></span></span><span class='lparen'>(</span><span class='id identifier rubyid_account'>account</span><span class='comma'>,</span> <span class='label'>name:</span> <span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_content'>ACCOUNT</span><span class='tstring_end'>&#39;</span></span><span class='comma'>,</span> <span class='label'>usage:</span> <span class='id identifier rubyid_usage'>usage</span><span class='rparen'>)</span>
-  <span class='comment'># PASSWORD is only checked for presence: rejecting option-shaped values
-</span>  <span class='comment'># would also refuse any password that starts with &#39;-&#39;.
-</span>  <span class='kw'>if</span> <span class='id identifier rubyid_password'>password</span><span class='period'>.</span><span class='id identifier rubyid_nil?'>nil?</span>
-    <span class='gvar'>$stdout</span><span class='period'>.</span><span class='id identifier rubyid_puts'>puts</span> <span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_content'>error: Missing required arguments</span><span class='tstring_end'>&#39;</span></span>
-    <span class='gvar'>$stdout</span><span class='period'>.</span><span class='id identifier rubyid_puts'>puts</span> <span class='id identifier rubyid_usage'>usage</span>
-    <span class='id identifier rubyid_exit'>exit</span> <span class='int'>1</span>
-  <span class='kw'>end</span>
-
-  <span class='comment'># Validated before the legacy conversion below, so a malformed command
-</span>  <span class='comment'># exits without writing entry.yaml. ACCOUNT and PASSWORD are left out of
-</span>  <span class='comment'># the search so a password of literally &#39;--frontend&#39; isn&#39;t read as the flag.
-</span>  <span class='id identifier rubyid_frontend'>frontend</span> <span class='op'>=</span> <span class='const'><span class='object_link'><a href="CliOptionValidator.html" title="Lich::Common::CLI::CliOptionValidator (module)">CliOptionValidator</a></span></span><span class='period'>.</span><span class='id identifier rubyid_extract_flag_value'><span class='object_link'><a href="CliOptionValidator.html#extract_flag_value-class_method" title="Lich::Common::CLI::CliOptionValidator.extract_flag_value (method)">extract_flag_value</a></span></span><span class='lparen'>(</span>
-    <span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_content'>--frontend</span><span class='tstring_end'>&#39;</span></span><span class='comma'>,</span>
-    <span class='label'>usage:</span> <span class='id identifier rubyid_usage'>usage</span><span class='comma'>,</span>
-    <span class='label'>valid_values:</span> <span class='const'><span class='object_link'><a href="../../../Lich.html" title="Lich (module)">Lich</a></span></span><span class='op'>::</span><span class='const'><span class='object_link'><a href="../../Common.html" title="Lich::Common (module)">Common</a></span></span><span class='op'>::</span><span class='const'><span class='object_link'><a href="../Authentication.html" title="Lich::Common::Authentication (module)">Authentication</a></span></span><span class='op'>::</span><span class='const'><span class='object_link'><a href="../Authentication/LoginHelpers.html" title="Lich::Common::Authentication::LoginHelpers (module)">LoginHelpers</a></span></span><span class='op'>::</span><span class='const'><span class='object_link'><a href="../Authentication/LoginHelpers.html#VALID_FRONTENDS-constant" title="Lich::Common::Authentication::LoginHelpers::VALID_FRONTENDS (constant)">VALID_FRONTENDS</a></span></span><span class='comma'>,</span>
-    <span class='label'>argv:</span> <span class='const'>ARGV</span><span class='lbracket'>[</span><span class='int'>0</span><span class='op'>..</span><span class='id identifier rubyid_idx'>idx</span><span class='rbracket'>]</span> <span class='op'>+</span> <span class='const'>ARGV</span><span class='period'>.</span><span class='id identifier rubyid_drop'>drop</span><span class='lparen'>(</span><span class='id identifier rubyid_idx'>idx</span> <span class='op'>+</span> <span class='int'>3</span><span class='rparen'>)</span>
-  <span class='rparen'>)</span>
-
-  <span class='comment'># Check if YAML file exists; if not, check for DAT and auto-convert to plaintext
-</span>  <span class='id identifier rubyid_yaml_file'>yaml_file</span> <span class='op'>=</span> <span class='const'><span class='object_link'><a href="../../../Lich.html" title="Lich (module)">Lich</a></span></span><span class='op'>::</span><span class='const'><span class='object_link'><a href="../../Common.html" title="Lich::Common (module)">Common</a></span></span><span class='op'>::</span><span class='const'><span class='object_link'><a href="../Authentication.html" title="Lich::Common::Authentication (module)">Authentication</a></span></span><span class='op'>::</span><span class='const'><span class='object_link'><a href="../Authentication/EntryStore.html" title="Lich::Common::Authentication::EntryStore (module)">EntryStore</a></span></span><span class='period'>.</span><span class='id identifier rubyid_yaml_file_path'><span class='object_link'><a href="../Authentication/EntryStore.html#yaml_file_path-class_method" title="Lich::Common::Authentication::EntryStore.yaml_file_path (method)">yaml_file_path</a></span></span><span class='lparen'>(</span><span class='const'>DATA_DIR</span><span class='rparen'>)</span>
-  <span class='kw'>unless</span> <span class='const'>File</span><span class='period'>.</span><span class='id identifier rubyid_exist?'>exist?</span><span class='lparen'>(</span><span class='id identifier rubyid_yaml_file'>yaml_file</span><span class='rparen'>)</span>
-    <span class='kw'>if</span> <span class='const'><span class='object_link'><a href="../../../Lich.html" title="Lich (module)">Lich</a></span></span><span class='op'>::</span><span class='const'><span class='object_link'><a href="../../Common.html" title="Lich::Common (module)">Common</a></span></span><span class='op'>::</span><span class='const'><span class='object_link'><a href="../CLI.html" title="Lich::Common::CLI (module)">CLI</a></span></span><span class='op'>::</span><span class='const'><span class='object_link'><a href="CLIConversion.html" title="Lich::Common::CLI::CLIConversion (module)">CLIConversion</a></span></span><span class='period'>.</span><span class='id identifier rubyid_conversion_needed?'><span class='object_link'><a href="CLIConversion.html#conversion_needed%3F-class_method" title="Lich::Common::CLI::CLIConversion.conversion_needed? (method)">conversion_needed?</a></span></span><span class='lparen'>(</span><span class='const'>DATA_DIR</span><span class='rparen'>)</span>
-      <span class='gvar'>$stdout</span><span class='period'>.</span><span class='id identifier rubyid_puts'>puts</span> <span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_end'>&#39;</span></span>
-      <span class='gvar'>$stdout</span><span class='period'>.</span><span class='id identifier rubyid_puts'>puts</span> <span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_content'>=</span><span class='tstring_end'>&#39;</span></span> <span class='op'>*</span> <span class='int'>80</span>
-      <span class='gvar'>$stdout</span><span class='period'>.</span><span class='id identifier rubyid_puts'>puts</span> <span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_content'>WARNING: No YAML entry file found. Legacy entry.dat detected.</span><span class='tstring_end'>&#39;</span></span>
-      <span class='gvar'>$stdout</span><span class='period'>.</span><span class='id identifier rubyid_puts'>puts</span> <span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_content'>Creating plaintext YAML file to support this operation.</span><span class='tstring_end'>&#39;</span></span>
-      <span class='gvar'>$stdout</span><span class='period'>.</span><span class='id identifier rubyid_puts'>puts</span> <span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_content'>=</span><span class='tstring_end'>&#39;</span></span> <span class='op'>*</span> <span class='int'>80</span>
-      <span class='gvar'>$stdout</span><span class='period'>.</span><span class='id identifier rubyid_puts'>puts</span> <span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_end'>&#39;</span></span>
-      <span class='gvar'>$stdout</span><span class='period'>.</span><span class='id identifier rubyid_puts'>puts</span> <span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_content'>SECURITY NOTICE: Plaintext storage is not recommended except for</span><span class='tstring_end'>&#39;</span></span>
-      <span class='gvar'>$stdout</span><span class='period'>.</span><span class='id identifier rubyid_puts'>puts</span> <span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_content'>accessibility requirements. Passwords will be stored in clear text.</span><span class='tstring_end'>&#39;</span></span>
-      <span class='gvar'>$stdout</span><span class='period'>.</span><span class='id identifier rubyid_puts'>puts</span> <span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_end'>&#39;</span></span>
-      <span class='gvar'>$stdout</span><span class='period'>.</span><span class='id identifier rubyid_puts'>puts</span> <span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_content'>To upgrade encryption later, use:</span><span class='tstring_end'>&#39;</span></span>
-      <span class='gvar'>$stdout</span><span class='period'>.</span><span class='id identifier rubyid_puts'>puts</span> <span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>  ruby </span><span class='embexpr_beg'>#{</span><span class='const'>File</span><span class='period'>.</span><span class='id identifier rubyid_join'>join</span><span class='lparen'>(</span><span class='const'>LICH_DIR</span><span class='comma'>,</span> <span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_content'>lich.rbw</span><span class='tstring_end'>&#39;</span></span><span class='rparen'>)</span><span class='embexpr_end'>}</span><span class='tstring_content'> --change-encryption-mode enhanced</span><span class='tstring_end'>&quot;</span></span>
-      <span class='gvar'>$stdout</span><span class='period'>.</span><span class='id identifier rubyid_puts'>puts</span> <span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_content'>  or: -cem enhanced</span><span class='tstring_end'>&#39;</span></span>
-      <span class='gvar'>$stdout</span><span class='period'>.</span><span class='id identifier rubyid_puts'>puts</span> <span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_content'>=</span><span class='tstring_end'>&#39;</span></span> <span class='op'>*</span> <span class='int'>80</span>
-      <span class='gvar'>$stdout</span><span class='period'>.</span><span class='id identifier rubyid_puts'>puts</span> <span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_end'>&#39;</span></span>
-
-      <span class='comment'># Perform plaintext conversion
-</span>      <span class='id identifier rubyid_success'>success</span> <span class='op'>=</span> <span class='const'><span class='object_link'><a href="../../../Lich.html" title="Lich (module)">Lich</a></span></span><span class='op'>::</span><span class='const'><span class='object_link'><a href="../../Common.html" title="Lich::Common (module)">Common</a></span></span><span class='op'>::</span><span class='const'><span class='object_link'><a href="../CLI.html" title="Lich::Common::CLI (module)">CLI</a></span></span><span class='op'>::</span><span class='const'><span class='object_link'><a href="CLIConversion.html" title="Lich::Common::CLI::CLIConversion (module)">CLIConversion</a></span></span><span class='period'>.</span><span class='id identifier rubyid_convert'><span class='object_link'><a href="CLIConversion.html#convert-class_method" title="Lich::Common::CLI::CLIConversion.convert (method)">convert</a></span></span><span class='lparen'>(</span><span class='const'>DATA_DIR</span><span class='comma'>,</span> <span class='symbol'>:plaintext</span><span class='rparen'>)</span>
-      <span class='kw'>unless</span> <span class='id identifier rubyid_success'>success</span>
-        <span class='gvar'>$stdout</span><span class='period'>.</span><span class='id identifier rubyid_puts'>puts</span> <span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_content'>error: Failed to create YAML file from legacy data.</span><span class='tstring_end'>&#39;</span></span>
-        <span class='id identifier rubyid_exit'>exit</span> <span class='int'>1</span>
-      <span class='kw'>end</span>
-      <span class='comment'># Continue with add-account operation below
-</span>    <span class='kw'>end</span>
-    <span class='comment'># No DAT file either - CLIPassword.add_account will create new YAML
-</span>  <span class='kw'>end</span>
-
-  <span class='id identifier rubyid_exit'>exit</span> <span class='const'><span class='object_link'><a href="../../../Lich.html" title="Lich (module)">Lich</a></span></span><span class='op'>::</span><span class='const'><span class='object_link'><a href="../../Common.html" title="Lich::Common (module)">Common</a></span></span><span class='op'>::</span><span class='const'><span class='object_link'><a href="../Authentication.html" title="Lich::Common::Authentication (module)">Authentication</a></span></span><span class='op'>::</span><span class='const'><span class='object_link'><a href="../Authentication/CLIPassword.html" title="Lich::Common::Authentication::CLIPassword (module)">CLIPassword</a></span></span><span class='period'>.</span><span class='id identifier rubyid_add_account'><span class='object_link'><a href="../Authentication/CLIPassword.html#add_account-class_method" title="Lich::Common::Authentication::CLIPassword.add_account (method)">add_account</a></span></span><span class='lparen'>(</span><span class='id identifier rubyid_account'>account</span><span class='comma'>,</span> <span class='id identifier rubyid_password'>password</span><span class='comma'>,</span> <span class='id identifier rubyid_frontend'>frontend</span><span class='rparen'>)</span>
-<span class='kw'>end</span></pre>
-    </td>
-  </tr>
-</table>
-</div>
+  <div class="examples">
+    <h4 class="tag_title">Examples:</h4>
     
-      <div class="method_details ">
-  <h3 class="signature " id="handle_add_character-class_method">
-  
-    .<strong>handle_add_character</strong>  &#x21d2; <tt>void</tt> 
-  
-
-  
-
-  
-</h3><div class="docstring">
-  <div class="discussion">
-    <p class="note private">
-  <strong>This method is part of a private API.</strong>
-  You should avoid using this method if possible, as it may be removed or be changed in the future.
-</p>
-<p class="note returns_void">This method returns an undefined value.</p><p>Adds a new character to an account.</p>
-<p>Reads ACCOUNT and CHAR_NAME from ARGV following the --add-character or -ac flag,
---game-code CODE (required), and an optional --frontend flag. Validates all
-positional arguments (rejects option-shaped values) and game code against
-VALID_GAME_CODES. Exits with the result code from CLIPassword.add_character or
-with status 1 on validation failure.</p>
-
+      
+        <h5 class="example_title"><div class='inline'><p>Add account &quot;alice&quot; and prompt for password</p></div></h5>
+      
+      <pre class="example code"><code><span class='comment'># In shell: ruby lich.rbw -aa alice
+</span><span class='const'><span class='object_link'><a href="" title="Lich::Common::CLI::CLIOrchestration (module)">CLIOrchestration</a></span></span><span class='period'>.</span><span class='id identifier rubyid_handle_add_account'>handle_add_account</span></code></pre>
+    
   </div>
-</div>
-<div class="tags">
-  
+
+
+  <p class="tag_title">See Also:</p>
+  <ul class="see">
+    
+      <li>CLIPassword.add_account</li>
+    
+      <li><span class='object_link'><a href="CLIConversion.html#conversion_needed%3F-class_method" title="Lich::Common::CLI::CLIConversion.conversion_needed? (method)">Lich::Common::CLI::CLIConversion.conversion_needed?</a></span></li>
+    
+  </ul>
 
 </div><table class="source_code">
   <tr>
@@ -711,6 +651,39 @@ with status 1 on validation failure.</p>
       <pre class="lines">
 
 
+174
+175
+176
+177
+178
+179
+180
+181
+182
+183
+184
+185
+186
+187
+188
+189
+190
+191
+192
+193
+194
+195
+196
+197
+198
+199
+200
+201
+202
+203
+204
+205
+206
 207
 208
 209
@@ -742,19 +715,175 @@ with status 1 on validation failure.</p>
 235
 236
 237
-238
-239
-240
-241
-242
-243
-244
-245
-246
-247</pre>
+238</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'documented/common/cli/cli_orchestration.rb', line 207</span>
+      <pre class="code"><span class="info file"># File 'documented/common/cli/cli_orchestration.rb', line 174</span>
+
+<span class='kw'>def</span> <span class='kw'>self</span><span class='period'>.</span><span class='id identifier rubyid_handle_add_account'>handle_add_account</span>
+  <span class='id identifier rubyid_idx'>idx</span> <span class='op'>=</span> <span class='const'>ARGV</span><span class='period'>.</span><span class='id identifier rubyid_index'>index</span> <span class='lbrace'>{</span> <span class='op'>|</span><span class='id identifier rubyid_a'>a</span><span class='op'>|</span> <span class='id identifier rubyid_a'>a</span> <span class='op'>=~</span> <span class='tstring'><span class='regexp_beg'>/</span><span class='tstring_content'>^--add-account$|^-aa$</span><span class='regexp_end'>/</span></span> <span class='rbrace'>}</span>
+  <span class='id identifier rubyid_account'>account</span> <span class='op'>=</span> <span class='const'>ARGV</span><span class='lbracket'>[</span><span class='id identifier rubyid_idx'>idx</span> <span class='op'>+</span> <span class='int'>1</span><span class='rbracket'>]</span>
+
+  <span class='id identifier rubyid_lich_script'>lich_script</span> <span class='op'>=</span> <span class='const'>File</span><span class='period'>.</span><span class='id identifier rubyid_join'>join</span><span class='lparen'>(</span><span class='const'>LICH_DIR</span><span class='comma'>,</span> <span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_content'>lich.rbw</span><span class='tstring_end'>&#39;</span></span><span class='rparen'>)</span>
+  <span class='id identifier rubyid_usage'>usage</span> <span class='op'>=</span> <span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>Usage: ruby </span><span class='embexpr_beg'>#{</span><span class='id identifier rubyid_lich_script'>lich_script</span><span class='embexpr_end'>}</span><span class='tstring_content'> --add-account ACCOUNT [--password-stdin] [--frontend FRONTEND]\n</span><span class='tstring_end'>&quot;</span></span> \
+          <span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>   or: ruby </span><span class='embexpr_beg'>#{</span><span class='id identifier rubyid_lich_script'>lich_script</span><span class='embexpr_end'>}</span><span class='tstring_content'> -aa ACCOUNT [--password-stdin] [--frontend FRONTEND]\n</span><span class='tstring_end'>&quot;</span></span> \
+          <span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_content'>Prompts for the password; with --password-stdin, reads one line from stdin instead.</span><span class='tstring_end'>&#39;</span></span>
+
+  <span class='id identifier rubyid_account'>account</span> <span class='op'>=</span> <span class='const'><span class='object_link'><a href="CliOptionValidator.html" title="Lich::Common::CLI::CliOptionValidator (module)">CliOptionValidator</a></span></span><span class='period'>.</span><span class='id identifier rubyid_require_positional'><span class='object_link'><a href="CliOptionValidator.html#require_positional-class_method" title="Lich::Common::CLI::CliOptionValidator.require_positional (method)">require_positional</a></span></span><span class='lparen'>(</span><span class='id identifier rubyid_account'>account</span><span class='comma'>,</span> <span class='label'>name:</span> <span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_content'>ACCOUNT</span><span class='tstring_end'>&#39;</span></span><span class='comma'>,</span> <span class='label'>usage:</span> <span class='id identifier rubyid_usage'>usage</span><span class='rparen'>)</span>
+
+  <span class='id identifier rubyid_password_stdin'>password_stdin</span> <span class='op'>=</span> <span class='const'>ARGV</span><span class='period'>.</span><span class='id identifier rubyid_include?'>include?</span><span class='lparen'>(</span><span class='const'><span class='object_link'><a href="#PASSWORD_STDIN_FLAG-constant" title="Lich::Common::CLI::CLIOrchestration::PASSWORD_STDIN_FLAG (constant)">PASSWORD_STDIN_FLAG</a></span></span><span class='rparen'>)</span>
+  <span class='id identifier rubyid_reject_command_line_secret'>reject_command_line_secret</span><span class='lparen'>(</span><span class='const'>ARGV</span><span class='lbracket'>[</span><span class='id identifier rubyid_idx'>idx</span> <span class='op'>+</span> <span class='int'>2</span><span class='rbracket'>]</span><span class='comma'>,</span> <span class='label'>name:</span> <span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_content'>PASSWORD</span><span class='tstring_end'>&#39;</span></span><span class='comma'>,</span> <span class='label'>usage:</span> <span class='id identifier rubyid_usage'>usage</span><span class='rparen'>)</span>
+
+  <span class='comment'># Validated before the password is read and before the legacy conversion
+</span>  <span class='comment'># below, so a malformed command exits without prompting or writing
+</span>  <span class='comment'># entry.yaml.
+</span>  <span class='id identifier rubyid_frontend'>frontend</span> <span class='op'>=</span> <span class='const'><span class='object_link'><a href="CliOptionValidator.html" title="Lich::Common::CLI::CliOptionValidator (module)">CliOptionValidator</a></span></span><span class='period'>.</span><span class='id identifier rubyid_extract_flag_value'><span class='object_link'><a href="CliOptionValidator.html#extract_flag_value-class_method" title="Lich::Common::CLI::CliOptionValidator.extract_flag_value (method)">extract_flag_value</a></span></span><span class='lparen'>(</span>
+    <span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_content'>--frontend</span><span class='tstring_end'>&#39;</span></span><span class='comma'>,</span>
+    <span class='label'>usage:</span> <span class='id identifier rubyid_usage'>usage</span><span class='comma'>,</span>
+    <span class='label'>valid_values:</span> <span class='const'><span class='object_link'><a href="../../../Lich.html" title="Lich (module)">Lich</a></span></span><span class='op'>::</span><span class='const'><span class='object_link'><a href="../../Common.html" title="Lich::Common (module)">Common</a></span></span><span class='op'>::</span><span class='const'><span class='object_link'><a href="../Authentication.html" title="Lich::Common::Authentication (module)">Authentication</a></span></span><span class='op'>::</span><span class='const'><span class='object_link'><a href="../Authentication/LoginHelpers.html" title="Lich::Common::Authentication::LoginHelpers (module)">LoginHelpers</a></span></span><span class='op'>::</span><span class='const'><span class='object_link'><a href="../Authentication/LoginHelpers.html#VALID_FRONTENDS-constant" title="Lich::Common::Authentication::LoginHelpers::VALID_FRONTENDS (constant)">VALID_FRONTENDS</a></span></span>
+  <span class='rparen'>)</span>
+
+  <span class='kw'>begin</span>
+    <span class='id identifier rubyid_password'>password</span> <span class='op'>=</span> <span class='const'><span class='object_link'><a href="../../../Lich.html" title="Lich (module)">Lich</a></span></span><span class='op'>::</span><span class='const'><span class='object_link'><a href="../../Common.html" title="Lich::Common (module)">Common</a></span></span><span class='op'>::</span><span class='const'><span class='object_link'><a href="../Authentication.html" title="Lich::Common::Authentication (module)">Authentication</a></span></span><span class='op'>::</span><span class='const'><span class='object_link'><a href="../Authentication/CLIPassword.html" title="Lich::Common::Authentication::CLIPassword (module)">CLIPassword</a></span></span><span class='period'>.</span><span class='id identifier rubyid_read_secret'><span class='object_link'><a href="../Authentication/CLIPassword.html#read_secret-class_method" title="Lich::Common::Authentication::CLIPassword.read_secret (method)">read_secret</a></span></span><span class='lparen'>(</span><span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_content'>Password: </span><span class='tstring_end'>&#39;</span></span><span class='comma'>,</span> <span class='label'>from_stdin:</span> <span class='id identifier rubyid_password_stdin'>password_stdin</span><span class='rparen'>)</span>
+  <span class='kw'>rescue</span> <span class='const'><span class='object_link'><a href="../../../Lich.html" title="Lich (module)">Lich</a></span></span><span class='op'>::</span><span class='const'><span class='object_link'><a href="../../Common.html" title="Lich::Common (module)">Common</a></span></span><span class='op'>::</span><span class='const'><span class='object_link'><a href="../Authentication.html" title="Lich::Common::Authentication (module)">Authentication</a></span></span><span class='op'>::</span><span class='const'><span class='object_link'><a href="../Authentication/CLIPassword.html" title="Lich::Common::Authentication::CLIPassword (module)">CLIPassword</a></span></span><span class='op'>::</span><span class='const'><span class='object_link'><a href="../Authentication/CLIPassword/SecretInputError.html" title="Lich::Common::Authentication::CLIPassword::SecretInputError (class)">SecretInputError</a></span></span> <span class='op'>=&gt;</span> <span class='id identifier rubyid_e'><span class='object_link'><a href="../../../top-level-namespace.html#e-instance_method" title="#e (method)">e</a></span></span>
+    <span class='gvar'>$stdout</span><span class='period'>.</span><span class='id identifier rubyid_puts'>puts</span> <span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>error: </span><span class='embexpr_beg'>#{</span><span class='id identifier rubyid_e'><span class='object_link'><a href="../../../top-level-namespace.html#e-instance_method" title="#e (method)">e</a></span></span><span class='period'>.</span><span class='id identifier rubyid_message'>message</span><span class='embexpr_end'>}</span><span class='tstring_end'>&quot;</span></span>
+    <span class='gvar'>$stdout</span><span class='period'>.</span><span class='id identifier rubyid_puts'>puts</span> <span class='id identifier rubyid_usage'>usage</span>
+    <span class='id identifier rubyid_exit'>exit</span> <span class='int'>1</span>
+  <span class='kw'>end</span>
+
+  <span class='comment'># Check if YAML file exists; if not, check for DAT and auto-convert to plaintext
+</span>  <span class='id identifier rubyid_yaml_file'>yaml_file</span> <span class='op'>=</span> <span class='const'><span class='object_link'><a href="../../../Lich.html" title="Lich (module)">Lich</a></span></span><span class='op'>::</span><span class='const'><span class='object_link'><a href="../../Common.html" title="Lich::Common (module)">Common</a></span></span><span class='op'>::</span><span class='const'><span class='object_link'><a href="../Authentication.html" title="Lich::Common::Authentication (module)">Authentication</a></span></span><span class='op'>::</span><span class='const'><span class='object_link'><a href="../Authentication/EntryStore.html" title="Lich::Common::Authentication::EntryStore (module)">EntryStore</a></span></span><span class='period'>.</span><span class='id identifier rubyid_yaml_file_path'><span class='object_link'><a href="../Authentication/EntryStore.html#yaml_file_path-class_method" title="Lich::Common::Authentication::EntryStore.yaml_file_path (method)">yaml_file_path</a></span></span><span class='lparen'>(</span><span class='const'>DATA_DIR</span><span class='rparen'>)</span>
+  <span class='kw'>unless</span> <span class='const'>File</span><span class='period'>.</span><span class='id identifier rubyid_exist?'>exist?</span><span class='lparen'>(</span><span class='id identifier rubyid_yaml_file'>yaml_file</span><span class='rparen'>)</span>
+    <span class='kw'>if</span> <span class='const'><span class='object_link'><a href="../../../Lich.html" title="Lich (module)">Lich</a></span></span><span class='op'>::</span><span class='const'><span class='object_link'><a href="../../Common.html" title="Lich::Common (module)">Common</a></span></span><span class='op'>::</span><span class='const'><span class='object_link'><a href="../CLI.html" title="Lich::Common::CLI (module)">CLI</a></span></span><span class='op'>::</span><span class='const'><span class='object_link'><a href="CLIConversion.html" title="Lich::Common::CLI::CLIConversion (module)">CLIConversion</a></span></span><span class='period'>.</span><span class='id identifier rubyid_conversion_needed?'><span class='object_link'><a href="CLIConversion.html#conversion_needed%3F-class_method" title="Lich::Common::CLI::CLIConversion.conversion_needed? (method)">conversion_needed?</a></span></span><span class='lparen'>(</span><span class='const'>DATA_DIR</span><span class='rparen'>)</span>
+      <span class='gvar'>$stdout</span><span class='period'>.</span><span class='id identifier rubyid_puts'>puts</span> <span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_end'>&#39;</span></span>
+      <span class='gvar'>$stdout</span><span class='period'>.</span><span class='id identifier rubyid_puts'>puts</span> <span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_content'>=</span><span class='tstring_end'>&#39;</span></span> <span class='op'>*</span> <span class='int'>80</span>
+      <span class='gvar'>$stdout</span><span class='period'>.</span><span class='id identifier rubyid_puts'>puts</span> <span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_content'>WARNING: No YAML entry file found. Legacy entry.dat detected.</span><span class='tstring_end'>&#39;</span></span>
+      <span class='gvar'>$stdout</span><span class='period'>.</span><span class='id identifier rubyid_puts'>puts</span> <span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_content'>Creating plaintext YAML file to support this operation.</span><span class='tstring_end'>&#39;</span></span>
+      <span class='gvar'>$stdout</span><span class='period'>.</span><span class='id identifier rubyid_puts'>puts</span> <span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_content'>=</span><span class='tstring_end'>&#39;</span></span> <span class='op'>*</span> <span class='int'>80</span>
+      <span class='gvar'>$stdout</span><span class='period'>.</span><span class='id identifier rubyid_puts'>puts</span> <span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_end'>&#39;</span></span>
+      <span class='gvar'>$stdout</span><span class='period'>.</span><span class='id identifier rubyid_puts'>puts</span> <span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_content'>SECURITY NOTICE: Plaintext storage is not recommended except for</span><span class='tstring_end'>&#39;</span></span>
+      <span class='gvar'>$stdout</span><span class='period'>.</span><span class='id identifier rubyid_puts'>puts</span> <span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_content'>accessibility requirements. Passwords will be stored in clear text.</span><span class='tstring_end'>&#39;</span></span>
+      <span class='gvar'>$stdout</span><span class='period'>.</span><span class='id identifier rubyid_puts'>puts</span> <span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_end'>&#39;</span></span>
+      <span class='gvar'>$stdout</span><span class='period'>.</span><span class='id identifier rubyid_puts'>puts</span> <span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_content'>To upgrade encryption later, use:</span><span class='tstring_end'>&#39;</span></span>
+      <span class='gvar'>$stdout</span><span class='period'>.</span><span class='id identifier rubyid_puts'>puts</span> <span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>  ruby </span><span class='embexpr_beg'>#{</span><span class='const'>File</span><span class='period'>.</span><span class='id identifier rubyid_join'>join</span><span class='lparen'>(</span><span class='const'>LICH_DIR</span><span class='comma'>,</span> <span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_content'>lich.rbw</span><span class='tstring_end'>&#39;</span></span><span class='rparen'>)</span><span class='embexpr_end'>}</span><span class='tstring_content'> --change-encryption-mode enhanced</span><span class='tstring_end'>&quot;</span></span>
+      <span class='gvar'>$stdout</span><span class='period'>.</span><span class='id identifier rubyid_puts'>puts</span> <span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_content'>  or: -cem enhanced</span><span class='tstring_end'>&#39;</span></span>
+      <span class='gvar'>$stdout</span><span class='period'>.</span><span class='id identifier rubyid_puts'>puts</span> <span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_content'>=</span><span class='tstring_end'>&#39;</span></span> <span class='op'>*</span> <span class='int'>80</span>
+      <span class='gvar'>$stdout</span><span class='period'>.</span><span class='id identifier rubyid_puts'>puts</span> <span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_end'>&#39;</span></span>
+
+      <span class='comment'># Perform plaintext conversion
+</span>      <span class='id identifier rubyid_success'>success</span> <span class='op'>=</span> <span class='const'><span class='object_link'><a href="../../../Lich.html" title="Lich (module)">Lich</a></span></span><span class='op'>::</span><span class='const'><span class='object_link'><a href="../../Common.html" title="Lich::Common (module)">Common</a></span></span><span class='op'>::</span><span class='const'><span class='object_link'><a href="../CLI.html" title="Lich::Common::CLI (module)">CLI</a></span></span><span class='op'>::</span><span class='const'><span class='object_link'><a href="CLIConversion.html" title="Lich::Common::CLI::CLIConversion (module)">CLIConversion</a></span></span><span class='period'>.</span><span class='id identifier rubyid_convert'><span class='object_link'><a href="CLIConversion.html#convert-class_method" title="Lich::Common::CLI::CLIConversion.convert (method)">convert</a></span></span><span class='lparen'>(</span><span class='const'>DATA_DIR</span><span class='comma'>,</span> <span class='symbol'>:plaintext</span><span class='rparen'>)</span>
+      <span class='kw'>unless</span> <span class='id identifier rubyid_success'>success</span>
+        <span class='gvar'>$stdout</span><span class='period'>.</span><span class='id identifier rubyid_puts'>puts</span> <span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_content'>error: Failed to create YAML file from legacy data.</span><span class='tstring_end'>&#39;</span></span>
+        <span class='id identifier rubyid_exit'>exit</span> <span class='int'>1</span>
+      <span class='kw'>end</span>
+      <span class='comment'># Continue with add-account operation below
+</span>    <span class='kw'>end</span>
+    <span class='comment'># No DAT file either - CLIPassword.add_account will create new YAML
+</span>  <span class='kw'>end</span>
+
+  <span class='id identifier rubyid_exit'>exit</span> <span class='const'><span class='object_link'><a href="../../../Lich.html" title="Lich (module)">Lich</a></span></span><span class='op'>::</span><span class='const'><span class='object_link'><a href="../../Common.html" title="Lich::Common (module)">Common</a></span></span><span class='op'>::</span><span class='const'><span class='object_link'><a href="../Authentication.html" title="Lich::Common::Authentication (module)">Authentication</a></span></span><span class='op'>::</span><span class='const'><span class='object_link'><a href="../Authentication/CLIPassword.html" title="Lich::Common::Authentication::CLIPassword (module)">CLIPassword</a></span></span><span class='period'>.</span><span class='id identifier rubyid_add_account'><span class='object_link'><a href="../Authentication/CLIPassword.html#add_account-class_method" title="Lich::Common::Authentication::CLIPassword.add_account (method)">add_account</a></span></span><span class='lparen'>(</span>
+    <span class='id identifier rubyid_account'>account</span><span class='comma'>,</span> <span class='id identifier rubyid_password'>password</span><span class='comma'>,</span> <span class='id identifier rubyid_frontend'>frontend</span><span class='comma'>,</span> <span class='label'>prompt_frontend:</span> <span class='op'>!</span><span class='id identifier rubyid_password_stdin'>password_stdin</span>
+  <span class='rparen'>)</span>
+<span class='kw'>end</span></pre>
+    </td>
+  </tr>
+</table>
+</div>
+    
+      <div class="method_details ">
+  <h3 class="signature " id="handle_add_character-class_method">
+  
+    .<strong>handle_add_character</strong>  &#x21d2; <tt>void</tt> 
+  
+
+  
+
+  
+</h3><div class="docstring">
+  <div class="discussion">
+    <p class="note returns_void">This method returns an undefined value.</p><p>Adds a new character to an existing account. Requires the account name,
+character name, and game code (--game-code is mandatory).
+The optional <code>--frontend FRONTEND</code> parameter sets the default GUI frontend
+for this character; if omitted, the account's default is used.</p>
+<p>Exits with status 1 if any required positional argument is missing, if
+--game-code is not provided or invalid, if the frontend is invalid, or if
+the add operation fails.</p>
+
+  </div>
+</div>
+<div class="tags">
+  
+  <div class="examples">
+    <h4 class="tag_title">Examples:</h4>
+    
+      
+        <h5 class="example_title"><div class='inline'><p>Add character &quot;Myrendor&quot; to account &quot;alice&quot; in GemStone</p></div></h5>
+      
+      <pre class="example code"><code><span class='comment'># In shell: ruby lich.rbw -ac alice Myrendor --game-code gs
+</span><span class='const'><span class='object_link'><a href="" title="Lich::Common::CLI::CLIOrchestration (module)">CLIOrchestration</a></span></span><span class='period'>.</span><span class='id identifier rubyid_handle_add_character'>handle_add_character</span></code></pre>
+    
+  </div>
+
+
+  <p class="tag_title">See Also:</p>
+  <ul class="see">
+    
+      <li>CLIPassword.add_character</li>
+    
+      <li>LoginHelpers.valid_game_code?</li>
+    
+  </ul>
+
+</div><table class="source_code">
+  <tr>
+    <td>
+      <pre class="lines">
+
+
+286
+287
+288
+289
+290
+291
+292
+293
+294
+295
+296
+297
+298
+299
+300
+301
+302
+303
+304
+305
+306
+307
+308
+309
+310
+311
+312
+313
+314
+315
+316
+317
+318
+319
+320
+321
+322
+323
+324
+325
+326</pre>
+    </td>
+    <td>
+      <pre class="code"><span class="info file"># File 'documented/common/cli/cli_orchestration.rb', line 286</span>
 
 <span class='kw'>def</span> <span class='kw'>self</span><span class='period'>.</span><span class='id identifier rubyid_handle_add_character'>handle_add_character</span>
   <span class='id identifier rubyid_idx'>idx</span> <span class='op'>=</span> <span class='const'>ARGV</span><span class='period'>.</span><span class='id identifier rubyid_index'>index</span> <span class='lbrace'>{</span> <span class='op'>|</span><span class='id identifier rubyid_a'>a</span><span class='op'>|</span> <span class='id identifier rubyid_a'>a</span> <span class='op'>=~</span> <span class='tstring'><span class='regexp_beg'>/</span><span class='tstring_content'>^--add-character$|^-ac$</span><span class='regexp_end'>/</span></span> <span class='rbrace'>}</span>
@@ -813,19 +942,37 @@ with status 1 on validation failure.</p>
   
 </h3><div class="docstring">
   <div class="discussion">
-    <p class="note private">
-  <strong>This method is part of a private API.</strong>
-  You should avoid using this method if possible, as it may be removed or be changed in the future.
-</p>
-<p class="note returns_void">This method returns an undefined value.</p><p>Changes the password for an existing account.</p>
-<p>Reads ACCOUNT and NEWPASSWORD from ARGV following the --change-account-password
-or -cap flag. Validates both arguments are present, prints usage and exits
-with status 1 on error, or exits with the result code from CLIPassword.change_account_password.</p>
+    <p class="note returns_void">This method returns an undefined value.</p><p>Changes the password for a named account. Prompts for the new password on
+the terminal, or reads it from stdin if <code>--password-stdin</code> is given. Rejects
+passwords supplied directly on the command line for security reasons (they
+would be saved in shell history and visible in the process list).</p>
+<p>Exits with status 1 on validation failure or if the password change operation
+fails; exits with the status code returned by CLIPassword.change_account_password
+otherwise.</p>
 
   </div>
 </div>
 <div class="tags">
   
+  <div class="examples">
+    <h4 class="tag_title">Examples:</h4>
+    
+      
+        <h5 class="example_title"><div class='inline'><p>Change password for account &quot;alice&quot;</p></div></h5>
+      
+      <pre class="example code"><code><span class='comment'># In one shell invocation, prompts for new password with confirmation
+</span><span class='const'><span class='object_link'><a href="" title="Lich::Common::CLI::CLIOrchestration (module)">CLIOrchestration</a></span></span><span class='period'>.</span><span class='id identifier rubyid_handle_change_account_password'>handle_change_account_password</span>
+<span class='comment'># from: ruby lich.rbw -cap alice</span></code></pre>
+    
+  </div>
+
+
+  <p class="tag_title">See Also:</p>
+  <ul class="see">
+    
+      <li>CLIPassword.change_account_password</li>
+    
+  </ul>
 
 </div><table class="source_code">
   <tr>
@@ -833,6 +980,12 @@ with status 1 on error, or exits with the result code from CLIPassword.change_ac
       <pre class="lines">
 
 
+76
+77
+78
+79
+80
+81
 82
 83
 84
@@ -850,20 +1003,26 @@ with status 1 on error, or exits with the result code from CLIPassword.change_ac
 96</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'documented/common/cli/cli_orchestration.rb', line 82</span>
+      <pre class="code"><span class="info file"># File 'documented/common/cli/cli_orchestration.rb', line 76</span>
 
 <span class='kw'>def</span> <span class='kw'>self</span><span class='period'>.</span><span class='id identifier rubyid_handle_change_account_password'>handle_change_account_password</span>
   <span class='id identifier rubyid_idx'>idx</span> <span class='op'>=</span> <span class='const'>ARGV</span><span class='period'>.</span><span class='id identifier rubyid_index'>index</span> <span class='lbrace'>{</span> <span class='op'>|</span><span class='id identifier rubyid_a'>a</span><span class='op'>|</span> <span class='id identifier rubyid_a'>a</span> <span class='op'>=~</span> <span class='tstring'><span class='regexp_beg'>/</span><span class='tstring_content'>^--change-account-password$|^-cap$</span><span class='regexp_end'>/</span></span> <span class='rbrace'>}</span>
   <span class='id identifier rubyid_account'>account</span> <span class='op'>=</span> <span class='const'>ARGV</span><span class='lbracket'>[</span><span class='id identifier rubyid_idx'>idx</span> <span class='op'>+</span> <span class='int'>1</span><span class='rbracket'>]</span>
-  <span class='id identifier rubyid_new_password'>new_password</span> <span class='op'>=</span> <span class='const'>ARGV</span><span class='lbracket'>[</span><span class='id identifier rubyid_idx'>idx</span> <span class='op'>+</span> <span class='int'>2</span><span class='rbracket'>]</span>
 
-  <span class='kw'>if</span> <span class='id identifier rubyid_account'>account</span><span class='period'>.</span><span class='id identifier rubyid_nil?'>nil?</span> <span class='op'>||</span> <span class='id identifier rubyid_new_password'>new_password</span><span class='period'>.</span><span class='id identifier rubyid_nil?'>nil?</span>
-    <span class='id identifier rubyid_lich_script'>lich_script</span> <span class='op'>=</span> <span class='const'>File</span><span class='period'>.</span><span class='id identifier rubyid_join'>join</span><span class='lparen'>(</span><span class='const'>LICH_DIR</span><span class='comma'>,</span> <span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_content'>lich.rbw</span><span class='tstring_end'>&#39;</span></span><span class='rparen'>)</span>
-    <span class='gvar'>$stdout</span><span class='period'>.</span><span class='id identifier rubyid_puts'>puts</span> <span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_content'>error: Missing required arguments</span><span class='tstring_end'>&#39;</span></span>
-    <span class='gvar'>$stdout</span><span class='period'>.</span><span class='id identifier rubyid_puts'>puts</span> <span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>Usage: ruby </span><span class='embexpr_beg'>#{</span><span class='id identifier rubyid_lich_script'>lich_script</span><span class='embexpr_end'>}</span><span class='tstring_content'> --change-account-password ACCOUNT NEWPASSWORD</span><span class='tstring_end'>&quot;</span></span>
-    <span class='gvar'>$stdout</span><span class='period'>.</span><span class='id identifier rubyid_puts'>puts</span> <span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>   or: ruby </span><span class='embexpr_beg'>#{</span><span class='id identifier rubyid_lich_script'>lich_script</span><span class='embexpr_end'>}</span><span class='tstring_content'> -cap ACCOUNT NEWPASSWORD</span><span class='tstring_end'>&quot;</span></span>
-    <span class='id identifier rubyid_exit'>exit</span> <span class='int'>1</span>
-  <span class='kw'>end</span>
+  <span class='id identifier rubyid_lich_script'>lich_script</span> <span class='op'>=</span> <span class='const'>File</span><span class='period'>.</span><span class='id identifier rubyid_join'>join</span><span class='lparen'>(</span><span class='const'>LICH_DIR</span><span class='comma'>,</span> <span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_content'>lich.rbw</span><span class='tstring_end'>&#39;</span></span><span class='rparen'>)</span>
+  <span class='id identifier rubyid_usage'>usage</span> <span class='op'>=</span> <span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>Usage: ruby </span><span class='embexpr_beg'>#{</span><span class='id identifier rubyid_lich_script'>lich_script</span><span class='embexpr_end'>}</span><span class='tstring_content'> --change-account-password ACCOUNT [--password-stdin]\n</span><span class='tstring_end'>&quot;</span></span> \
+          <span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>   or: ruby </span><span class='embexpr_beg'>#{</span><span class='id identifier rubyid_lich_script'>lich_script</span><span class='embexpr_end'>}</span><span class='tstring_content'> -cap ACCOUNT [--password-stdin]\n</span><span class='tstring_end'>&quot;</span></span> \
+          <span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_content'>Prompts for the new password; with --password-stdin, reads one line from stdin instead.</span><span class='tstring_end'>&#39;</span></span>
+
+  <span class='id identifier rubyid_account'>account</span> <span class='op'>=</span> <span class='const'><span class='object_link'><a href="CliOptionValidator.html" title="Lich::Common::CLI::CliOptionValidator (module)">CliOptionValidator</a></span></span><span class='period'>.</span><span class='id identifier rubyid_require_positional'><span class='object_link'><a href="CliOptionValidator.html#require_positional-class_method" title="Lich::Common::CLI::CliOptionValidator.require_positional (method)">require_positional</a></span></span><span class='lparen'>(</span><span class='id identifier rubyid_account'>account</span><span class='comma'>,</span> <span class='label'>name:</span> <span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_content'>ACCOUNT</span><span class='tstring_end'>&#39;</span></span><span class='comma'>,</span> <span class='label'>usage:</span> <span class='id identifier rubyid_usage'>usage</span><span class='rparen'>)</span>
+
+  <span class='id identifier rubyid_password_stdin'>password_stdin</span> <span class='op'>=</span> <span class='const'>ARGV</span><span class='period'>.</span><span class='id identifier rubyid_include?'>include?</span><span class='lparen'>(</span><span class='const'><span class='object_link'><a href="#PASSWORD_STDIN_FLAG-constant" title="Lich::Common::CLI::CLIOrchestration::PASSWORD_STDIN_FLAG (constant)">PASSWORD_STDIN_FLAG</a></span></span><span class='rparen'>)</span>
+  <span class='id identifier rubyid_reject_command_line_secret'>reject_command_line_secret</span><span class='lparen'>(</span><span class='const'>ARGV</span><span class='lbracket'>[</span><span class='id identifier rubyid_idx'>idx</span> <span class='op'>+</span> <span class='int'>2</span><span class='rbracket'>]</span><span class='comma'>,</span> <span class='label'>name:</span> <span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_content'>NEWPASSWORD</span><span class='tstring_end'>&#39;</span></span><span class='comma'>,</span> <span class='label'>usage:</span> <span class='id identifier rubyid_usage'>usage</span><span class='rparen'>)</span>
+  <span class='id identifier rubyid_new_password'>new_password</span> <span class='op'>=</span> <span class='kw'>if</span> <span class='id identifier rubyid_password_stdin'>password_stdin</span>
+                   <span class='id identifier rubyid_read_secret_or_exit'>read_secret_or_exit</span><span class='lparen'>(</span><span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_content'>New password: </span><span class='tstring_end'>&#39;</span></span><span class='comma'>,</span> <span class='label'>from_stdin:</span> <span class='kw'>true</span><span class='comma'>,</span> <span class='label'>usage:</span> <span class='id identifier rubyid_usage'>usage</span><span class='rparen'>)</span>
+                 <span class='kw'>else</span>
+                   <span class='id identifier rubyid_read_confirmed_secret_or_exit'>read_confirmed_secret_or_exit</span><span class='lparen'>(</span><span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_content'>New password: </span><span class='tstring_end'>&#39;</span></span><span class='comma'>,</span> <span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_content'>Confirm new password: </span><span class='tstring_end'>&#39;</span></span><span class='comma'>,</span> <span class='label'>usage:</span> <span class='id identifier rubyid_usage'>usage</span><span class='rparen'>)</span>
+                 <span class='kw'>end</span>
 
   <span class='id identifier rubyid_exit'>exit</span> <span class='const'><span class='object_link'><a href="../../../Lich.html" title="Lich (module)">Lich</a></span></span><span class='op'>::</span><span class='const'><span class='object_link'><a href="../../Common.html" title="Lich::Common (module)">Common</a></span></span><span class='op'>::</span><span class='const'><span class='object_link'><a href="../Authentication.html" title="Lich::Common::Authentication (module)">Authentication</a></span></span><span class='op'>::</span><span class='const'><span class='object_link'><a href="../Authentication/CLIPassword.html" title="Lich::Common::Authentication::CLIPassword (module)">CLIPassword</a></span></span><span class='period'>.</span><span class='id identifier rubyid_change_account_password'><span class='object_link'><a href="../Authentication/CLIPassword.html#change_account_password-class_method" title="Lich::Common::Authentication::CLIPassword.change_account_password (method)">change_account_password</a></span></span><span class='lparen'>(</span><span class='id identifier rubyid_account'>account</span><span class='comma'>,</span> <span class='id identifier rubyid_new_password'>new_password</span><span class='rparen'>)</span>
 <span class='kw'>end</span></pre>
@@ -883,21 +1042,37 @@ with status 1 on error, or exits with the result code from CLIPassword.change_ac
   
 </h3><div class="docstring">
   <div class="discussion">
-    <p class="note private">
-  <strong>This method is part of a private API.</strong>
-  You should avoid using this method if possible, as it may be removed or be changed in the future.
-</p>
-<p class="note returns_void">This method returns an undefined value.</p><p>Changes the encryption mode for stored entries.</p>
-<p>Reads MODE from ARGV following the --change-encryption-mode or -cem flag,
-and an optional --master-password or -mp flag for providing a master password
-(used when automating enhanced mode). MODE must be one of: plaintext, standard,
-or enhanced. Exits with the result code from EncryptionModeChange.change_mode
-or with status 1 if MODE is missing.</p>
+    <p class="note returns_void">This method returns an undefined value.</p><p>Changes the encryption mode for the entry database to plaintext, standard,
+or enhanced security. When changing to or from enhanced mode, prompts for
+the master password (or reads it from stdin with <code>--password-stdin</code>).</p>
+<p>Rejects the deprecated <code>--master-password</code> and <code>-mp</code> flags, as passwords on
+the command line are saved in shell history and visible in the process list.</p>
+<p>Exits with status 1 if the encryption mode is missing, invalid, or if the
+password prompt fails or the mode change fails. Exits with the status code
+returned by EncryptionModeChange.change_mode otherwise.</p>
 
   </div>
 </div>
 <div class="tags">
   
+  <div class="examples">
+    <h4 class="tag_title">Examples:</h4>
+    
+      
+        <h5 class="example_title"><div class='inline'><p>Change to enhanced encryption with password from stdin</p></div></h5>
+      
+      <pre class="example code"><code><span class='comment'># In shell: echo &quot;MasterPassword&quot; | ruby lich.rbw -cem enhanced --password-stdin
+</span><span class='const'><span class='object_link'><a href="" title="Lich::Common::CLI::CLIOrchestration (module)">CLIOrchestration</a></span></span><span class='period'>.</span><span class='id identifier rubyid_handle_change_encryption_mode'>handle_change_encryption_mode</span></code></pre>
+    
+  </div>
+
+
+  <p class="tag_title">See Also:</p>
+  <ul class="see">
+    
+      <li><span class='object_link'><a href="EncryptionModeChange.html#change_mode-class_method" title="Lich::Common::CLI::EncryptionModeChange.change_mode (method)">EncryptionModeChange.change_mode</a></span></li>
+    
+  </ul>
 
 </div><table class="source_code">
   <tr>
@@ -905,51 +1080,73 @@ or with status 1 if MODE is missing.</p>
       <pre class="lines">
 
 
-362
-363
-364
-365
-366
-367
-368
-369
-370
-371
-372
-373
-374
-375
-376
-377
-378
-379
-380
-381
-382</pre>
+502
+503
+504
+505
+506
+507
+508
+509
+510
+511
+512
+513
+514
+515
+516
+517
+518
+519
+520
+521
+522
+523
+524
+525
+526
+527
+528
+529
+530
+531
+532
+533</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'documented/common/cli/cli_orchestration.rb', line 362</span>
+      <pre class="code"><span class="info file"># File 'documented/common/cli/cli_orchestration.rb', line 502</span>
 
 <span class='kw'>def</span> <span class='kw'>self</span><span class='period'>.</span><span class='id identifier rubyid_handle_change_encryption_mode'>handle_change_encryption_mode</span>
   <span class='id identifier rubyid_idx'>idx</span> <span class='op'>=</span> <span class='const'>ARGV</span><span class='period'>.</span><span class='id identifier rubyid_index'>index</span> <span class='lbrace'>{</span> <span class='op'>|</span><span class='id identifier rubyid_a'>a</span><span class='op'>|</span> <span class='id identifier rubyid_a'>a</span> <span class='op'>=~</span> <span class='tstring'><span class='regexp_beg'>/</span><span class='tstring_content'>^--change-encryption-mode$|^-cem$</span><span class='regexp_end'>/</span></span> <span class='rbrace'>}</span>
   <span class='id identifier rubyid_mode_arg'>mode_arg</span> <span class='op'>=</span> <span class='const'>ARGV</span><span class='lbracket'>[</span><span class='id identifier rubyid_idx'>idx</span> <span class='op'>+</span> <span class='int'>1</span><span class='rbracket'>]</span>
 
+  <span class='id identifier rubyid_lich_script'>lich_script</span> <span class='op'>=</span> <span class='const'>File</span><span class='period'>.</span><span class='id identifier rubyid_join'>join</span><span class='lparen'>(</span><span class='const'>LICH_DIR</span><span class='comma'>,</span> <span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_content'>lich.rbw</span><span class='tstring_end'>&#39;</span></span><span class='rparen'>)</span>
+  <span class='id identifier rubyid_usage'>usage</span> <span class='op'>=</span> <span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>Usage: ruby </span><span class='embexpr_beg'>#{</span><span class='id identifier rubyid_lich_script'>lich_script</span><span class='embexpr_end'>}</span><span class='tstring_content'> --change-encryption-mode MODE [--password-stdin]\n</span><span class='tstring_end'>&quot;</span></span> \
+          <span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>       ruby </span><span class='embexpr_beg'>#{</span><span class='id identifier rubyid_lich_script'>lich_script</span><span class='embexpr_end'>}</span><span class='tstring_content'> -cem MODE [--password-stdin]\n</span><span class='tstring_end'>&quot;</span></span> \
+          <span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>Modes: plaintext, standard, enhanced\n</span><span class='tstring_end'>&quot;</span></span> \
+          <span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_content'>Prompts for the master password when the change needs one; with --password-stdin, reads it from stdin instead.</span><span class='tstring_end'>&#39;</span></span>
+
   <span class='kw'>if</span> <span class='id identifier rubyid_mode_arg'>mode_arg</span><span class='period'>.</span><span class='id identifier rubyid_nil?'>nil?</span>
-    <span class='id identifier rubyid_lich_script'>lich_script</span> <span class='op'>=</span> <span class='const'>File</span><span class='period'>.</span><span class='id identifier rubyid_join'>join</span><span class='lparen'>(</span><span class='const'>LICH_DIR</span><span class='comma'>,</span> <span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_content'>lich.rbw</span><span class='tstring_end'>&#39;</span></span><span class='rparen'>)</span>
     <span class='gvar'>$stdout</span><span class='period'>.</span><span class='id identifier rubyid_puts'>puts</span> <span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_content'>error: Missing encryption mode</span><span class='tstring_end'>&#39;</span></span>
-    <span class='gvar'>$stdout</span><span class='period'>.</span><span class='id identifier rubyid_puts'>puts</span> <span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>Usage: ruby </span><span class='embexpr_beg'>#{</span><span class='id identifier rubyid_lich_script'>lich_script</span><span class='embexpr_end'>}</span><span class='tstring_content'> --change-encryption-mode MODE [--master-password PASSWORD]</span><span class='tstring_end'>&quot;</span></span>
-    <span class='gvar'>$stdout</span><span class='period'>.</span><span class='id identifier rubyid_puts'>puts</span> <span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>       ruby </span><span class='embexpr_beg'>#{</span><span class='id identifier rubyid_lich_script'>lich_script</span><span class='embexpr_end'>}</span><span class='tstring_content'> -cem MODE [-mp PASSWORD]</span><span class='tstring_end'>&quot;</span></span>
-    <span class='gvar'>$stdout</span><span class='period'>.</span><span class='id identifier rubyid_puts'>puts</span> <span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_content'>Modes: plaintext, standard, enhanced</span><span class='tstring_end'>&#39;</span></span>
+    <span class='gvar'>$stdout</span><span class='period'>.</span><span class='id identifier rubyid_puts'>puts</span> <span class='id identifier rubyid_usage'>usage</span>
     <span class='id identifier rubyid_exit'>exit</span> <span class='int'>1</span>
   <span class='kw'>end</span>
 
   <span class='id identifier rubyid_new_mode'>new_mode</span> <span class='op'>=</span> <span class='id identifier rubyid_mode_arg'>mode_arg</span><span class='period'>.</span><span class='id identifier rubyid_to_sym'>to_sym</span>
 
-  <span class='comment'># Check for optional master password (for Enhanced mode, if automating)
-</span>  <span class='id identifier rubyid_mp_index'>mp_index</span> <span class='op'>=</span> <span class='const'>ARGV</span><span class='period'>.</span><span class='id identifier rubyid_index'>index</span><span class='lparen'>(</span><span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_content'>--master-password</span><span class='tstring_end'>&#39;</span></span><span class='rparen'>)</span> <span class='op'>||</span> <span class='const'>ARGV</span><span class='period'>.</span><span class='id identifier rubyid_index'>index</span><span class='lparen'>(</span><span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_content'>-mp</span><span class='tstring_end'>&#39;</span></span><span class='rparen'>)</span>
-  <span class='id identifier rubyid_master_password'>master_password</span> <span class='op'>=</span> <span class='const'>ARGV</span><span class='lbracket'>[</span><span class='id identifier rubyid_mp_index'>mp_index</span> <span class='op'>+</span> <span class='int'>1</span><span class='rbracket'>]</span> <span class='kw'>if</span> <span class='id identifier rubyid_mp_index'>mp_index</span>
+  <span class='comment'># --master-password PASSWORD put the new master password on the
+</span>  <span class='comment'># command line. Deprecated until 5.26.0; now refused.
+</span>  <span class='id identifier rubyid_mp_flag'>mp_flag</span> <span class='op'>=</span> <span class='const'>ARGV</span><span class='period'>.</span><span class='id identifier rubyid_find'>find</span> <span class='lbrace'>{</span> <span class='op'>|</span><span class='id identifier rubyid_a'>a</span><span class='op'>|</span> <span class='lbracket'>[</span><span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_content'>--master-password</span><span class='tstring_end'>&#39;</span></span><span class='comma'>,</span> <span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_content'>-mp</span><span class='tstring_end'>&#39;</span></span><span class='rbracket'>]</span><span class='period'>.</span><span class='id identifier rubyid_include?'>include?</span><span class='lparen'>(</span><span class='id identifier rubyid_a'>a</span><span class='rparen'>)</span> <span class='rbrace'>}</span>
+  <span class='kw'>if</span> <span class='id identifier rubyid_mp_flag'>mp_flag</span>
+    <span class='gvar'>$stdout</span><span class='period'>.</span><span class='id identifier rubyid_puts'>puts</span> <span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>error: </span><span class='embexpr_beg'>#{</span><span class='id identifier rubyid_mp_flag'>mp_flag</span><span class='embexpr_end'>}</span><span class='tstring_content'> is no longer accepted: a password on the command line is saved in your </span><span class='tstring_end'>&quot;</span></span> \
+                 <span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_content'>shell history and visible to other users in the process list.</span><span class='tstring_end'>&#39;</span></span>
+    <span class='gvar'>$stdout</span><span class='period'>.</span><span class='id identifier rubyid_puts'>puts</span> <span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_content'>Leave it off to be prompted for the master password, or pipe it in with --password-stdin.</span><span class='tstring_end'>&#39;</span></span>
+    <span class='gvar'>$stdout</span><span class='period'>.</span><span class='id identifier rubyid_puts'>puts</span> <span class='id identifier rubyid_usage'>usage</span>
+    <span class='id identifier rubyid_exit'>exit</span> <span class='int'>1</span>
+  <span class='kw'>end</span>
 
-  <span class='id identifier rubyid_exit'>exit</span> <span class='const'><span class='object_link'><a href="../../../Lich.html" title="Lich (module)">Lich</a></span></span><span class='op'>::</span><span class='const'><span class='object_link'><a href="../../Common.html" title="Lich::Common (module)">Common</a></span></span><span class='op'>::</span><span class='const'><span class='object_link'><a href="../CLI.html" title="Lich::Common::CLI (module)">CLI</a></span></span><span class='op'>::</span><span class='const'><span class='object_link'><a href="EncryptionModeChange.html" title="Lich::Common::CLI::EncryptionModeChange (module)">EncryptionModeChange</a></span></span><span class='period'>.</span><span class='id identifier rubyid_change_mode'><span class='object_link'><a href="EncryptionModeChange.html#change_mode-class_method" title="Lich::Common::CLI::EncryptionModeChange.change_mode (method)">change_mode</a></span></span><span class='lparen'>(</span><span class='id identifier rubyid_new_mode'>new_mode</span><span class='comma'>,</span> <span class='id identifier rubyid_master_password'>master_password</span><span class='rparen'>)</span>
+  <span class='id identifier rubyid_password_stdin'>password_stdin</span> <span class='op'>=</span> <span class='const'>ARGV</span><span class='period'>.</span><span class='id identifier rubyid_include?'>include?</span><span class='lparen'>(</span><span class='const'><span class='object_link'><a href="#PASSWORD_STDIN_FLAG-constant" title="Lich::Common::CLI::CLIOrchestration::PASSWORD_STDIN_FLAG (constant)">PASSWORD_STDIN_FLAG</a></span></span><span class='rparen'>)</span>
+  <span class='id identifier rubyid_exit'>exit</span> <span class='const'><span class='object_link'><a href="../../../Lich.html" title="Lich (module)">Lich</a></span></span><span class='op'>::</span><span class='const'><span class='object_link'><a href="../../Common.html" title="Lich::Common (module)">Common</a></span></span><span class='op'>::</span><span class='const'><span class='object_link'><a href="../CLI.html" title="Lich::Common::CLI (module)">CLI</a></span></span><span class='op'>::</span><span class='const'><span class='object_link'><a href="EncryptionModeChange.html" title="Lich::Common::CLI::EncryptionModeChange (module)">EncryptionModeChange</a></span></span><span class='period'>.</span><span class='id identifier rubyid_change_mode'><span class='object_link'><a href="EncryptionModeChange.html#change_mode-class_method" title="Lich::Common::CLI::EncryptionModeChange.change_mode (method)">change_mode</a></span></span><span class='lparen'>(</span><span class='id identifier rubyid_new_mode'>new_mode</span><span class='comma'>,</span> <span class='label'>password_stdin:</span> <span class='id identifier rubyid_password_stdin'>password_stdin</span><span class='rparen'>)</span>
 <span class='kw'>end</span></pre>
     </td>
   </tr>
@@ -967,21 +1164,37 @@ or with status 1 if MODE is missing.</p>
   
 </h3><div class="docstring">
   <div class="discussion">
-    <p class="note private">
-  <strong>This method is part of a private API.</strong>
-  You should avoid using this method if possible, as it may be removed or be changed in the future.
-</p>
-<p class="note returns_void">This method returns an undefined value.</p><p>Changes the master password protecting encrypted entries.</p>
-<p>Reads OLDPASSWORD and optional NEWPASSWORD from ARGV following the
---change-master-password or -cmp flag. OLDPASSWORD is required; if NEWPASSWORD
-is not provided, the user will be prompted interactively for confirmation.
-Exits with the result code from CLIPassword.change_master_password or with
-status 1 if OLDPASSWORD is missing.</p>
+    <p class="note returns_void">This method returns an undefined value.</p><p>Changes the master password used to encrypt account credentials.
+Prompts for the current master password first, then the new one (with confirmation
+on the terminal). If <code>--password-stdin</code> is given, reads the current password
+from the first line of stdin and the new password from the second line.</p>
+<p>Exits with status 1 if the new master password cannot be read or if the
+change operation fails; exits with the status code returned by
+CLIPassword.change_master_password otherwise.</p>
 
   </div>
 </div>
 <div class="tags">
   
+  <div class="examples">
+    <h4 class="tag_title">Examples:</h4>
+    
+      
+        <h5 class="example_title"><div class='inline'><p>Change master password interactively</p></div></h5>
+      
+      <pre class="example code"><code><span class='comment'># In shell: ruby lich.rbw -cmp
+</span><span class='comment'># Prompts for current, then new password with confirmation
+</span><span class='const'><span class='object_link'><a href="" title="Lich::Common::CLI::CLIOrchestration (module)">CLIOrchestration</a></span></span><span class='period'>.</span><span class='id identifier rubyid_handle_change_master_password'>handle_change_master_password</span></code></pre>
+    
+  </div>
+
+
+  <p class="tag_title">See Also:</p>
+  <ul class="see">
+    
+      <li>CLIPassword.change_master_password</li>
+    
+  </ul>
 
 </div><table class="source_code">
   <tr>
@@ -989,38 +1202,50 @@ status 1 if OLDPASSWORD is missing.</p>
       <pre class="lines">
 
 
-259
-260
-261
-262
-263
-264
-265
-266
-267
-268
-269
-270
-271
-272
-273
-274</pre>
+343
+344
+345
+346
+347
+348
+349
+350
+351
+352
+353
+354
+355
+356
+357
+358
+359
+360
+361
+362
+363
+364</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'documented/common/cli/cli_orchestration.rb', line 259</span>
+      <pre class="code"><span class="info file"># File 'documented/common/cli/cli_orchestration.rb', line 343</span>
 
 <span class='kw'>def</span> <span class='kw'>self</span><span class='period'>.</span><span class='id identifier rubyid_handle_change_master_password'>handle_change_master_password</span>
   <span class='id identifier rubyid_idx'>idx</span> <span class='op'>=</span> <span class='const'>ARGV</span><span class='period'>.</span><span class='id identifier rubyid_index'>index</span> <span class='lbrace'>{</span> <span class='op'>|</span><span class='id identifier rubyid_a'>a</span><span class='op'>|</span> <span class='id identifier rubyid_a'>a</span> <span class='op'>=~</span> <span class='tstring'><span class='regexp_beg'>/</span><span class='tstring_content'>^--change-master-password$|^-cmp$</span><span class='regexp_end'>/</span></span> <span class='rbrace'>}</span>
-  <span class='id identifier rubyid_old_password'>old_password</span> <span class='op'>=</span> <span class='const'>ARGV</span><span class='lbracket'>[</span><span class='id identifier rubyid_idx'>idx</span> <span class='op'>+</span> <span class='int'>1</span><span class='rbracket'>]</span>
-  <span class='id identifier rubyid_new_password'>new_password</span> <span class='op'>=</span> <span class='const'>ARGV</span><span class='lbracket'>[</span><span class='id identifier rubyid_idx'>idx</span> <span class='op'>+</span> <span class='int'>2</span><span class='rbracket'>]</span>
 
-  <span class='kw'>if</span> <span class='id identifier rubyid_old_password'>old_password</span><span class='period'>.</span><span class='id identifier rubyid_nil?'>nil?</span>
-    <span class='id identifier rubyid_lich_script'>lich_script</span> <span class='op'>=</span> <span class='const'>File</span><span class='period'>.</span><span class='id identifier rubyid_join'>join</span><span class='lparen'>(</span><span class='const'>LICH_DIR</span><span class='comma'>,</span> <span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_content'>lich.rbw</span><span class='tstring_end'>&#39;</span></span><span class='rparen'>)</span>
-    <span class='gvar'>$stdout</span><span class='period'>.</span><span class='id identifier rubyid_puts'>puts</span> <span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_content'>error: Missing required arguments</span><span class='tstring_end'>&#39;</span></span>
-    <span class='gvar'>$stdout</span><span class='period'>.</span><span class='id identifier rubyid_puts'>puts</span> <span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>Usage: ruby </span><span class='embexpr_beg'>#{</span><span class='id identifier rubyid_lich_script'>lich_script</span><span class='embexpr_end'>}</span><span class='tstring_content'> --change-master-password OLDPASSWORD [NEWPASSWORD]</span><span class='tstring_end'>&quot;</span></span>
-    <span class='gvar'>$stdout</span><span class='period'>.</span><span class='id identifier rubyid_puts'>puts</span> <span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>   or: ruby </span><span class='embexpr_beg'>#{</span><span class='id identifier rubyid_lich_script'>lich_script</span><span class='embexpr_end'>}</span><span class='tstring_content'> -cmp OLDPASSWORD [NEWPASSWORD]</span><span class='tstring_end'>&quot;</span></span>
-    <span class='gvar'>$stdout</span><span class='period'>.</span><span class='id identifier rubyid_puts'>puts</span> <span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_content'>Note: If NEWPASSWORD is not provided, you will be prompted for confirmation</span><span class='tstring_end'>&#39;</span></span>
-    <span class='id identifier rubyid_exit'>exit</span> <span class='int'>1</span>
+  <span class='id identifier rubyid_lich_script'>lich_script</span> <span class='op'>=</span> <span class='const'>File</span><span class='period'>.</span><span class='id identifier rubyid_join'>join</span><span class='lparen'>(</span><span class='const'>LICH_DIR</span><span class='comma'>,</span> <span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_content'>lich.rbw</span><span class='tstring_end'>&#39;</span></span><span class='rparen'>)</span>
+  <span class='id identifier rubyid_usage'>usage</span> <span class='op'>=</span> <span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>Usage: ruby </span><span class='embexpr_beg'>#{</span><span class='id identifier rubyid_lich_script'>lich_script</span><span class='embexpr_end'>}</span><span class='tstring_content'> --change-master-password [--password-stdin]\n</span><span class='tstring_end'>&quot;</span></span> \
+          <span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>   or: ruby </span><span class='embexpr_beg'>#{</span><span class='id identifier rubyid_lich_script'>lich_script</span><span class='embexpr_end'>}</span><span class='tstring_content'> -cmp [--password-stdin]\n</span><span class='tstring_end'>&quot;</span></span> \
+          <span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>Prompts for the current master password, then the new one.\n</span><span class='tstring_end'>&quot;</span></span> \
+          <span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_content'>With --password-stdin, reads the current password from the first line of stdin and the new one from the second.</span><span class='tstring_end'>&#39;</span></span>
+
+  <span class='id identifier rubyid_password_stdin'>password_stdin</span> <span class='op'>=</span> <span class='const'>ARGV</span><span class='period'>.</span><span class='id identifier rubyid_include?'>include?</span><span class='lparen'>(</span><span class='const'><span class='object_link'><a href="#PASSWORD_STDIN_FLAG-constant" title="Lich::Common::CLI::CLIOrchestration::PASSWORD_STDIN_FLAG (constant)">PASSWORD_STDIN_FLAG</a></span></span><span class='rparen'>)</span>
+  <span class='id identifier rubyid_reject_command_line_secret'>reject_command_line_secret</span><span class='lparen'>(</span><span class='const'>ARGV</span><span class='lbracket'>[</span><span class='id identifier rubyid_idx'>idx</span> <span class='op'>+</span> <span class='int'>1</span><span class='rbracket'>]</span><span class='comma'>,</span> <span class='label'>name:</span> <span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_content'>OLDPASSWORD</span><span class='tstring_end'>&#39;</span></span><span class='comma'>,</span> <span class='label'>usage:</span> <span class='id identifier rubyid_usage'>usage</span><span class='rparen'>)</span>
+  <span class='id identifier rubyid_new_password'>new_password</span> <span class='op'>=</span> <span class='kw'>nil</span>
+  <span class='kw'>if</span> <span class='id identifier rubyid_password_stdin'>password_stdin</span>
+    <span class='id identifier rubyid_old_password'>old_password</span> <span class='op'>=</span> <span class='id identifier rubyid_read_secret_or_exit'>read_secret_or_exit</span><span class='lparen'>(</span><span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_content'>Current master password: </span><span class='tstring_end'>&#39;</span></span><span class='comma'>,</span> <span class='label'>from_stdin:</span> <span class='kw'>true</span><span class='comma'>,</span> <span class='label'>usage:</span> <span class='id identifier rubyid_usage'>usage</span><span class='rparen'>)</span>
+    <span class='id identifier rubyid_new_password'>new_password</span> <span class='op'>=</span> <span class='id identifier rubyid_read_secret_or_exit'>read_secret_or_exit</span><span class='lparen'>(</span><span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_content'>New master password: </span><span class='tstring_end'>&#39;</span></span><span class='comma'>,</span> <span class='label'>from_stdin:</span> <span class='kw'>true</span><span class='comma'>,</span> <span class='label'>usage:</span> <span class='id identifier rubyid_usage'>usage</span><span class='rparen'>)</span>
+  <span class='kw'>else</span>
+    <span class='comment'># The new password is prompted for once this one has been checked.
+</span>    <span class='id identifier rubyid_old_password'>old_password</span> <span class='op'>=</span> <span class='id identifier rubyid_read_secret_or_exit'>read_secret_or_exit</span><span class='lparen'>(</span><span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_content'>Current master password: </span><span class='tstring_end'>&#39;</span></span><span class='comma'>,</span> <span class='label'>from_stdin:</span> <span class='kw'>false</span><span class='comma'>,</span> <span class='label'>usage:</span> <span class='id identifier rubyid_usage'>usage</span><span class='rparen'>)</span>
   <span class='kw'>end</span>
 
   <span class='id identifier rubyid_exit'>exit</span> <span class='const'><span class='object_link'><a href="../../../Lich.html" title="Lich (module)">Lich</a></span></span><span class='op'>::</span><span class='const'><span class='object_link'><a href="../../Common.html" title="Lich::Common (module)">Common</a></span></span><span class='op'>::</span><span class='const'><span class='object_link'><a href="../Authentication.html" title="Lich::Common::Authentication (module)">Authentication</a></span></span><span class='op'>::</span><span class='const'><span class='object_link'><a href="../Authentication/CLIPassword.html" title="Lich::Common::Authentication::CLIPassword (module)">CLIPassword</a></span></span><span class='period'>.</span><span class='id identifier rubyid_change_master_password'><span class='object_link'><a href="../Authentication/CLIPassword.html#change_master_password-class_method" title="Lich::Common::Authentication::CLIPassword.change_master_password (method)">change_master_password</a></span></span><span class='lparen'>(</span><span class='id identifier rubyid_old_password'>old_password</span><span class='comma'>,</span> <span class='id identifier rubyid_new_password'>new_password</span><span class='rparen'>)</span>
@@ -1041,21 +1266,40 @@ status 1 if OLDPASSWORD is missing.</p>
   
 </h3><div class="docstring">
   <div class="discussion">
-    <p class="note private">
-  <strong>This method is part of a private API.</strong>
-  You should avoid using this method if possible, as it may be removed or be changed in the future.
-</p>
-<p class="note returns_void">This method returns an undefined value.</p><p>Converts entries to a new encryption mode.</p>
-<p>Reads ENCRYPTION_MODE from ARGV following the --convert-entries flag.
-ENCRYPTION_MODE must be one of: plaintext, standard, or enhanced. For enhanced
-mode, prompts for and stores a new master password in the keychain before
-conversion. Exits with status 0 on success or status 1 on validation failure,
-password creation cancellation, or conversion failure.</p>
+    <p class="note returns_void">This method returns an undefined value.</p><p>Converts account credentials from one encryption mode to another.
+Supported modes are <code>:plaintext</code>, <code>:standard</code>, and <code>:enhanced</code>.</p>
+<p>For enhanced mode, prompts for a new master password (or reads from stdin
+with <code>--password-stdin</code>) and stores it in the system keychain before conversion.
+This allows the subsequent conversion to find the master password without
+requiring a GUI dialog.</p>
+<p>Exits with status 1 if the encryption mode is missing or invalid, if the
+master password cannot be created or stored, or if conversion fails.
+Exits with status 0 on success.</p>
 
   </div>
 </div>
 <div class="tags">
   
+  <div class="examples">
+    <h4 class="tag_title">Examples:</h4>
+    
+      
+        <h5 class="example_title"><div class='inline'><p>Convert to enhanced encryption with master password from stdin</p></div></h5>
+      
+      <pre class="example code"><code><span class='comment'># In shell: echo &quot;MyPassword&quot; | ruby lich.rbw --convert-entries enhanced --password-stdin
+</span><span class='const'><span class='object_link'><a href="" title="Lich::Common::CLI::CLIOrchestration (module)">CLIOrchestration</a></span></span><span class='period'>.</span><span class='id identifier rubyid_handle_convert_entries'>handle_convert_entries</span></code></pre>
+    
+  </div>
+
+
+  <p class="tag_title">See Also:</p>
+  <ul class="see">
+    
+      <li><span class='object_link'><a href="CLIConversion.html#convert-class_method" title="Lich::Common::CLI::CLIConversion.convert (method)">Lich::Common::CLI::CLIConversion.convert</a></span></li>
+    
+      <li>MasterPasswordManager.store_master_password</li>
+    
+  </ul>
 
 </div><table class="source_code">
   <tr>
@@ -1063,58 +1307,64 @@ password creation cancellation, or conversion failure.</p>
       <pre class="lines">
 
 
-302
-303
-304
-305
-306
-307
-308
-309
-310
-311
-312
-313
-314
-315
-316
-317
-318
-319
-320
-321
-322
-323
-324
-325
-326
-327
-328
-329
-330
-331
-332
-333
-334
-335
-336
-337
-338
-339
-340
-341
-342
-343
-344
-345
-346
-347
-348
-349
-350</pre>
+414
+415
+416
+417
+418
+419
+420
+421
+422
+423
+424
+425
+426
+427
+428
+429
+430
+431
+432
+433
+434
+435
+436
+437
+438
+439
+440
+441
+442
+443
+444
+445
+446
+447
+448
+449
+450
+451
+452
+453
+454
+455
+456
+457
+458
+459
+460
+461
+462
+463
+464
+465
+466
+467
+468</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'documented/common/cli/cli_orchestration.rb', line 302</span>
+      <pre class="code"><span class="info file"># File 'documented/common/cli/cli_orchestration.rb', line 414</span>
 
 <span class='kw'>def</span> <span class='kw'>self</span><span class='period'>.</span><span class='id identifier rubyid_handle_convert_entries'>handle_convert_entries</span>
   <span class='id identifier rubyid_idx'>idx</span> <span class='op'>=</span> <span class='const'>ARGV</span><span class='period'>.</span><span class='id identifier rubyid_index'>index</span><span class='lparen'>(</span><span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_content'>--convert-entries</span><span class='tstring_end'>&#39;</span></span><span class='rparen'>)</span>
@@ -1136,15 +1386,21 @@ password creation cancellation, or conversion failure.</p>
   <span class='comment'># For enhanced mode, prompt for master password and store in keychain before conversion
 </span>  <span class='comment'># This way migrate_from_legacy will find it in keychain and not try to show GUI dialog
 </span>  <span class='kw'>if</span> <span class='id identifier rubyid_encryption_mode_str'>encryption_mode_str</span> <span class='op'>==</span> <span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_content'>enhanced</span><span class='tstring_end'>&#39;</span></span>
-    <span class='id identifier rubyid_master_password'>master_password</span> <span class='op'>=</span> <span class='const'><span class='object_link'><a href="../../../Lich.html" title="Lich (module)">Lich</a></span></span><span class='op'>::</span><span class='const'><span class='object_link'><a href="../../Common.html" title="Lich::Common (module)">Common</a></span></span><span class='op'>::</span><span class='const'><span class='object_link'><a href="../Authentication.html" title="Lich::Common::Authentication (module)">Authentication</a></span></span><span class='op'>::</span><span class='const'><span class='object_link'><a href="../Authentication/CLIPassword.html" title="Lich::Common::Authentication::CLIPassword (module)">CLIPassword</a></span></span><span class='period'>.</span><span class='id identifier rubyid_prompt_and_confirm_password'><span class='object_link'><a href="../Authentication/CLIPassword.html#prompt_and_confirm_password-class_method" title="Lich::Common::Authentication::CLIPassword.prompt_and_confirm_password (method)">prompt_and_confirm_password</a></span></span><span class='lparen'>(</span><span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_content'>Enter new master password for enhanced encryption</span><span class='tstring_end'>&#39;</span></span><span class='rparen'>)</span>
+    <span class='id identifier rubyid_require_relative'><span class='object_link'><a href="../ScriptScope/Gtk/RequireBoundary/Loaders.html#require_relative-instance_method" title="Lich::Common::ScriptScope::Gtk::RequireBoundary::Loaders#require_relative (method)">require_relative</a></span></span> <span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_content'>../gui/master_password_manager</span><span class='tstring_end'>&#39;</span></span>
+    <span class='id identifier rubyid_master_password'>master_password</span> <span class='op'>=</span> <span class='kw'>if</span> <span class='const'>ARGV</span><span class='period'>.</span><span class='id identifier rubyid_include?'>include?</span><span class='lparen'>(</span><span class='const'><span class='object_link'><a href="#PASSWORD_STDIN_FLAG-constant" title="Lich::Common::CLI::CLIOrchestration::PASSWORD_STDIN_FLAG (constant)">PASSWORD_STDIN_FLAG</a></span></span><span class='rparen'>)</span>
+                        <span class='id identifier rubyid_piped_new_master_password'>piped_new_master_password</span>
+                      <span class='kw'>else</span>
+                        <span class='const'><span class='object_link'><a href="../../../Lich.html" title="Lich (module)">Lich</a></span></span><span class='op'>::</span><span class='const'><span class='object_link'><a href="../../Common.html" title="Lich::Common (module)">Common</a></span></span><span class='op'>::</span><span class='const'><span class='object_link'><a href="../Authentication.html" title="Lich::Common::Authentication (module)">Authentication</a></span></span><span class='op'>::</span><span class='const'><span class='object_link'><a href="../Authentication/CLIPassword.html" title="Lich::Common::Authentication::CLIPassword (module)">CLIPassword</a></span></span><span class='period'>.</span><span class='id identifier rubyid_prompt_and_confirm_password'><span class='object_link'><a href="../Authentication/CLIPassword.html#prompt_and_confirm_password-class_method" title="Lich::Common::Authentication::CLIPassword.prompt_and_confirm_password (method)">prompt_and_confirm_password</a></span></span><span class='lparen'>(</span><span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_content'>Enter new master password for enhanced encryption</span><span class='tstring_end'>&#39;</span></span><span class='rparen'>)</span>
+                      <span class='kw'>end</span>
     <span class='kw'>if</span> <span class='id identifier rubyid_master_password'>master_password</span><span class='period'>.</span><span class='id identifier rubyid_nil?'>nil?</span>
-      <span class='id identifier rubyid_puts'>puts</span> <span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_content'>error: Master password creation cancelled</span><span class='tstring_end'>&#39;</span></span>
+      <span class='comment'># Without a terminal the prompt has already said to add
+</span>      <span class='comment'># --password-stdin; nothing was cancelled.
+</span>      <span class='id identifier rubyid_puts'>puts</span> <span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_content'>error: Master password creation cancelled</span><span class='tstring_end'>&#39;</span></span> <span class='kw'>if</span> <span class='const'><span class='object_link'><a href="../../../Lich.html" title="Lich (module)">Lich</a></span></span><span class='op'>::</span><span class='const'><span class='object_link'><a href="../../Common.html" title="Lich::Common (module)">Common</a></span></span><span class='op'>::</span><span class='const'><span class='object_link'><a href="../Authentication.html" title="Lich::Common::Authentication (module)">Authentication</a></span></span><span class='op'>::</span><span class='const'><span class='object_link'><a href="../Authentication/CLIPassword.html" title="Lich::Common::Authentication::CLIPassword (module)">CLIPassword</a></span></span><span class='period'>.</span><span class='id identifier rubyid_master_password_prompt_available?'><span class='object_link'><a href="../Authentication/CLIPassword.html#master_password_prompt_available%3F-class_method" title="Lich::Common::Authentication::CLIPassword.master_password_prompt_available? (method)">master_password_prompt_available?</a></span></span>
       <span class='id identifier rubyid_exit'>exit</span> <span class='int'>1</span>
     <span class='kw'>end</span>
 
     <span class='comment'># Store password in keychain so ensure_master_password_exists finds it
-</span>    <span class='id identifier rubyid_require_relative'>require_relative</span> <span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_content'>../gui/master_password_manager</span><span class='tstring_end'>&#39;</span></span>
-    <span class='id identifier rubyid_stored'>stored</span> <span class='op'>=</span> <span class='const'><span class='object_link'><a href="../../../Lich.html" title="Lich (module)">Lich</a></span></span><span class='op'>::</span><span class='const'><span class='object_link'><a href="../../Common.html" title="Lich::Common (module)">Common</a></span></span><span class='op'>::</span><span class='const'><span class='object_link'><a href="../GUI.html" title="Lich::Common::GUI (module)">GUI</a></span></span><span class='op'>::</span><span class='const'><span class='object_link'><a href="../GUI/MasterPasswordManager.html" title="Lich::Common::GUI::MasterPasswordManager (module)">MasterPasswordManager</a></span></span><span class='period'>.</span><span class='id identifier rubyid_store_master_password'><span class='object_link'><a href="../GUI/MasterPasswordManager.html#store_master_password-class_method" title="Lich::Common::GUI::MasterPasswordManager.store_master_password (method)">store_master_password</a></span></span><span class='lparen'>(</span><span class='id identifier rubyid_master_password'>master_password</span><span class='rparen'>)</span>
+</span>    <span class='id identifier rubyid_stored'>stored</span> <span class='op'>=</span> <span class='const'><span class='object_link'><a href="../../../Lich.html" title="Lich (module)">Lich</a></span></span><span class='op'>::</span><span class='const'><span class='object_link'><a href="../../Common.html" title="Lich::Common (module)">Common</a></span></span><span class='op'>::</span><span class='const'><span class='object_link'><a href="../GUI.html" title="Lich::Common::GUI (module)">GUI</a></span></span><span class='op'>::</span><span class='const'><span class='object_link'><a href="../GUI/MasterPasswordManager.html" title="Lich::Common::GUI::MasterPasswordManager (module)">MasterPasswordManager</a></span></span><span class='period'>.</span><span class='id identifier rubyid_store_master_password'><span class='object_link'><a href="../GUI/MasterPasswordManager.html#store_master_password-class_method" title="Lich::Common::GUI::MasterPasswordManager.store_master_password (method)">store_master_password</a></span></span><span class='lparen'>(</span><span class='id identifier rubyid_master_password'>master_password</span><span class='rparen'>)</span>
     <span class='kw'>unless</span> <span class='id identifier rubyid_stored'>stored</span>
       <span class='id identifier rubyid_puts'>puts</span> <span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_content'>error: Failed to store master password in keychain</span><span class='tstring_end'>&#39;</span></span>
       <span class='id identifier rubyid_exit'>exit</span> <span class='int'>1</span>
@@ -1181,19 +1437,36 @@ password creation cancellation, or conversion failure.</p>
   
 </h3><div class="docstring">
   <div class="discussion">
-    <p class="note private">
-  <strong>This method is part of a private API.</strong>
-  You should avoid using this method if possible, as it may be removed or be changed in the future.
-</p>
-<p class="note returns_void">This method returns an undefined value.</p><p>Recovers the master password by setting a new one.</p>
-<p>Reads optional NEWPASSWORD from ARGV following the --recover-master-password
-or -rmp flag. If NEWPASSWORD is not provided, the user will be prompted
-interactively. Exits with the result code from CLIPassword.recover_master_password.</p>
+    <p class="note returns_void">This method returns an undefined value.</p><p>Initiates recovery of a master password by verifying the current one.
+If <code>--password-stdin</code> is given, reads the master password from stdin;
+otherwise, the master password entry is left nil and
+CLIPassword.recover_master_password prompts for it interactively.</p>
+<p>Exits with status 1 if the password cannot be read; exits with the status
+code returned by CLIPassword.recover_master_password otherwise.</p>
 
   </div>
 </div>
 <div class="tags">
   
+  <div class="examples">
+    <h4 class="tag_title">Examples:</h4>
+    
+      
+        <h5 class="example_title"><div class='inline'><p>Recover master password interactively</p></div></h5>
+      
+      <pre class="example code"><code><span class='comment'># In shell: ruby lich.rbw -rmp
+</span><span class='comment'># Prompts for current master password before recovery
+</span><span class='const'><span class='object_link'><a href="" title="Lich::Common::CLI::CLIOrchestration (module)">CLIOrchestration</a></span></span><span class='period'>.</span><span class='id identifier rubyid_handle_recover_master_password'>handle_recover_master_password</span></code></pre>
+    
+  </div>
+
+
+  <p class="tag_title">See Also:</p>
+  <ul class="see">
+    
+      <li>CLIPassword.recover_master_password</li>
+    
+  </ul>
 
 </div><table class="source_code">
   <tr>
@@ -1201,23 +1474,39 @@ interactively. Exits with the result code from CLIPassword.recover_master_passwo
       <pre class="lines">
 
 
-284
-285
-286
-287
-288
-289
-290</pre>
+380
+381
+382
+383
+384
+385
+386
+387
+388
+389
+390
+391
+392
+393
+394</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'documented/common/cli/cli_orchestration.rb', line 284</span>
+      <pre class="code"><span class="info file"># File 'documented/common/cli/cli_orchestration.rb', line 380</span>
 
 <span class='kw'>def</span> <span class='kw'>self</span><span class='period'>.</span><span class='id identifier rubyid_handle_recover_master_password'>handle_recover_master_password</span>
   <span class='id identifier rubyid_idx'>idx</span> <span class='op'>=</span> <span class='const'>ARGV</span><span class='period'>.</span><span class='id identifier rubyid_index'>index</span> <span class='lbrace'>{</span> <span class='op'>|</span><span class='id identifier rubyid_a'>a</span><span class='op'>|</span> <span class='id identifier rubyid_a'>a</span> <span class='op'>=~</span> <span class='tstring'><span class='regexp_beg'>/</span><span class='tstring_content'>^--recover-master-password$|^-rmp$</span><span class='regexp_end'>/</span></span> <span class='rbrace'>}</span>
-  <span class='id identifier rubyid_new_password'>new_password</span> <span class='op'>=</span> <span class='const'>ARGV</span><span class='lbracket'>[</span><span class='id identifier rubyid_idx'>idx</span> <span class='op'>+</span> <span class='int'>1</span><span class='rbracket'>]</span>
 
-  <span class='comment'># new_password is optional - if not provided, user will be prompted interactively
-</span>  <span class='id identifier rubyid_exit'>exit</span> <span class='const'><span class='object_link'><a href="../../../Lich.html" title="Lich (module)">Lich</a></span></span><span class='op'>::</span><span class='const'><span class='object_link'><a href="../../Common.html" title="Lich::Common (module)">Common</a></span></span><span class='op'>::</span><span class='const'><span class='object_link'><a href="../Authentication.html" title="Lich::Common::Authentication (module)">Authentication</a></span></span><span class='op'>::</span><span class='const'><span class='object_link'><a href="../Authentication/CLIPassword.html" title="Lich::Common::Authentication::CLIPassword (module)">CLIPassword</a></span></span><span class='period'>.</span><span class='id identifier rubyid_recover_master_password'><span class='object_link'><a href="../Authentication/CLIPassword.html#recover_master_password-class_method" title="Lich::Common::Authentication::CLIPassword.recover_master_password (method)">recover_master_password</a></span></span><span class='lparen'>(</span><span class='id identifier rubyid_new_password'>new_password</span><span class='rparen'>)</span>
+  <span class='id identifier rubyid_lich_script'>lich_script</span> <span class='op'>=</span> <span class='const'>File</span><span class='period'>.</span><span class='id identifier rubyid_join'>join</span><span class='lparen'>(</span><span class='const'>LICH_DIR</span><span class='comma'>,</span> <span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_content'>lich.rbw</span><span class='tstring_end'>&#39;</span></span><span class='rparen'>)</span>
+  <span class='id identifier rubyid_usage'>usage</span> <span class='op'>=</span> <span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>Usage: ruby </span><span class='embexpr_beg'>#{</span><span class='id identifier rubyid_lich_script'>lich_script</span><span class='embexpr_end'>}</span><span class='tstring_content'> --recover-master-password [--password-stdin]\n</span><span class='tstring_end'>&quot;</span></span> \
+          <span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>   or: ruby </span><span class='embexpr_beg'>#{</span><span class='id identifier rubyid_lich_script'>lich_script</span><span class='embexpr_end'>}</span><span class='tstring_content'> -rmp [--password-stdin]\n</span><span class='tstring_end'>&quot;</span></span> \
+          <span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_content'>Prompts for the master password; with --password-stdin, reads one line from stdin instead.</span><span class='tstring_end'>&#39;</span></span>
+
+  <span class='id identifier rubyid_password_stdin'>password_stdin</span> <span class='op'>=</span> <span class='const'>ARGV</span><span class='period'>.</span><span class='id identifier rubyid_include?'>include?</span><span class='lparen'>(</span><span class='const'><span class='object_link'><a href="#PASSWORD_STDIN_FLAG-constant" title="Lich::Common::CLI::CLIOrchestration::PASSWORD_STDIN_FLAG (constant)">PASSWORD_STDIN_FLAG</a></span></span><span class='rparen'>)</span>
+  <span class='id identifier rubyid_reject_command_line_secret'>reject_command_line_secret</span><span class='lparen'>(</span><span class='const'>ARGV</span><span class='lbracket'>[</span><span class='id identifier rubyid_idx'>idx</span> <span class='op'>+</span> <span class='int'>1</span><span class='rbracket'>]</span><span class='comma'>,</span> <span class='label'>name:</span> <span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_content'>PASSWORD</span><span class='tstring_end'>&#39;</span></span><span class='comma'>,</span> <span class='label'>usage:</span> <span class='id identifier rubyid_usage'>usage</span><span class='rparen'>)</span>
+  <span class='id identifier rubyid_master_password'>master_password</span> <span class='op'>=</span> <span class='lparen'>(</span><span class='id identifier rubyid_read_secret_or_exit'>read_secret_or_exit</span><span class='lparen'>(</span><span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_content'>Enter master password: </span><span class='tstring_end'>&#39;</span></span><span class='comma'>,</span> <span class='label'>from_stdin:</span> <span class='kw'>true</span><span class='comma'>,</span> <span class='label'>usage:</span> <span class='id identifier rubyid_usage'>usage</span><span class='rparen'>)</span> <span class='kw'>if</span> <span class='id identifier rubyid_password_stdin'>password_stdin</span><span class='rparen'>)</span>
+
+  <span class='comment'># Left nil, recover_master_password prompts for it.
+</span>  <span class='id identifier rubyid_exit'>exit</span> <span class='const'><span class='object_link'><a href="../../../Lich.html" title="Lich (module)">Lich</a></span></span><span class='op'>::</span><span class='const'><span class='object_link'><a href="../../Common.html" title="Lich::Common (module)">Common</a></span></span><span class='op'>::</span><span class='const'><span class='object_link'><a href="../Authentication.html" title="Lich::Common::Authentication (module)">Authentication</a></span></span><span class='op'>::</span><span class='const'><span class='object_link'><a href="../Authentication/CLIPassword.html" title="Lich::Common::Authentication::CLIPassword (module)">CLIPassword</a></span></span><span class='period'>.</span><span class='id identifier rubyid_recover_master_password'><span class='object_link'><a href="../Authentication/CLIPassword.html#recover_master_password-class_method" title="Lich::Common::Authentication::CLIPassword.recover_master_password (method)">recover_master_password</a></span></span><span class='lparen'>(</span><span class='id identifier rubyid_master_password'>master_password</span><span class='rparen'>)</span>
 <span class='kw'>end</span></pre>
     </td>
   </tr>
@@ -1235,20 +1524,35 @@ interactively. Exits with the result code from CLIPassword.recover_master_passwo
   
 </h3><div class="docstring">
   <div class="discussion">
-    <p class="note private">
-  <strong>This method is part of a private API.</strong>
-  You should avoid using this method if possible, as it may be removed or be changed in the future.
-</p>
-<p class="note returns_void">This method returns an undefined value.</p><p>Refreshes the character list for an account from the authentication service.</p>
-<p>Reads ACCOUNT from ARGV following the --refresh-characters or -rc flag,
-and an optional --frontend flag. Validates ACCOUNT (rejects option-shaped values).
-Exits with the result code from CLIPassword.refresh_characters or with status 1
-on validation failure.</p>
+    <p class="note returns_void">This method returns an undefined value.</p><p>Refreshes the character list for the given account by contacting the
+authentication server. The optional <code>--frontend FRONTEND</code> parameter sets the
+default GUI frontend; if omitted, the account's existing frontend preference
+is retained or the system default is used.</p>
+<p>Exits with status 1 if the account name is missing, the frontend is invalid,
+or the refresh operation fails.</p>
 
   </div>
 </div>
 <div class="tags">
   
+  <div class="examples">
+    <h4 class="tag_title">Examples:</h4>
+    
+      
+        <h5 class="example_title"><div class='inline'><p>Refresh characters for account &quot;alice&quot;</p></div></h5>
+      
+      <pre class="example code"><code><span class='comment'># In shell: ruby lich.rbw -rc alice
+</span><span class='const'><span class='object_link'><a href="" title="Lich::Common::CLI::CLIOrchestration (module)">CLIOrchestration</a></span></span><span class='period'>.</span><span class='id identifier rubyid_handle_refresh_characters'>handle_refresh_characters</span></code></pre>
+    
+  </div>
+
+
+  <p class="tag_title">See Also:</p>
+  <ul class="see">
+    
+      <li>CLIPassword.refresh_characters</li>
+    
+  </ul>
 
 </div><table class="source_code">
   <tr>
@@ -1256,26 +1560,26 @@ on validation failure.</p>
       <pre class="lines">
 
 
-179
-180
-181
-182
-183
-184
-185
-186
-187
-188
-189
-190
-191
-192
-193
-194
-195</pre>
+253
+254
+255
+256
+257
+258
+259
+260
+261
+262
+263
+264
+265
+266
+267
+268
+269</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'documented/common/cli/cli_orchestration.rb', line 179</span>
+      <pre class="code"><span class="info file"># File 'documented/common/cli/cli_orchestration.rb', line 253</span>
 
 <span class='kw'>def</span> <span class='kw'>self</span><span class='period'>.</span><span class='id identifier rubyid_handle_refresh_characters'>handle_refresh_characters</span>
   <span class='id identifier rubyid_idx'>idx</span> <span class='op'>=</span> <span class='const'>ARGV</span><span class='period'>.</span><span class='id identifier rubyid_index'>index</span> <span class='lbrace'>{</span> <span class='op'>|</span><span class='id identifier rubyid_a'>a</span><span class='op'>|</span> <span class='id identifier rubyid_a'>a</span> <span class='op'>=~</span> <span class='tstring'><span class='regexp_beg'>/</span><span class='tstring_content'>^--refresh-characters$|^-rc$</span><span class='regexp_end'>/</span></span> <span class='rbrace'>}</span>
@@ -1311,7 +1615,7 @@ on validation failure.</p>
 </h3><div class="docstring">
   <div class="discussion">
     <p class="note returns_void">This method returns an undefined value.</p><p>Standalone probe of the HTTPS web-login fallback path (see
-docs/connection/web-login-protocol-analysis.md). Exercises
+<a href="https://github.com/elanthia-online/lich-5/wiki/Web-Login-Protocol-Analysis">https://github.com/elanthia-online/lich-5/wiki/Web-Login-Protocol-Analysis</a>). Exercises
 WebLogin.auth_with_timeout directly against play.net -- independent
 of the real login path (Authenticator.authenticate), which also
 uses WebLogin, either forced via --auth-provider=web or
@@ -1328,65 +1632,65 @@ automatically as a fallback when EAccess is unreachable.</p>
       <pre class="lines">
 
 
-392
-393
-394
-395
-396
-397
-398
-399
-400
-401
-402
-403
-404
-405
-406
-407
-408
-409
-410
-411
-412
-413
-414
-415
-416
-417
-418
-419
-420
-421
-422
-423
-424
-425
-426
-427
-428
-429
-430
-431
-432
-433
-434
-435
-436
-437
-438
-439
-440
-441
-442
-443
-444
-445
-446
-447</pre>
+543
+544
+545
+546
+547
+548
+549
+550
+551
+552
+553
+554
+555
+556
+557
+558
+559
+560
+561
+562
+563
+564
+565
+566
+567
+568
+569
+570
+571
+572
+573
+574
+575
+576
+577
+578
+579
+580
+581
+582
+583
+584
+585
+586
+587
+588
+589
+590
+591
+592
+593
+594
+595
+596
+597
+598</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'documented/common/cli/cli_orchestration.rb', line 392</span>
+      <pre class="code"><span class="info file"># File 'documented/common/cli/cli_orchestration.rb', line 543</span>
 
 <span class='kw'>def</span> <span class='kw'>self</span><span class='period'>.</span><span class='id identifier rubyid_handle_web_login_test'>handle_web_login_test</span>
   <span class='id identifier rubyid_idx'>idx</span> <span class='op'>=</span> <span class='const'>ARGV</span><span class='period'>.</span><span class='id identifier rubyid_index'>index</span><span class='lparen'>(</span><span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_content'>--web-login-test</span><span class='tstring_end'>&#39;</span></span><span class='rparen'>)</span>
@@ -1449,14 +1753,415 @@ automatically as a fallback when EAccess is unreachable.</p>
 </table>
 </div>
     
+      <div class="method_details ">
+  <h3 class="signature " id="piped_new_master_password-class_method">
+  
+    .<strong>piped_new_master_password</strong>  &#x21d2; <tt><span class='object_link'><a href="../../../String.html" title="String (class)">String</a></span></tt> 
+  
+
+  
+
+  
+</h3><div class="docstring">
+  <div class="discussion">
+    <p>Reads the new master password for --convert-entries enhanced from
+stdin and applies the rule every new master password must pass.</p>
+
+  </div>
+</div>
+<div class="tags">
+  
+<p class="tag_title">Returns:</p>
+<ul class="return">
+  
+    <li>
+      
+      
+        <span class='type'>(<tt><span class='object_link'><a href="../../../String.html" title="String (class)">String</a></span></tt>)</span>
+      
+      
+      
+        &mdash;
+        <div class='inline'><p>the accepted password</p></div>
+      
+    </li>
+  
+</ul>
+
+</div><table class="source_code">
+  <tr>
+    <td>
+      <pre class="lines">
+
+
+474
+475
+476
+477
+478
+479
+480
+481
+482
+483
+484</pre>
+    </td>
+    <td>
+      <pre class="code"><span class="info file"># File 'documented/common/cli/cli_orchestration.rb', line 474</span>
+
+<span class='kw'>def</span> <span class='kw'>self</span><span class='period'>.</span><span class='id identifier rubyid_piped_new_master_password'>piped_new_master_password</span>
+  <span class='id identifier rubyid_lich_script'>lich_script</span> <span class='op'>=</span> <span class='const'>File</span><span class='period'>.</span><span class='id identifier rubyid_join'>join</span><span class='lparen'>(</span><span class='const'>LICH_DIR</span><span class='comma'>,</span> <span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_content'>lich.rbw</span><span class='tstring_end'>&#39;</span></span><span class='rparen'>)</span>
+  <span class='id identifier rubyid_usage'>usage</span> <span class='op'>=</span> <span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>Usage: ruby </span><span class='embexpr_beg'>#{</span><span class='id identifier rubyid_lich_script'>lich_script</span><span class='embexpr_end'>}</span><span class='tstring_content'> --convert-entries enhanced [--password-stdin]\n</span><span class='tstring_end'>&quot;</span></span> \
+          <span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_content'>Prompts for the new master password; with --password-stdin, reads one line from stdin instead.</span><span class='tstring_end'>&#39;</span></span>
+  <span class='id identifier rubyid_password'>password</span> <span class='op'>=</span> <span class='id identifier rubyid_read_secret_or_exit'>read_secret_or_exit</span><span class='lparen'>(</span><span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_content'>Enter new master password: </span><span class='tstring_end'>&#39;</span></span><span class='comma'>,</span> <span class='label'>from_stdin:</span> <span class='kw'>true</span><span class='comma'>,</span> <span class='label'>usage:</span> <span class='id identifier rubyid_usage'>usage</span><span class='rparen'>)</span>
+  <span class='id identifier rubyid_refusal'>refusal</span> <span class='op'>=</span> <span class='const'><span class='object_link'><a href="../../../Lich.html" title="Lich (module)">Lich</a></span></span><span class='op'>::</span><span class='const'><span class='object_link'><a href="../../Common.html" title="Lich::Common (module)">Common</a></span></span><span class='op'>::</span><span class='const'><span class='object_link'><a href="../GUI.html" title="Lich::Common::GUI (module)">GUI</a></span></span><span class='op'>::</span><span class='const'><span class='object_link'><a href="../GUI/MasterPasswordManager.html" title="Lich::Common::GUI::MasterPasswordManager (module)">MasterPasswordManager</a></span></span><span class='period'>.</span><span class='id identifier rubyid_new_password_refusal'><span class='object_link'><a href="../GUI/MasterPasswordManager.html#new_password_refusal-class_method" title="Lich::Common::GUI::MasterPasswordManager.new_password_refusal (method)">new_password_refusal</a></span></span><span class='lparen'>(</span><span class='id identifier rubyid_password'>password</span><span class='rparen'>)</span>
+  <span class='kw'>return</span> <span class='id identifier rubyid_password'>password</span> <span class='kw'>unless</span> <span class='id identifier rubyid_refusal'>refusal</span>
+
+  <span class='gvar'>$stdout</span><span class='period'>.</span><span class='id identifier rubyid_puts'>puts</span> <span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>error: </span><span class='embexpr_beg'>#{</span><span class='id identifier rubyid_refusal'>refusal</span><span class='embexpr_end'>}</span><span class='tstring_end'>&quot;</span></span>
+  <span class='id identifier rubyid_exit'>exit</span> <span class='int'>1</span>
+<span class='kw'>end</span></pre>
+    </td>
+  </tr>
+</table>
+</div>
+    
+      <div class="method_details ">
+  <h3 class="signature " id="read_confirmed_secret_or_exit-class_method">
+  
+    .<strong>read_confirmed_secret_or_exit</strong>(prompt, confirm_prompt, usage:)  &#x21d2; <tt><span class='object_link'><a href="../../../String.html" title="String (class)">String</a></span></tt> 
+  
+
+  
+
+  
+</h3><div class="docstring">
+  <div class="discussion">
+    <p>Prompts on the terminal for a new secret and its confirmation. What
+is typed is hidden, so a mistyped secret would otherwise be stored
+unseen.</p>
+
+  </div>
+</div>
+<div class="tags">
+  <p class="tag_title">Parameters:</p>
+<ul class="param">
+  
+    <li>
+      
+        <span class='name'>prompt</span>
+      
+      
+        <span class='type'>(<tt><span class='object_link'><a href="../../../String.html" title="String (class)">String</a></span></tt>)</span>
+      
+      
+      
+        &mdash;
+        <div class='inline'><p>prompt for the secret</p></div>
+      
+    </li>
+  
+    <li>
+      
+        <span class='name'>confirm_prompt</span>
+      
+      
+        <span class='type'>(<tt><span class='object_link'><a href="../../../String.html" title="String (class)">String</a></span></tt>)</span>
+      
+      
+      
+        &mdash;
+        <div class='inline'><p>prompt for the confirmation</p></div>
+      
+    </li>
+  
+    <li>
+      
+        <span class='name'>usage</span>
+      
+      
+        <span class='type'>(<tt><span class='object_link'><a href="../../../String.html" title="String (class)">String</a></span></tt>)</span>
+      
+      
+      
+        &mdash;
+        <div class='inline'><p>usage text printed with an error</p></div>
+      
+    </li>
+  
+</ul>
+
+<p class="tag_title">Returns:</p>
+<ul class="return">
+  
+    <li>
+      
+      
+        <span class='type'>(<tt><span class='object_link'><a href="../../../String.html" title="String (class)">String</a></span></tt>)</span>
+      
+      
+      
+        &mdash;
+        <div class='inline'><p>the confirmed secret</p></div>
+      
+    </li>
+  
+</ul>
+
+</div><table class="source_code">
+  <tr>
+    <td>
+      <pre class="lines">
+
+
+147
+148
+149
+150
+151
+152
+153</pre>
+    </td>
+    <td>
+      <pre class="code"><span class="info file"># File 'documented/common/cli/cli_orchestration.rb', line 147</span>
+
+<span class='kw'>def</span> <span class='kw'>self</span><span class='period'>.</span><span class='id identifier rubyid_read_confirmed_secret_or_exit'>read_confirmed_secret_or_exit</span><span class='lparen'>(</span><span class='id identifier rubyid_prompt'>prompt</span><span class='comma'>,</span> <span class='id identifier rubyid_confirm_prompt'>confirm_prompt</span><span class='comma'>,</span> <span class='label'>usage:</span><span class='rparen'>)</span>
+  <span class='id identifier rubyid_secret'>secret</span> <span class='op'>=</span> <span class='id identifier rubyid_read_secret_or_exit'>read_secret_or_exit</span><span class='lparen'>(</span><span class='id identifier rubyid_prompt'>prompt</span><span class='comma'>,</span> <span class='label'>from_stdin:</span> <span class='kw'>false</span><span class='comma'>,</span> <span class='label'>usage:</span> <span class='id identifier rubyid_usage'>usage</span><span class='rparen'>)</span>
+  <span class='kw'>return</span> <span class='id identifier rubyid_secret'>secret</span> <span class='kw'>if</span> <span class='id identifier rubyid_secret'>secret</span> <span class='op'>==</span> <span class='id identifier rubyid_read_secret_or_exit'>read_secret_or_exit</span><span class='lparen'>(</span><span class='id identifier rubyid_confirm_prompt'>confirm_prompt</span><span class='comma'>,</span> <span class='label'>from_stdin:</span> <span class='kw'>false</span><span class='comma'>,</span> <span class='label'>usage:</span> <span class='id identifier rubyid_usage'>usage</span><span class='rparen'>)</span>
+
+  <span class='gvar'>$stdout</span><span class='period'>.</span><span class='id identifier rubyid_puts'>puts</span> <span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_content'>error: Passwords do not match</span><span class='tstring_end'>&#39;</span></span>
+  <span class='id identifier rubyid_exit'>exit</span> <span class='int'>1</span>
+<span class='kw'>end</span></pre>
+    </td>
+  </tr>
+</table>
+</div>
+    
+      <div class="method_details ">
+  <h3 class="signature " id="read_secret_or_exit-class_method">
+  
+    .<strong>read_secret_or_exit</strong>(prompt, from_stdin:, usage:)  &#x21d2; <tt><span class='object_link'><a href="../../../String.html" title="String (class)">String</a></span></tt> 
+  
+
+  
+
+  
+</h3><div class="docstring">
+  <div class="discussion">
+    <p>Reads a secret for a command handler, exiting with the usage text
+when it cannot be read.</p>
+
+  </div>
+</div>
+<div class="tags">
+  <p class="tag_title">Parameters:</p>
+<ul class="param">
+  
+    <li>
+      
+        <span class='name'>prompt</span>
+      
+      
+        <span class='type'>(<tt><span class='object_link'><a href="../../../String.html" title="String (class)">String</a></span></tt>)</span>
+      
+      
+      
+        &mdash;
+        <div class='inline'><p>prompt shown on the terminal</p></div>
+      
+    </li>
+  
+    <li>
+      
+        <span class='name'>from_stdin</span>
+      
+      
+        <span class='type'>(<tt>Boolean</tt>)</span>
+      
+      
+      
+        &mdash;
+        <div class='inline'><p>true when --password-stdin was given</p></div>
+      
+    </li>
+  
+    <li>
+      
+        <span class='name'>usage</span>
+      
+      
+        <span class='type'>(<tt><span class='object_link'><a href="../../../String.html" title="String (class)">String</a></span></tt>)</span>
+      
+      
+      
+        &mdash;
+        <div class='inline'><p>usage text printed with an error</p></div>
+      
+    </li>
+  
+</ul>
+
+<p class="tag_title">Returns:</p>
+<ul class="return">
+  
+    <li>
+      
+      
+        <span class='type'>(<tt><span class='object_link'><a href="../../../String.html" title="String (class)">String</a></span></tt>)</span>
+      
+      
+      
+        &mdash;
+        <div class='inline'><p>the secret</p></div>
+      
+    </li>
+  
+</ul>
+
+</div><table class="source_code">
+  <tr>
+    <td>
+      <pre class="lines">
+
+
+131
+132
+133
+134
+135
+136
+137</pre>
+    </td>
+    <td>
+      <pre class="code"><span class="info file"># File 'documented/common/cli/cli_orchestration.rb', line 131</span>
+
+<span class='kw'>def</span> <span class='kw'>self</span><span class='period'>.</span><span class='id identifier rubyid_read_secret_or_exit'>read_secret_or_exit</span><span class='lparen'>(</span><span class='id identifier rubyid_prompt'>prompt</span><span class='comma'>,</span> <span class='label'>from_stdin:</span><span class='comma'>,</span> <span class='label'>usage:</span><span class='rparen'>)</span>
+  <span class='const'><span class='object_link'><a href="../../../Lich.html" title="Lich (module)">Lich</a></span></span><span class='op'>::</span><span class='const'><span class='object_link'><a href="../../Common.html" title="Lich::Common (module)">Common</a></span></span><span class='op'>::</span><span class='const'><span class='object_link'><a href="../Authentication.html" title="Lich::Common::Authentication (module)">Authentication</a></span></span><span class='op'>::</span><span class='const'><span class='object_link'><a href="../Authentication/CLIPassword.html" title="Lich::Common::Authentication::CLIPassword (module)">CLIPassword</a></span></span><span class='period'>.</span><span class='id identifier rubyid_read_secret'><span class='object_link'><a href="../Authentication/CLIPassword.html#read_secret-class_method" title="Lich::Common::Authentication::CLIPassword.read_secret (method)">read_secret</a></span></span><span class='lparen'>(</span><span class='id identifier rubyid_prompt'>prompt</span><span class='comma'>,</span> <span class='label'>from_stdin:</span> <span class='id identifier rubyid_from_stdin'>from_stdin</span><span class='rparen'>)</span>
+<span class='kw'>rescue</span> <span class='const'><span class='object_link'><a href="../../../Lich.html" title="Lich (module)">Lich</a></span></span><span class='op'>::</span><span class='const'><span class='object_link'><a href="../../Common.html" title="Lich::Common (module)">Common</a></span></span><span class='op'>::</span><span class='const'><span class='object_link'><a href="../Authentication.html" title="Lich::Common::Authentication (module)">Authentication</a></span></span><span class='op'>::</span><span class='const'><span class='object_link'><a href="../Authentication/CLIPassword.html" title="Lich::Common::Authentication::CLIPassword (module)">CLIPassword</a></span></span><span class='op'>::</span><span class='const'><span class='object_link'><a href="../Authentication/CLIPassword/SecretInputError.html" title="Lich::Common::Authentication::CLIPassword::SecretInputError (class)">SecretInputError</a></span></span> <span class='op'>=&gt;</span> <span class='id identifier rubyid_e'><span class='object_link'><a href="../../../top-level-namespace.html#e-instance_method" title="#e (method)">e</a></span></span>
+  <span class='gvar'>$stdout</span><span class='period'>.</span><span class='id identifier rubyid_puts'>puts</span> <span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>error: </span><span class='embexpr_beg'>#{</span><span class='id identifier rubyid_e'><span class='object_link'><a href="../../../top-level-namespace.html#e-instance_method" title="#e (method)">e</a></span></span><span class='period'>.</span><span class='id identifier rubyid_message'>message</span><span class='embexpr_end'>}</span><span class='tstring_end'>&quot;</span></span>
+  <span class='gvar'>$stdout</span><span class='period'>.</span><span class='id identifier rubyid_puts'>puts</span> <span class='id identifier rubyid_usage'>usage</span>
+  <span class='id identifier rubyid_exit'>exit</span> <span class='int'>1</span>
+<span class='kw'>end</span></pre>
+    </td>
+  </tr>
+</table>
+</div>
+    
+      <div class="method_details ">
+  <h3 class="signature " id="reject_command_line_secret-class_method">
+  
+    .<strong>reject_command_line_secret</strong>(slot, name:, usage:)  &#x21d2; <tt>void</tt> 
+  
+
+  
+
+  
+</h3><div class="docstring">
+  <div class="discussion">
+    <p class="note returns_void">This method returns an undefined value.</p><p>Exits with an error when the word in a secret's position is a
+password given on the command line.</p>
+<p>Until 5.26.0 that word was used as the secret, with a deprecation
+warning: a password on the command line is saved in shell history
+and visible to other users in the process list. It is now refused.
+An option-shaped word is left for the option parser, so
+<code>-cap ACCOUNT --password-stdin</code> and <code>-aa ACCOUNT --frontend wizard</code>
+read their flags. The error never includes the secret.</p>
+
+  </div>
+</div>
+<div class="tags">
+  <p class="tag_title">Parameters:</p>
+<ul class="param">
+  
+    <li>
+      
+        <span class='name'>slot</span>
+      
+      
+        <span class='type'>(<tt><span class='object_link'><a href="../../../String.html" title="String (class)">String</a></span></tt>, <tt>nil</tt>)</span>
+      
+      
+      
+        &mdash;
+        <div class='inline'><p>the word in the secret's position</p></div>
+      
+    </li>
+  
+    <li>
+      
+        <span class='name'>name</span>
+      
+      
+        <span class='type'>(<tt><span class='object_link'><a href="../../../String.html" title="String (class)">String</a></span></tt>)</span>
+      
+      
+      
+        &mdash;
+        <div class='inline'><p>the secret's name in the error</p></div>
+      
+    </li>
+  
+    <li>
+      
+        <span class='name'>usage</span>
+      
+      
+        <span class='type'>(<tt><span class='object_link'><a href="../../../String.html" title="String (class)">String</a></span></tt>)</span>
+      
+      
+      
+        &mdash;
+        <div class='inline'><p>usage text printed with the error</p></div>
+      
+    </li>
+  
+</ul>
+
+
+</div><table class="source_code">
+  <tr>
+    <td>
+      <pre class="lines">
+
+
+112
+113
+114
+115
+116
+117
+118
+119
+120
+121
+122</pre>
+    </td>
+    <td>
+      <pre class="code"><span class="info file"># File 'documented/common/cli/cli_orchestration.rb', line 112</span>
+
+<span class='kw'>def</span> <span class='kw'>self</span><span class='period'>.</span><span class='id identifier rubyid_reject_command_line_secret'>reject_command_line_secret</span><span class='lparen'>(</span><span class='id identifier rubyid_slot'>slot</span><span class='comma'>,</span> <span class='label'>name:</span><span class='comma'>,</span> <span class='label'>usage:</span><span class='rparen'>)</span>
+  <span class='kw'>return</span> <span class='kw'>if</span> <span class='id identifier rubyid_slot'>slot</span><span class='period'>.</span><span class='id identifier rubyid_nil?'>nil?</span> <span class='op'>||</span> <span class='id identifier rubyid_slot'>slot</span><span class='period'>.</span><span class='id identifier rubyid_start_with?'>start_with?</span><span class='lparen'>(</span><span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_content'>-</span><span class='tstring_end'>&#39;</span></span><span class='rparen'>)</span>
+
+  <span class='comment'># On $stdout like every other CLI message: lib/init.rb has already
+</span>  <span class='comment'># pointed $stderr at the debug log, where the user would never see it.
+</span>  <span class='gvar'>$stdout</span><span class='period'>.</span><span class='id identifier rubyid_puts'>puts</span> <span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>error: </span><span class='embexpr_beg'>#{</span><span class='id identifier rubyid_name'>name</span><span class='embexpr_end'>}</span><span class='tstring_content'> on the command line is no longer accepted: it is saved in your shell history </span><span class='tstring_end'>&quot;</span></span> \
+               <span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_content'>and visible to other users in the process list.</span><span class='tstring_end'>&#39;</span></span>
+  <span class='gvar'>$stdout</span><span class='period'>.</span><span class='id identifier rubyid_puts'>puts</span> <span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>Leave </span><span class='embexpr_beg'>#{</span><span class='id identifier rubyid_name'>name</span><span class='embexpr_end'>}</span><span class='tstring_content'> off to be prompted for it, or pipe it in with --password-stdin.</span><span class='tstring_end'>&quot;</span></span>
+  <span class='gvar'>$stdout</span><span class='period'>.</span><span class='id identifier rubyid_puts'>puts</span> <span class='id identifier rubyid_usage'>usage</span>
+  <span class='id identifier rubyid_exit'>exit</span> <span class='int'>1</span>
+<span class='kw'>end</span></pre>
+    </td>
+  </tr>
+</table>
+</div>
+    
   </div>
 
 </div>
 
       <div id="footer">
-  Generated on Wed Oct 28 05:27:17 2026 by
+  Generated on Sun Dec  6 03:46:01 2026 by
   <a href="https://yardoc.org" title="Yay! A Ruby Documentation Tool" target="_parent">yard</a>
-  0.9.45 (ruby-3.2.11).
+  0.9.46 (ruby-3.2.11).
 </div>
 
     </div>

@@ -88,23 +88,18 @@
 
 <h2>Overview</h2><div class="docstring">
   <div class="discussion">
-    <p>Builds cheap literal-substring pre-filters for pattern sets to optimize matching performance.</p>
-<p>A union of literal fragments extracted from patterns costs ~7us per line on real game text,
-compared to ~0.5-1ms per non-matching line for full regex alternation unions. Gates are derived
-automatically at load time so new patterns get gating for free and per-line cost stays flat as
-def files grow.</p>
+    <p>Builds literal-substring pre-filters (gates) for combat pattern sets to avoid expensive
+full-scan regex evaluation on every line. A gate is a cheap union of the longest guaranteed-literal
+runs extracted from each pattern; lines that don't contain any pattern's literal can be rejected
+without trying the full regex. Gates are built automatically at load time, so new patterns get
+gating for free and per-line cost stays flat as pattern sets grow.</p>
+<p>Gates significantly reduce matching cost: a literal union regex costs ~7us per line on real game text
+versus ~0.5-1ms per non-matching line for a full Regexp.union alternation.</p>
 
   </div>
 </div>
 <div class="tags">
   
-
-  <p class="tag_title">See Also:</p>
-  <ul class="see">
-    
-      <li><span class='object_link'><a href="Table.html" title="Lich::Gemstone::Combat::Definitions::Table (class)">Table</a></span></li>
-    
-  </ul>
 
 </div>
   
@@ -152,7 +147,7 @@ useful gate (they must be tried on every line).</p>
         <li class="public ">
   <span class="summary_signature">
     
-      <a href="#build-class_method" title="build (class method)">.<strong>build</strong>(patterns)  &#x21d2; Array </a>
+      <a href="#build-class_method" title="build (class method)">.<strong>build</strong>(patterns)  &#x21d2; Array&lt;(Regexp, nil, Array&lt;Regexp&gt;)&gt; </a>
     
 
     
@@ -166,7 +161,7 @@ useful gate (they must be tried on every line).</p>
   <span class="private note title">private</span>
 
   
-    <span class="summary_desc"><div class='inline'><p>Builds a gate for a list of patterns by extracting their longest guaranteed-literal runs.</p></div></span>
+    <span class="summary_desc"><div class='inline'><p>Builds a gate for a list of combat patterns.</p></div></span>
   
 </li>
 
@@ -232,7 +227,7 @@ useful gate (they must be tried on every line).</p>
   <span class="private note title">private</span>
 
   
-    <span class="summary_desc"><div class='inline'><p>Determines whether a line can be safely rejected without full pattern scanning.</p></div></span>
+    <span class="summary_desc"><div class='inline'><p>Determines whether a line can be rejected by the gate without attempting a full pattern scan.</p></div></span>
   
 </li>
 
@@ -254,7 +249,7 @@ useful gate (they must be tried on every line).</p>
   <span class="private note title">private</span>
 
   
-    <span class="summary_desc"><div class='inline'><p>Reports a regex timeout through Supplements if available.</p></div></span>
+    <span class="summary_desc"><div class='inline'><p>Reports a regex evaluation timeout to Supplements if available.</p></div></span>
   
 </li>
 
@@ -382,7 +377,7 @@ useful gate (they must be tried on every line).</p>
       <div class="method_details first">
   <h3 class="signature first" id="build-class_method">
   
-    .<strong>build</strong>(patterns)  &#x21d2; <tt>Array</tt> 
+    .<strong>build</strong>(patterns)  &#x21d2; <tt>Array&lt;(Regexp, nil, Array&lt;Regexp&gt;)&gt;</tt> 
   
 
   
@@ -394,11 +389,13 @@ useful gate (they must be tried on every line).</p>
   <strong>This method is part of a private API.</strong>
   You should avoid using this method if possible, as it may be removed or be changed in the future.
 </p>
-<p>Builds a gate for a list of patterns by extracting their longest guaranteed-literal runs.</p>
-<p>Patterns with literals of 4+ characters are added to case-sensitive or case-insensitive unions;
-shorter or non-existent literals go into an always_scan list that must be tried on every line.
-Returns the gate regex and the patterns that bypass it, allowing the caller to reject lines that
-match neither the gate nor any always_scan pattern without full pattern matching.</p>
+<p>Builds a gate for a list of combat patterns.</p>
+<p>Returns a tuple of a union regex that matches if any pattern's literal is present, and an
+always_scan list of patterns whose extracted literal was too short (less than 4 characters)
+to be a useful gate. Those patterns must be evaluated against every line. Case-folded
+patterns have their literals matched case-insensitively in the gate, while case-sensitive
+patterns use an exact union. This separates concerns: a case-folded pattern family won't
+force every pattern in the table back to full scan just because one has a short literal.</p>
 
   </div>
 </div>
@@ -416,7 +413,7 @@ match neither the gate nor any always_scan pattern without full pattern matching
       
       
         &mdash;
-        <div class='inline'><p>regex patterns to extract literals from</p></div>
+        <div class='inline'><p>combat patterns to build a gate for</p></div>
       
     </li>
   
@@ -428,13 +425,13 @@ match neither the gate nor any always_scan pattern without full pattern matching
     <li>
       
       
-        <span class='type'>(<tt>Array</tt>)</span>
+        <span class='type'>(<tt>Array&lt;(Regexp, nil, Array&lt;Regexp&gt;)&gt;</tt>)</span>
       
       
       
         &mdash;
-        <div class='inline'><p>tuple of [union_regex, always_scan] where union_regex is nil when no 4+-char
-literals exist, and always_scan is a frozen Array of Regexp patterns</p></div>
+        <div class='inline'><p>the gate regex (or nil if no gated literals exist),
+and the frozen array of patterns that must always be scanned</p></div>
       
     </li>
   
@@ -446,15 +443,6 @@ literals exist, and always_scan is a frozen Array of Regexp patterns</p></div>
       <pre class="lines">
 
 
-116
-117
-118
-119
-120
-121
-122
-123
-124
 125
 126
 127
@@ -465,10 +453,19 @@ literals exist, and always_scan is a frozen Array of Regexp patterns</p></div>
 132
 133
 134
-135</pre>
+135
+136
+137
+138
+139
+140
+141
+142
+143
+144</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'documented/gemstone/combat/defs/pattern_gate.rb', line 116</span>
+      <pre class="code"><span class="info file"># File 'documented/gemstone/combat/defs/pattern_gate.rb', line 125</span>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_build'>build</span><span class='lparen'>(</span><span class='id identifier rubyid_patterns'>patterns</span><span class='rparen'>)</span>
   <span class='id identifier rubyid_literals'>literals</span> <span class='op'>=</span> <span class='lbracket'>[</span><span class='rbracket'>]</span>
@@ -536,16 +533,16 @@ its group is stripped out of the literal anyway.</p>
       <pre class="lines">
 
 
-97
-98
-99
-100
-101
-102
-103</pre>
+104
+105
+106
+107
+108
+109
+110</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'documented/gemstone/combat/defs/pattern_gate.rb', line 97</span>
+      <pre class="code"><span class="info file"># File 'documented/gemstone/combat/defs/pattern_gate.rb', line 104</span>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_case_folded?'>case_folded?</span><span class='lparen'>(</span><span class='id identifier rubyid_regex'>regex</span><span class='rparen'>)</span>
   <span class='kw'>return</span> <span class='kw'>true</span> <span class='kw'>if</span> <span class='lparen'>(</span><span class='id identifier rubyid_regex'>regex</span><span class='period'>.</span><span class='id identifier rubyid_options'>options</span> <span class='op'>&amp;</span> <span class='const'>Regexp</span><span class='op'>::</span><span class='const'>IGNORECASE</span><span class='rparen'>)</span> <span class='op'>!=</span> <span class='int'>0</span>
@@ -604,7 +601,14 @@ alternation with no guaranteed text - returns nil (always scan).</p>
 81
 82
 83
-84</pre>
+84
+85
+86
+87
+88
+89
+90
+91</pre>
     </td>
     <td>
       <pre class="code"><span class="info file"># File 'documented/gemstone/combat/defs/pattern_gate.rb', line 70</span>
@@ -613,15 +617,22 @@ alternation with no guaranteed text - returns nil (always scan).</p>
   <span class='id identifier rubyid_source'>source</span> <span class='op'>=</span> <span class='id identifier rubyid_regex'>regex</span><span class='period'>.</span><span class='id identifier rubyid_source'>source</span><span class='period'>.</span><span class='id identifier rubyid_dup'>dup</span>
   <span class='id identifier rubyid_source'>source</span><span class='period'>.</span><span class='id identifier rubyid_gsub!'>gsub!</span><span class='lparen'>(</span><span class='tstring'><span class='regexp_beg'>/</span><span class='tstring_content'>\\[A-Za-z]</span><span class='regexp_end'>/</span></span><span class='comma'>,</span> <span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>\x00</span><span class='tstring_end'>&quot;</span></span><span class='rparen'>)</span>        <span class='comment'># escape sequences (\d, \w, \b...)
 </span>  <span class='id identifier rubyid_source'>source</span><span class='period'>.</span><span class='id identifier rubyid_gsub!'>gsub!</span><span class='lparen'>(</span><span class='tstring'><span class='regexp_beg'>/</span><span class='tstring_content'>\[[^\]]*\]</span><span class='regexp_end'>/</span></span><span class='comma'>,</span> <span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>\x00</span><span class='tstring_end'>&quot;</span></span><span class='rparen'>)</span>        <span class='comment'># character classes
-</span>  <span class='comment'># Remove groups innermost-first so nested groups collapse cleanly
+</span>  <span class='comment'># Counted repeats ({2}, {1,3}, {0,12}, {,2}): their digits are never
+</span>  <span class='comment'># input text. One with a minimum of zero makes what precedes it
+</span>  <span class='comment'># optional (\x02, trimmed below like ? and *); any other is a
+</span>  <span class='comment'># plain break (\x00).
+</span>  <span class='id identifier rubyid_source'>source</span><span class='period'>.</span><span class='id identifier rubyid_gsub!'>gsub!</span><span class='lparen'>(</span><span class='tstring'><span class='regexp_beg'>/</span><span class='tstring_content'>\{(\d*)(?:,\d*)?\}</span><span class='regexp_end'>/</span></span><span class='rparen'>)</span> <span class='lbrace'>{</span> <span class='const'>Regexp</span><span class='period'>.</span><span class='id identifier rubyid_last_match'>last_match</span><span class='lparen'>(</span><span class='int'>1</span><span class='rparen'>)</span><span class='period'>.</span><span class='id identifier rubyid_to_i'>to_i</span><span class='period'>.</span><span class='id identifier rubyid_zero?'>zero?</span> <span class='op'>?</span> <span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>\x02</span><span class='tstring_end'>&quot;</span></span> <span class='op'>:</span> <span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>\x00</span><span class='tstring_end'>&quot;</span></span> <span class='rbrace'>}</span>
+  <span class='comment'># Remove groups innermost-first so nested groups collapse cleanly
 </span>  <span class='kw'>nil</span> <span class='kw'>while</span> <span class='id identifier rubyid_source'>source</span><span class='period'>.</span><span class='id identifier rubyid_gsub!'>gsub!</span><span class='lparen'>(</span><span class='tstring'><span class='regexp_beg'>/</span><span class='tstring_content'>\((?:\?(?:&lt;[a-zA-Z_]+&gt;|:|=|!))?[^()]*\)</span><span class='regexp_end'>/</span></span><span class='comma'>,</span> <span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>\x00</span><span class='tstring_end'>&quot;</span></span><span class='rparen'>)</span>
   <span class='kw'>return</span> <span class='kw'>nil</span> <span class='kw'>if</span> <span class='id identifier rubyid_source'>source</span><span class='period'>.</span><span class='id identifier rubyid_include?'>include?</span><span class='lparen'>(</span><span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_content'>|</span><span class='tstring_end'>&#39;</span></span><span class='rparen'>)</span> <span class='comment'># top-level alternation
-</span>  <span class='id identifier rubyid_fragments'>fragments</span> <span class='op'>=</span> <span class='id identifier rubyid_source'>source</span><span class='period'>.</span><span class='id identifier rubyid_split'>split</span><span class='lparen'>(</span><span class='tstring'><span class='regexp_beg'>/</span><span class='tstring_content'>[\\(){}?*+.^$\x00]</span><span class='regexp_end'>/</span></span><span class='rparen'>)</span>
-  <span class='comment'># A fragment followed by ? or * in the original is optional; the
-</span>  <span class='comment'># split above already breaks on those metachars, but the char
-</span>  <span class='comment'># BEFORE ? belongs to the fragment - trim it to stay conservative.
+</span>  <span class='id identifier rubyid_fragments'>fragments</span> <span class='op'>=</span> <span class='id identifier rubyid_source'>source</span><span class='period'>.</span><span class='id identifier rubyid_split'>split</span><span class='lparen'>(</span><span class='tstring'><span class='regexp_beg'>/</span><span class='tstring_content'>[\\(){}?*+.^$\x00\x02]</span><span class='regexp_end'>/</span></span><span class='rparen'>)</span>
+  <span class='comment'># A fragment followed by ?, * or a counted repeat with a minimum
+</span>  <span class='comment'># of zero ({0,1}, {,2}) in the original is optional; the split
+</span>  <span class='comment'># above already breaks on those metachars, but the char BEFORE
+</span>  <span class='comment'># the quantifier belongs to the fragment - trim it to stay
+</span>  <span class='comment'># conservative.
 </span>  <span class='id identifier rubyid_longest'>longest</span> <span class='op'>=</span> <span class='id identifier rubyid_fragments'>fragments</span><span class='period'>.</span><span class='id identifier rubyid_max_by'>max_by</span><span class='lparen'>(</span><span class='op'>&amp;</span><span class='symbol'>:length</span><span class='rparen'>)</span><span class='period'>.</span><span class='id identifier rubyid_to_s'>to_s</span>
-  <span class='id identifier rubyid_longest'>longest</span> <span class='op'>=</span> <span class='id identifier rubyid_longest'>longest</span><span class='lbracket'>[</span><span class='int'>0</span><span class='op'>..</span><span class='op'>-</span><span class='int'>2</span><span class='rbracket'>]</span> <span class='kw'>if</span> <span class='id identifier rubyid_source'>source</span> <span class='op'>=~</span> <span class='tstring'><span class='regexp_beg'>/</span><span class='embexpr_beg'>#{</span><span class='const'>Regexp</span><span class='period'>.</span><span class='id identifier rubyid_escape'>escape</span><span class='lparen'>(</span><span class='id identifier rubyid_longest'>longest</span><span class='rparen'>)</span><span class='embexpr_end'>}</span><span class='tstring_content'>[?*]</span><span class='regexp_end'>/</span></span>
+  <span class='id identifier rubyid_longest'>longest</span> <span class='op'>=</span> <span class='id identifier rubyid_longest'>longest</span><span class='lbracket'>[</span><span class='int'>0</span><span class='op'>..</span><span class='op'>-</span><span class='int'>2</span><span class='rbracket'>]</span> <span class='kw'>if</span> <span class='id identifier rubyid_source'>source</span> <span class='op'>=~</span> <span class='tstring'><span class='regexp_beg'>/</span><span class='embexpr_beg'>#{</span><span class='const'>Regexp</span><span class='period'>.</span><span class='id identifier rubyid_escape'>escape</span><span class='lparen'>(</span><span class='id identifier rubyid_longest'>longest</span><span class='rparen'>)</span><span class='embexpr_end'>}</span><span class='tstring_content'>[?*\x02]</span><span class='regexp_end'>/</span></span>
   <span class='id identifier rubyid_longest'>longest</span><span class='period'>.</span><span class='id identifier rubyid_empty?'>empty?</span> <span class='op'>?</span> <span class='kw'>nil</span> <span class='op'>:</span> <span class='id identifier rubyid_longest'>longest</span>
 <span class='kw'>end</span></pre>
     </td>
@@ -644,11 +655,12 @@ alternation with no guaranteed text - returns nil (always scan).</p>
   <strong>This method is part of a private API.</strong>
   You should avoid using this method if possible, as it may be removed or be changed in the future.
 </p>
-<p>Determines whether a line can be safely rejected without full pattern scanning.</p>
-<p>Returns true only when the gate regex (if present) does not match and all always_scan patterns
-also fail to match. If the gate times out, the timeout is treated as undecided (not a rejection)
-so the line proceeds to full scan where the timeout is reported. A non-empty always_scan list
-does NOT blanket-disable rejection; it only adds patterns that must be tried before rejecting.</p>
+<p>Determines whether a line can be rejected by the gate without attempting a full pattern scan.</p>
+<p>A line is rejectable only when both the literal gate misses (the line doesn't contain any
+pattern's guaranteed-literal run) AND all always_scan patterns fail to match. If the gate
+times out, the answer is left undecided and the line is sent to full scan rather than rejected,
+avoiding the hide-every-pattern-behind-this-gate scenario. Any timeout in always_scan patterns
+is handled the same way: conservatively leave the answer open.</p>
 
   </div>
 </div>
@@ -666,7 +678,7 @@ does NOT blanket-disable rejection; it only adds patterns that must be tried bef
       
       
         &mdash;
-        <div class='inline'><p>the union regex of extracted literals, or nil if no gating exists</p></div>
+        <div class='inline'><p>the literal union regex from the build, or nil if no gated literals exist</p></div>
       
     </li>
   
@@ -680,7 +692,7 @@ does NOT blanket-disable rejection; it only adds patterns that must be tried bef
       
       
         &mdash;
-        <div class='inline'><p>patterns with too-short or missing literals that bypass the gate</p></div>
+        <div class='inline'><p>patterns too short to gate that must be evaluated on every line</p></div>
       
     </li>
   
@@ -694,7 +706,7 @@ does NOT blanket-disable rejection; it only adds patterns that must be tried bef
       
       
         &mdash;
-        <div class='inline'><p>the text line to test</p></div>
+        <div class='inline'><p>the line to test</p></div>
       
     </li>
   
@@ -723,21 +735,21 @@ does NOT blanket-disable rejection; it only adds patterns that must be tried bef
       <pre class="lines">
 
 
-203
-204
-205
-206
-207
-208
-209
-210
-211
-212
 213
-214</pre>
+214
+215
+216
+217
+218
+219
+220
+221
+222
+223
+224</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'documented/gemstone/combat/defs/pattern_gate.rb', line 203</span>
+      <pre class="code"><span class="info file"># File 'documented/gemstone/combat/defs/pattern_gate.rb', line 213</span>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_rejects?'>rejects?</span><span class='lparen'>(</span><span class='id identifier rubyid_gate'>gate</span><span class='comma'>,</span> <span class='id identifier rubyid_always_scan'>always_scan</span><span class='comma'>,</span> <span class='id identifier rubyid_line'>line</span><span class='rparen'>)</span>
   <span class='comment'># A timeout anywhere in the gate leaves the answer UNDECIDED, so
@@ -771,9 +783,9 @@ does NOT blanket-disable rejection; it only adds patterns that must be tried bef
   <strong>This method is part of a private API.</strong>
   You should avoid using this method if possible, as it may be removed or be changed in the future.
 </p>
-<p class="note returns_void">This method returns an undefined value.</p><p>Reports a regex timeout through Supplements if available.</p>
-<p>Called when a pattern exceeds its evaluation budget during matching. The timeout is attributed
-to that single pattern only, not to facts already yielded or defs after it.</p>
+<p class="note returns_void">This method returns an undefined value.</p><p>Reports a regex evaluation timeout to Supplements if available.</p>
+<p>This is called when a pattern exceeds its evaluation budget. The report is sent through
+Supplements so timeouts are deduplicated and tracked across reloads.</p>
 
   </div>
 </div>
@@ -804,12 +816,12 @@ to that single pattern only, not to facts already yielded or defs after it.</p>
       <pre class="lines">
 
 
-187
-188
-189</pre>
+196
+197
+198</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'documented/gemstone/combat/defs/pattern_gate.rb', line 187</span>
+      <pre class="code"><span class="info file"># File 'documented/gemstone/combat/defs/pattern_gate.rb', line 196</span>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_report_timeout'>report_timeout</span><span class='lparen'>(</span><span class='id identifier rubyid_pattern'>pattern</span><span class='rparen'>)</span>
   <span class='const'><span class='object_link'><a href="Supplements.html" title="Lich::Gemstone::Combat::Definitions::Supplements (module)">Supplements</a></span></span><span class='period'>.</span><span class='id identifier rubyid_report_match_timeout'><span class='object_link'><a href="Supplements.html#report_match_timeout-class_method" title="Lich::Gemstone::Combat::Definitions::Supplements.report_match_timeout (method)">report_match_timeout</a></span></span><span class='lparen'>(</span><span class='id identifier rubyid_pattern'>pattern</span><span class='rparen'>)</span> <span class='kw'>if</span> <span class='kw'>defined?</span><span class='lparen'>(</span><span class='const'><span class='object_link'><a href="Supplements.html" title="Lich::Gemstone::Combat::Definitions::Supplements (module)">Supplements</a></span></span><span class='rparen'>)</span>
@@ -868,15 +880,15 @@ reset-on-reload are shared with the compile-time reports.</p>
       <pre class="lines">
 
 
-164
-165
-166
-167
-168
-169</pre>
+173
+174
+175
+176
+177
+178</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'documented/gemstone/combat/defs/pattern_gate.rb', line 164</span>
+      <pre class="code"><span class="info file"># File 'documented/gemstone/combat/defs/pattern_gate.rb', line 173</span>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_safe_match'>safe_match</span><span class='lparen'>(</span><span class='id identifier rubyid_pattern'>pattern</span><span class='comma'>,</span> <span class='id identifier rubyid_line'>line</span><span class='rparen'>)</span>
   <span class='id identifier rubyid_pattern'>pattern</span><span class='period'>.</span><span class='id identifier rubyid_match'>match</span><span class='lparen'>(</span><span class='id identifier rubyid_line'>line</span><span class='rparen'>)</span>
@@ -929,15 +941,15 @@ reset-on-reload are shared with the compile-time reports.</p>
       <pre class="lines">
 
 
-172
-173
-174
-175
-176
-177</pre>
+181
+182
+183
+184
+185
+186</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'documented/gemstone/combat/defs/pattern_gate.rb', line 172</span>
+      <pre class="code"><span class="info file"># File 'documented/gemstone/combat/defs/pattern_gate.rb', line 181</span>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_safe_match?'>safe_match?</span><span class='lparen'>(</span><span class='id identifier rubyid_pattern'>pattern</span><span class='comma'>,</span> <span class='id identifier rubyid_line'>line</span><span class='rparen'>)</span>
   <span class='id identifier rubyid_pattern'>pattern</span><span class='period'>.</span><span class='id identifier rubyid_match?'>match?</span><span class='lparen'>(</span><span class='id identifier rubyid_line'>line</span><span class='rparen'>)</span>
@@ -990,15 +1002,15 @@ reset-on-reload are shared with the compile-time reports.</p>
       <pre class="lines">
 
 
-217
-218
-219
-220
-221
-222</pre>
+227
+228
+229
+230
+231
+232</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'documented/gemstone/combat/defs/pattern_gate.rb', line 217</span>
+      <pre class="code"><span class="info file"># File 'documented/gemstone/combat/defs/pattern_gate.rb', line 227</span>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_timeout_tolerant_match?'>timeout_tolerant_match?</span><span class='lparen'>(</span><span class='id identifier rubyid_pattern'>pattern</span><span class='comma'>,</span> <span class='id identifier rubyid_line'>line</span><span class='rparen'>)</span>
   <span class='id identifier rubyid_pattern'>pattern</span><span class='period'>.</span><span class='id identifier rubyid_match?'>match?</span><span class='lparen'>(</span><span class='id identifier rubyid_line'>line</span><span class='rparen'>)</span>
@@ -1036,18 +1048,18 @@ literals at all.</p>
       <pre class="lines">
 
 
-139
-140
-141
-142
-143
-144
-145
-146
-147</pre>
+148
+149
+150
+151
+152
+153
+154
+155
+156</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'documented/gemstone/combat/defs/pattern_gate.rb', line 139</span>
+      <pre class="code"><span class="info file"># File 'documented/gemstone/combat/defs/pattern_gate.rb', line 148</span>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_union_of'>union_of</span><span class='lparen'>(</span><span class='id identifier rubyid_literals'>literals</span><span class='comma'>,</span> <span class='id identifier rubyid_folded'>folded</span><span class='rparen'>)</span>
   <span class='id identifier rubyid_exact'>exact</span> <span class='op'>=</span> <span class='id identifier rubyid_literals'>literals</span><span class='period'>.</span><span class='id identifier rubyid_empty?'>empty?</span> <span class='op'>?</span> <span class='kw'>nil</span> <span class='op'>:</span> <span class='const'>Regexp</span><span class='period'>.</span><span class='id identifier rubyid_union'>union</span><span class='lparen'>(</span><span class='id identifier rubyid_literals'>literals</span><span class='period'>.</span><span class='id identifier rubyid_uniq'>uniq</span><span class='rparen'>)</span>
@@ -1138,15 +1150,15 @@ caller gets nil rather than an exception.</p>
       <pre class="lines">
 
 
-236
-237
-238
-239
-240
-241</pre>
+246
+247
+248
+249
+250
+251</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'documented/gemstone/combat/defs/pattern_gate.rb', line 236</span>
+      <pre class="code"><span class="info file"># File 'documented/gemstone/combat/defs/pattern_gate.rb', line 246</span>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_union_or_nil'>union_or_nil</span><span class='lparen'>(</span><span class='id identifier rubyid_patterns'>patterns</span><span class='comma'>,</span> <span class='id identifier rubyid_label'>label</span><span class='rparen'>)</span>
   <span class='const'>Regexp</span><span class='period'>.</span><span class='id identifier rubyid_union'>union</span><span class='lparen'>(</span><span class='id identifier rubyid_patterns'>patterns</span><span class='rparen'>)</span><span class='period'>.</span><span class='id identifier rubyid_freeze'>freeze</span>
@@ -1164,9 +1176,9 @@ caller gets nil rather than an exception.</p>
 </div>
 
       <div id="footer">
-  Generated on Wed Oct 28 05:27:20 2026 by
+  Generated on Sun Dec  6 03:46:06 2026 by
   <a href="https://yardoc.org" title="Yay! A Ruby Documentation Tool" target="_parent">yard</a>
-  0.9.45 (ruby-3.2.11).
+  0.9.46 (ruby-3.2.11).
 </div>
 
     </div>

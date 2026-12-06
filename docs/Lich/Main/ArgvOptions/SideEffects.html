@@ -171,7 +171,7 @@
   <span class="private note title">private</span>
 
   
-    <span class="summary_desc"><div class='inline'><p>Applies side effects from parsed ARGV options: theme, hosts, bind address, detachable client, etc.</p></div></span>
+    <span class="summary_desc"><div class='inline'><p>Applies side effects from parsed argv_options: dark mode, hosts-dir, bind-address, detachable-client, sentinel, frontend-caps, and SAL file launch.</p></div></span>
   
 </li>
 
@@ -215,7 +215,7 @@
   <span class="private note title">private</span>
 
   
-    <span class="summary_desc"><div class='inline'><p>Resolves detachable client bind host and port from --detachable-client= argument.</p></div></span>
+    <span class="summary_desc"><div class='inline'><p>Configures detachable client host and port from --detachable-client and --bind-address options.</p></div></span>
   
 </li>
 
@@ -259,7 +259,7 @@
   <span class="private note title">private</span>
 
   
-    <span class="summary_desc"><div class='inline'><p>Stores a custom hosts directory path if it exists.</p></div></span>
+    <span class="summary_desc"><div class='inline'><p>Locates and validates a custom --hosts-dir and stores it in argv_<a href=":hosts_dir">options</a>.</p></div></span>
   
 </li>
 
@@ -281,7 +281,7 @@
   <span class="private note title">private</span>
 
   
-    <span class="summary_desc"><div class='inline'><p>Launches a SAL file via the Simutronics launcher or system command.</p></div></span>
+    <span class="summary_desc"><div class='inline'><p>Validates and launches a SAL file via the Simutronics launcher or system command.</p></div></span>
   
 </li>
 
@@ -364,13 +364,13 @@
       <pre class="lines">
 
 
-234
-235
-236
-237</pre>
+237
+238
+239
+240</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'documented/main/argv_options.rb', line 234</span>
+      <pre class="code"><span class="info file"># File 'documented/main/argv_options.rb', line 237</span>
 
 <span class='kw'>def</span> <span class='kw'>self</span><span class='period'>.</span><span class='id identifier rubyid_announce'>announce</span><span class='lparen'>(</span><span class='id identifier rubyid_level'>level</span><span class='comma'>,</span> <span class='id identifier rubyid_message'>message</span><span class='rparen'>)</span>
   <span class='gvar'>$stdout</span><span class='period'>.</span><span class='id identifier rubyid_puts'>puts</span> <span class='tstring'><span class='tstring_beg'>&quot;</span><span class='embexpr_beg'>#{</span><span class='id identifier rubyid_level'>level</span><span class='embexpr_end'>}</span><span class='tstring_content'>: </span><span class='embexpr_beg'>#{</span><span class='id identifier rubyid_message'>message</span><span class='embexpr_end'>}</span><span class='tstring_end'>&quot;</span></span>
@@ -405,13 +405,13 @@
       <pre class="lines">
 
 
-240
-241
-242
-243</pre>
+243
+244
+245
+246</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'documented/main/argv_options.rb', line 240</span>
+      <pre class="code"><span class="info file"># File 'documented/main/argv_options.rb', line 243</span>
 
 <span class='kw'>def</span> <span class='kw'>self</span><span class='period'>.</span><span class='id identifier rubyid_die'>die</span><span class='lparen'>(</span><span class='id identifier rubyid_message'>message</span><span class='rparen'>)</span>
   <span class='id identifier rubyid_announce'>announce</span><span class='lparen'>(</span><span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_content'>error</span><span class='tstring_end'>&#39;</span></span><span class='comma'>,</span> <span class='id identifier rubyid_message'>message</span><span class='rparen'>)</span>
@@ -437,10 +437,11 @@
   <strong>This method is part of a private API.</strong>
   You should avoid using this method if possible, as it may be removed or be changed in the future.
 </p>
-<p>Applies side effects from parsed ARGV options: theme, hosts, bind address, detachable client, etc.</p>
-<p>Calls handlers in sequence to configure dark mode (StartupTheme), hosts directory,
-bind address resolution, detachable client settings, sentinel flag, frontend
-capabilities, and SAL file launch. Returns the modified argv_options hash.</p>
+<p>Applies side effects from parsed argv_options: dark mode, hosts-dir, bind-address,
+detachable-client, sentinel, frontend-caps, and SAL file launch.</p>
+<p>Orchestrates handlers that resolve abstract keywords (tailscale/lan/any) to concrete
+IP addresses, detect port conflicts, launch SAL files via the Simutronics launcher,
+and configure frontend capabilities. Returns the mutated argv_options hash.</p>
 
   </div>
 </div>
@@ -458,7 +459,7 @@ capabilities, and SAL file launch. Returns the modified argv_options hash.</p>
       
       
         &mdash;
-        <div class='inline'><p>the options hash from OptionParser.execute</p></div>
+        <div class='inline'><p>the hash of parsed options from OptionParser.execute</p></div>
       
     </li>
   
@@ -475,8 +476,7 @@ capabilities, and SAL file launch. Returns the modified argv_options hash.</p>
       
       
         &mdash;
-        <div class='inline'><p>the same argv_options, possibly with keys added or modified
-(e.g., :bind_address resolved to a concrete host, :detachable_client_host set)</p></div>
+        <div class='inline'><p>argv_options, mutated with resolved bind addresses and detachable client configuration</p></div>
       
     </li>
   
@@ -488,19 +488,19 @@ capabilities, and SAL file launch. Returns the modified argv_options hash.</p>
       <pre class="lines">
 
 
-203
-204
-205
 206
 207
 208
 209
 210
 211
-212</pre>
+212
+213
+214
+215</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'documented/main/argv_options.rb', line 203</span>
+      <pre class="code"><span class="info file"># File 'documented/main/argv_options.rb', line 206</span>
 
 <span class='kw'>def</span> <span class='kw'>self</span><span class='period'>.</span><span class='id identifier rubyid_execute'>execute</span><span class='lparen'>(</span><span class='id identifier rubyid_argv_options'>argv_options</span><span class='rparen'>)</span>
   <span class='const'><span class='object_link'><a href="../StartupTheme.html" title="Lich::Main::StartupTheme (module)">StartupTheme</a></span></span><span class='period'>.</span><span class='id identifier rubyid_apply'><span class='object_link'><a href="../StartupTheme.html#apply-class_method" title="Lich::Main::StartupTheme.apply (method)">apply</a></span></span><span class='lparen'>(</span><span class='id identifier rubyid_argv_options'>argv_options</span><span class='rparen'>)</span>
@@ -545,17 +545,17 @@ exposure warning appears exactly once.</p>
       <pre class="lines">
 
 
-250
-251
-252
 253
 254
 255
 256
-257</pre>
+257
+258
+259
+260</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'documented/main/argv_options.rb', line 250</span>
+      <pre class="code"><span class="info file"># File 'documented/main/argv_options.rb', line 253</span>
 
 <span class='kw'>def</span> <span class='kw'>self</span><span class='period'>.</span><span class='id identifier rubyid_handle_bind_address'>handle_bind_address</span><span class='lparen'>(</span><span class='id identifier rubyid_argv_options'>argv_options</span><span class='rparen'>)</span>
   <span class='id identifier rubyid_result'>result</span> <span class='op'>=</span> <span class='const'><span class='object_link'><a href="../BindAddressOption.html" title="Lich::Main::BindAddressOption (module)">BindAddressOption</a></span></span><span class='period'>.</span><span class='id identifier rubyid_apply'><span class='object_link'><a href="../BindAddressOption.html#apply-class_method" title="Lich::Main::BindAddressOption.apply (method)">apply</a></span></span><span class='lparen'>(</span><span class='id identifier rubyid_argv_options'>argv_options</span><span class='lbracket'>[</span><span class='symbol'>:bind_address</span><span class='rbracket'>]</span><span class='rparen'>)</span>
@@ -585,12 +585,12 @@ exposure warning appears exactly once.</p>
   <strong>This method is part of a private API.</strong>
   You should avoid using this method if possible, as it may be removed or be changed in the future.
 </p>
-<p class="note returns_void">This method returns an undefined value.</p><p>Resolves detachable client bind host and port from --detachable-client= argument.</p>
-<p>Parses the --detachable-client=TARGET argument (e.g., &quot;tailscale&quot;, &quot;lan&quot;,
-&quot;127.0.0.1:9000&quot;) and resolves the host via BindHostResolver. Stores the
-resolved host in :detachable_client_host and the port in :detachable_client_port.
-If no host is specified, defaults to :bind_address or 127.0.0.1. Exits with
-an error message if parsing or resolution fails.</p>
+<p class="note returns_void">This method returns an undefined value.</p><p>Configures detachable client host and port from --detachable-client and --bind-address options.</p>
+<p>Defaults :detachable_client_host to :bind_address (if set) or '127.0.0.1'; parses the
+--detachable-client argument to extract an optional host keyword (tailscale/lan/any)
+and an optional port. If a host is specified, resolves it via BindHostResolver and
+stores the resolved address in :detachable_client_host; logs warnings for exposed (non-loopback) addresses.
+Raises ParseError or BindHostResolver::Error on malformed input.</p>
 
   </div>
 </div>
@@ -608,7 +608,7 @@ an error message if parsing or resolution fails.</p>
       
       
         &mdash;
-        <div class='inline'><p>the options hash to modify</p></div>
+        <div class='inline'><p>the options hash to mutate with :detachable_client_host and :detachable_client_port</p></div>
       
     </li>
   
@@ -620,12 +620,24 @@ an error message if parsing or resolution fails.</p>
     <li>
       
       
-        <span class='type'>(<tt>SystemExit</tt>)</span>
+        <span class='type'></span>
       
       
       
-        &mdash;
-        <div class='inline'><p>exits with code 1 if target parsing or host resolution fails</p></div>
+        
+        <div class='inline'><p>DetachableClientTarget::ParseError if the --detachable-client argument is malformed</p></div>
+      
+    </li>
+  
+    <li>
+      
+      
+        <span class='type'></span>
+      
+      
+      
+        
+        <div class='inline'><p>Lich::Common::BindHostResolver::Error if host resolution fails</p></div>
       
     </li>
   
@@ -637,9 +649,6 @@ an error message if parsing or resolution fails.</p>
       <pre class="lines">
 
 
-295
-296
-297
 298
 299
 300
@@ -657,10 +666,13 @@ an error message if parsing or resolution fails.</p>
 312
 313
 314
-315</pre>
+315
+316
+317
+318</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'documented/main/argv_options.rb', line 295</span>
+      <pre class="code"><span class="info file"># File 'documented/main/argv_options.rb', line 298</span>
 
 <span class='kw'>def</span> <span class='kw'>self</span><span class='period'>.</span><span class='id identifier rubyid_handle_detachable_client'>handle_detachable_client</span><span class='lparen'>(</span><span class='id identifier rubyid_argv_options'>argv_options</span><span class='rparen'>)</span>
   <span class='id identifier rubyid_argv_options'>argv_options</span><span class='lbracket'>[</span><span class='symbol'>:detachable_client_host</span><span class='rbracket'>]</span> <span class='op'>=</span> <span class='id identifier rubyid_argv_options'>argv_options</span><span class='lbracket'>[</span><span class='symbol'>:bind_address</span><span class='rbracket'>]</span> <span class='op'>||</span> <span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_content'>127.0.0.1</span><span class='tstring_end'>&#39;</span></span>
@@ -703,7 +715,8 @@ an error message if parsing or resolution fails.</p>
 unless it declares its own with SET_FRONTEND_CAPS, in place of the
 catalog's for the frontend (see Lich::Common::ClientCapabilities).
 An empty LIST (or one with no known name) gives every client the
-legacy rewrites.</p>
+legacy rewrites. Feeds in LIST (script_list) replace the catalog's
+feeds; a LIST of feeds alone leaves its rewrites alone.</p>
 
   </div>
 </div>
@@ -716,23 +729,21 @@ legacy rewrites.</p>
       <pre class="lines">
 
 
-225
-226
-227
-228
 229
 230
-231</pre>
+231
+232
+233
+234</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'documented/main/argv_options.rb', line 225</span>
+      <pre class="code"><span class="info file"># File 'documented/main/argv_options.rb', line 229</span>
 
 <span class='kw'>def</span> <span class='kw'>self</span><span class='period'>.</span><span class='id identifier rubyid_handle_frontend_caps'>handle_frontend_caps</span><span class='lparen'>(</span><span class='id identifier rubyid_argv_options'>argv_options</span><span class='rparen'>)</span>
   <span class='kw'>return</span> <span class='kw'>unless</span> <span class='id identifier rubyid_argv_options'>argv_options</span><span class='period'>.</span><span class='id identifier rubyid_key?'>key?</span><span class='lparen'>(</span><span class='symbol'>:frontend_caps</span><span class='rparen'>)</span>
 
-  <span class='id identifier rubyid_capabilities'>capabilities</span><span class='comma'>,</span> <span class='id identifier rubyid_unknown'>unknown</span> <span class='op'>=</span> <span class='const'><span class='object_link'><a href="../../../Lich.html" title="Lich (module)">Lich</a></span></span><span class='op'>::</span><span class='const'><span class='object_link'><a href="../../Common.html" title="Lich::Common (module)">Common</a></span></span><span class='op'>::</span><span class='const'><span class='object_link'><a href="../../Common/ClientCapabilities.html" title="Lich::Common::ClientCapabilities (module)">ClientCapabilities</a></span></span><span class='period'>.</span><span class='id identifier rubyid_parse'><span class='object_link'><a href="../../Common/ClientCapabilities.html#parse-class_method" title="Lich::Common::ClientCapabilities.parse (method)">parse</a></span></span><span class='lparen'>(</span><span class='id identifier rubyid_argv_options'>argv_options</span><span class='lbracket'>[</span><span class='symbol'>:frontend_caps</span><span class='rbracket'>]</span><span class='rparen'>)</span>
+  <span class='id identifier rubyid_unknown'>unknown</span> <span class='op'>=</span> <span class='const'><span class='object_link'><a href="../../../Lich.html" title="Lich (module)">Lich</a></span></span><span class='op'>::</span><span class='const'><span class='object_link'><a href="../../Common.html" title="Lich::Common (module)">Common</a></span></span><span class='op'>::</span><span class='const'><span class='object_link'><a href="../../Common/ClientCapabilities.html" title="Lich::Common::ClientCapabilities (module)">ClientCapabilities</a></span></span><span class='period'>.</span><span class='id identifier rubyid_apply_launch_list'><span class='object_link'><a href="../../Common/ClientCapabilities.html#apply_launch_list-class_method" title="Lich::Common::ClientCapabilities.apply_launch_list (method)">apply_launch_list</a></span></span><span class='lparen'>(</span><span class='id identifier rubyid_argv_options'>argv_options</span><span class='lbracket'>[</span><span class='symbol'>:frontend_caps</span><span class='rbracket'>]</span><span class='rparen'>)</span>
   <span class='id identifier rubyid_announce'>announce</span><span class='lparen'>(</span><span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_content'>warning</span><span class='tstring_end'>&#39;</span></span><span class='comma'>,</span> <span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>--frontend-caps: ignoring unknown capabilities: </span><span class='embexpr_beg'>#{</span><span class='id identifier rubyid_unknown'>unknown</span><span class='period'>.</span><span class='id identifier rubyid_join'>join</span><span class='lparen'>(</span><span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_content'>, </span><span class='tstring_end'>&#39;</span></span><span class='rparen'>)</span><span class='embexpr_end'>}</span><span class='tstring_end'>&quot;</span></span><span class='rparen'>)</span> <span class='kw'>unless</span> <span class='id identifier rubyid_unknown'>unknown</span><span class='period'>.</span><span class='id identifier rubyid_empty?'>empty?</span>
-  <span class='const'><span class='object_link'><a href="../../../Lich.html" title="Lich (module)">Lich</a></span></span><span class='op'>::</span><span class='const'><span class='object_link'><a href="../../Common.html" title="Lich::Common (module)">Common</a></span></span><span class='op'>::</span><span class='const'><span class='object_link'><a href="../../Common/ClientCapabilities.html" title="Lich::Common::ClientCapabilities (module)">ClientCapabilities</a></span></span><span class='period'>.</span><span class='id identifier rubyid_launch_capabilities'><span class='object_link'><a href="../../Common/ClientCapabilities.html#launch_capabilities-class_method" title="Lich::Common::ClientCapabilities.launch_capabilities (method)">launch_capabilities</a></span></span> <span class='op'>=</span> <span class='id identifier rubyid_capabilities'>capabilities</span>
 <span class='kw'>end</span></pre>
     </td>
   </tr>
@@ -754,11 +765,10 @@ legacy rewrites.</p>
   <strong>This method is part of a private API.</strong>
   You should avoid using this method if possible, as it may be removed or be changed in the future.
 </p>
-<p class="note returns_void">This method returns an undefined value.</p><p>Stores a custom hosts directory path if it exists.</p>
-<p>Searches ARGV for --hosts-dir=PATH. If the path exists as a directory,
-normalizes it (convert backslashes to forward slashes, ensure trailing slash),
-removes the argument from ARGV, and stores the path in argv_<a href=":hosts_dir">options</a>.
-If the path does not exist, logs a warning to stdout.</p>
+<p class="note returns_void">This method returns an undefined value.</p><p>Locates and validates a custom --hosts-dir and stores it in argv_<a href=":hosts_dir">options</a>.</p>
+<p>Extracts --hosts-dir from ARGV, removes it, normalizes the path (backslash to forward slash),
+ensures it ends with /, and verifies the directory exists. If the directory does not exist,
+logs a warning to stdout and does not set :hosts_dir.</p>
 
   </div>
 </div>
@@ -776,7 +786,7 @@ If the path does not exist, logs a warning to stdout.</p>
       
       
         &mdash;
-        <div class='inline'><p>the options hash to modify</p></div>
+        <div class='inline'><p>the options hash to mutate with :hosts_dir if valid</p></div>
       
     </li>
   
@@ -789,8 +799,6 @@ If the path does not exist, logs a warning to stdout.</p>
       <pre class="lines">
 
 
-269
-270
 271
 272
 273
@@ -801,10 +809,12 @@ If the path does not exist, logs a warning to stdout.</p>
 278
 279
 280
-281</pre>
+281
+282
+283</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'documented/main/argv_options.rb', line 269</span>
+      <pre class="code"><span class="info file"># File 'documented/main/argv_options.rb', line 271</span>
 
 <span class='kw'>def</span> <span class='kw'>self</span><span class='period'>.</span><span class='id identifier rubyid_handle_hosts_dir'>handle_hosts_dir</span><span class='lparen'>(</span><span class='id identifier rubyid_argv_options'>argv_options</span><span class='rparen'>)</span>
   <span class='kw'>if</span> <span class='lparen'>(</span><span class='id identifier rubyid_arg'>arg</span> <span class='op'>=</span> <span class='const'>ARGV</span><span class='period'>.</span><span class='id identifier rubyid_find'>find</span> <span class='lbrace'>{</span> <span class='op'>|</span><span class='id identifier rubyid_a'>a</span><span class='op'>|</span> <span class='id identifier rubyid_a'>a</span> <span class='op'>=~</span> <span class='tstring'><span class='regexp_beg'>/</span><span class='tstring_content'>^--hosts-dir=(.+)$</span><span class='regexp_end'>/i</span></span> <span class='rbrace'>}</span><span class='rparen'>)</span>
@@ -839,13 +849,18 @@ If the path does not exist, logs a warning to stdout.</p>
   <strong>This method is part of a private API.</strong>
   You should avoid using this method if possible, as it may be removed or be changed in the future.
 </p>
-<p class="note returns_void">This method returns an undefined value.</p><p>Launches a SAL file via the Simutronics launcher or system command.</p>
-<p>If argv_<a href=":sal">options</a> is set, verifies the file exists. If the file does not
-exist and a detachable client port is in use, appends a message suggesting the
-port may be held by another Lich. For SGE.sal, retrieves the launcher command
-via Lich.get_simu_launcher, substitutes the SAL path, and executes via
-Win32.ShellExecute (Windows), system call under Wine, or bare system call.
-Exits after launch.</p>
+
+  <div class="note notetag">
+    <strong>Note:</strong>
+    <div class='inline'><p>Logs the launch file path and launcher command to Lich.log before execution</p></div>
+  </div>
+
+<p class="note returns_void">This method returns an undefined value.</p><p>Validates and launches a SAL file via the Simutronics launcher or system command.</p>
+<p>If argv_<a href=":sal">options</a> is set, verifies that the file exists; if not, logs an error message
+and displays a msgbox, checking whether the detachable client port is in use and appending
+a port-conflict hint if so. For SGE.sal files, looks up the launcher command via
+Lich.get_simu_launcher and executes it via Win32.ShellExecute (Windows), Wine command,
+or plain system call. Calls exit after launching.</p>
 
   </div>
 </div>
@@ -863,28 +878,12 @@ Exits after launch.</p>
       
       
         &mdash;
-        <div class='inline'><p>the options hash (expects :sal, :detachable_client_host, :detachable_client_port)</p></div>
+        <div class='inline'><p>the options hash containing :sal (file path) and :detachable_client_port</p></div>
       
     </li>
   
 </ul>
 
-<p class="tag_title">Raises:</p>
-<ul class="raise">
-  
-    <li>
-      
-      
-        <span class='type'>(<tt>SystemExit</tt>)</span>
-      
-      
-      
-        &mdash;
-        <div class='inline'><p>exits after launching the SAL file or on error</p></div>
-      
-    </li>
-  
-</ul>
 
 </div><table class="source_code">
   <tr>
@@ -892,8 +891,6 @@ Exits after launch.</p>
       <pre class="lines">
 
 
-340
-341
 342
 343
 344
@@ -934,10 +931,12 @@ Exits after launch.</p>
 379
 380
 381
-382</pre>
+382
+383
+384</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'documented/main/argv_options.rb', line 340</span>
+      <pre class="code"><span class="info file"># File 'documented/main/argv_options.rb', line 342</span>
 
 <span class='kw'>def</span> <span class='kw'>self</span><span class='period'>.</span><span class='id identifier rubyid_handle_sal_launch'>handle_sal_launch</span><span class='lparen'>(</span><span class='id identifier rubyid_argv_options'>argv_options</span><span class='rparen'>)</span>
   <span class='kw'>return</span> <span class='kw'>unless</span> <span class='id identifier rubyid_argv_options'>argv_options</span><span class='lbracket'>[</span><span class='symbol'>:sal</span><span class='rbracket'>]</span>
@@ -1012,12 +1011,12 @@ frontend it identifies as.</p>
       <pre class="lines">
 
 
-216
-217
-218</pre>
+219
+220
+221</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'documented/main/argv_options.rb', line 216</span>
+      <pre class="code"><span class="info file"># File 'documented/main/argv_options.rb', line 219</span>
 
 <span class='kw'>def</span> <span class='kw'>self</span><span class='period'>.</span><span class='id identifier rubyid_handle_sentinel'>handle_sentinel</span><span class='lparen'>(</span><span class='id identifier rubyid_argv_options'>argv_options</span><span class='rparen'>)</span>
   <span class='const'><span class='object_link'><a href="../../../Lich.html" title="Lich (module)">Lich</a></span></span><span class='op'>::</span><span class='const'><span class='object_link'><a href="../../Common.html" title="Lich::Common (module)">Common</a></span></span><span class='op'>::</span><span class='const'><span class='object_link'><a href="../../Common/Frontend.html" title="Lich::Common::Frontend (module)">Frontend</a></span></span><span class='period'>.</span><span class='id identifier rubyid_sentinel_requested'>sentinel_requested</span> <span class='op'>=</span> <span class='kw'>true</span> <span class='kw'>if</span> <span class='id identifier rubyid_argv_options'>argv_options</span><span class='lbracket'>[</span><span class='symbol'>:sentinel</span><span class='rbracket'>]</span>
@@ -1064,17 +1063,17 @@ frontend it identifies as.</p>
       <pre class="lines">
 
 
-318
-319
-320
 321
 322
 323
 324
-325</pre>
+325
+326
+327
+328</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'documented/main/argv_options.rb', line 318</span>
+      <pre class="code"><span class="info file"># File 'documented/main/argv_options.rb', line 321</span>
 
 <span class='kw'>def</span> <span class='kw'>self</span><span class='period'>.</span><span class='id identifier rubyid_port_in_use?'>port_in_use?</span><span class='lparen'>(</span><span class='id identifier rubyid_host'>host</span><span class='comma'>,</span> <span class='id identifier rubyid_port'>port</span><span class='rparen'>)</span>
   <span class='const'>TCPServer</span><span class='period'>.</span><span class='id identifier rubyid_new'>new</span><span class='lparen'>(</span><span class='id identifier rubyid_host'>host</span><span class='comma'>,</span> <span class='id identifier rubyid_port'>port</span><span class='rparen'>)</span><span class='period'>.</span><span class='id identifier rubyid_close'>close</span>
@@ -1094,9 +1093,9 @@ frontend it identifies as.</p>
 </div>
 
       <div id="footer">
-  Generated on Wed Oct 28 05:27:12 2026 by
+  Generated on Sun Dec  6 03:45:53 2026 by
   <a href="https://yardoc.org" title="Yay! A Ruby Documentation Tool" target="_parent">yard</a>
-  0.9.45 (ruby-3.2.11).
+  0.9.46 (ruby-3.2.11).
 </div>
 
     </div>

@@ -222,7 +222,7 @@
 </li>
 
       
-        <li class="public ">
+        <li class="public deprecated">
   <span class="summary_signature">
     
       <a href="#geo-instance_method" title="#geo (instance method)">#<strong>geo</strong>  &#x21d2; nil </a>
@@ -235,11 +235,11 @@
   
   
   
-  
+  <span class="deprecated note title">deprecated</span>
   
 
   
-    <span class="summary_desc"><div class='inline'><p>Returns geographic/zone data for this room.</p></div></span>
+    <span class="summary_desc"><strong>Deprecated.</strong> <div class='inline'><p>No replacement; use #image_coords for map location data</p></div></span>
   
 </li>
 
@@ -327,7 +327,7 @@
   
 
   
-    <span class="summary_desc"><strong>Deprecated.</strong> <div class='inline'><p>Use @image instead</p></div></span>
+    <span class="summary_desc"><strong>Deprecated.</strong> <div class='inline'><p>Use #image instead</p></div></span>
   
 </li>
 
@@ -349,7 +349,7 @@
   
 
   
-    <span class="summary_desc"><strong>Deprecated.</strong> <div class='inline'><p>Use @image_coords instead</p></div></span>
+    <span class="summary_desc"><strong>Deprecated.</strong> <div class='inline'><p>Use #image_coords and calculate the width directly</p></div></span>
   
 </li>
 
@@ -371,7 +371,7 @@
   
 
   
-    <span class="summary_desc"><strong>Deprecated.</strong> <div class='inline'><p>Use @image_coords instead</p></div></span>
+    <span class="summary_desc"><strong>Deprecated.</strong> <div class='inline'><p>Use #image_coords and calculate the midpoint directly</p></div></span>
   
 </li>
 
@@ -393,7 +393,7 @@
   
 
   
-    <span class="summary_desc"><strong>Deprecated.</strong> <div class='inline'><p>Use @image_coords instead</p></div></span>
+    <span class="summary_desc"><strong>Deprecated.</strong> <div class='inline'><p>Use #image_coords and calculate the midpoint directly</p></div></span>
   
 </li>
 
@@ -542,12 +542,12 @@
       <pre class="lines">
 
 
-1204
-1205
-1206</pre>
+1225
+1226
+1227</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'documented/common/map/map_base.rb', line 1204</span>
+      <pre class="code"><span class="info file"># File 'documented/common/map/map_base.rb', line 1225</span>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_desc'>desc</span>
   <span class='ivar'>@description</span>
@@ -581,6 +581,22 @@ unchanged - <a href="id">previous</a> and <a href="id">distances</a> read the sa
 and an unreached room still yields nil. #size and #length now count the
 rooms actually reached rather than the highest id plus one, and
 iteration yields pairs rather than slots.</p>
+<p>With static_only: true, edges are skipped unless wayto is a plain
+String and timeto is a finite, nonnegative real Numeric; StringProc
+weights are skipped before evaluation. No preference weights or map
+entries change, and the return shape is the same. Static routing can
+find a longer route, or none, when dynamic edges are needed. It does
+not execute movement, validate what a String command means, prove a
+destination safe, or guarantee map data is unchanged after planning:
+callers validate commands and room transitions and enforce their own
+execution budget. It is not a sandbox for arbitrary Ruby objects or
+map extensions.</p>
+<p>Map.dijkstra passes only the positional destination unless
+static_only: true is given, so positional-only overrides of this
+method keep working. An override must accept and honor static_only:
+to support static routing; one that does not raises ArgumentError
+when a caller opts in. The dijkstra_hashes aliases accept the same
+keyword.</p>
 
   </div>
 </div>
@@ -648,27 +664,6 @@ nil when the search failed</p></div>
       <pre class="lines">
 
 
-1059
-1060
-1061
-1062
-1063
-1064
-1065
-1066
-1067
-1068
-1069
-1070
-1071
-1072
-1073
-1074
-1075
-1076
-1077
-1078
-1079
 1080
 1081
 1082
@@ -717,10 +712,31 @@ nil when the search failed</p></div>
 1125
 1126
 1127
-1128</pre>
+1128
+1129
+1130
+1131
+1132
+1133
+1134
+1135
+1136
+1137
+1138
+1139
+1140
+1141
+1142
+1143
+1144
+1145
+1146
+1147
+1148
+1149</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'documented/common/map/map_base.rb', line 1059</span>
+      <pre class="code"><span class="info file"># File 'documented/common/map/map_base.rb', line 1080</span>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_dijkstra'>dijkstra</span><span class='lparen'>(</span><span class='id identifier rubyid_destination'>destination</span> <span class='op'>=</span> <span class='kw'>nil</span><span class='comma'>,</span> <span class='label'>static_only:</span> <span class='kw'>false</span><span class='rparen'>)</span>
   <span class='kw'>self</span><span class='period'>.</span><span class='id identifier rubyid_class'>class</span><span class='period'>.</span><span class='id identifier rubyid_load'>load</span> <span class='kw'>unless</span> <span class='kw'>self</span><span class='period'>.</span><span class='id identifier rubyid_class'>class</span><span class='period'>.</span><span class='id identifier rubyid_loaded?'>loaded?</span>
@@ -855,17 +871,17 @@ nil when the search failed</p></div>
       <pre class="lines">
 
 
-1178
-1179
-1180
-1181
-1182
-1183
-1184
-1185</pre>
+1199
+1200
+1201
+1202
+1203
+1204
+1205
+1206</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'documented/common/map/map_base.rb', line 1178</span>
+      <pre class="code"><span class="info file"># File 'documented/common/map/map_base.rb', line 1199</span>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_find_all_nearest_by_tag'>find_all_nearest_by_tag</span><span class='lparen'>(</span><span class='id identifier rubyid_tag_name'>tag_name</span><span class='rparen'>)</span>
   <span class='id identifier rubyid_target_list'>target_list</span> <span class='op'>=</span> <span class='kw'>self</span><span class='period'>.</span><span class='id identifier rubyid_class'>class</span><span class='period'>.</span><span class='id identifier rubyid_rooms_by_tag'>rooms_by_tag</span><span class='lparen'>(</span><span class='id identifier rubyid_tag_name'>tag_name</span><span class='rparen'>)</span>
@@ -938,21 +954,21 @@ nil when the search failed</p></div>
       <pre class="lines">
 
 
-1190
-1191
-1192
-1193
-1194
-1195
-1196
-1197
-1198
-1199
-1200
-1201</pre>
+1211
+1212
+1213
+1214
+1215
+1216
+1217
+1218
+1219
+1220
+1221
+1222</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'documented/common/map/map_base.rb', line 1190</span>
+      <pre class="code"><span class="info file"># File 'documented/common/map/map_base.rb', line 1211</span>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_find_nearest'>find_nearest</span><span class='lparen'>(</span><span class='id identifier rubyid_target_list'>target_list</span><span class='rparen'>)</span>
   <span class='id identifier rubyid_target_list'>target_list</span> <span class='op'>=</span> <span class='id identifier rubyid_target_list'>target_list</span><span class='period'>.</span><span class='id identifier rubyid_collect'>collect</span><span class='lparen'>(</span><span class='op'>&amp;</span><span class='symbol'>:to_i</span><span class='rparen'>)</span>
@@ -1029,19 +1045,19 @@ nil when the search failed</p></div>
       <pre class="lines">
 
 
-1164
-1165
-1166
-1167
-1168
-1169
-1170
-1171
-1172
-1173</pre>
+1185
+1186
+1187
+1188
+1189
+1190
+1191
+1192
+1193
+1194</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'documented/common/map/map_base.rb', line 1164</span>
+      <pre class="code"><span class="info file"># File 'documented/common/map/map_base.rb', line 1185</span>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_find_nearest_by_tag'>find_nearest_by_tag</span><span class='lparen'>(</span><span class='id identifier rubyid_tag_name'>tag_name</span><span class='rparen'>)</span>
   <span class='id identifier rubyid_target_list'>target_list</span> <span class='op'>=</span> <span class='kw'>self</span><span class='period'>.</span><span class='id identifier rubyid_class'>class</span><span class='period'>.</span><span class='id identifier rubyid_rooms_by_tag'>rooms_by_tag</span><span class='lparen'>(</span><span class='id identifier rubyid_tag_name'>tag_name</span><span class='rparen'>)</span>
@@ -1069,8 +1085,8 @@ nil when the search failed</p></div>
   
 </h3><div class="docstring">
   <div class="discussion">
-    <p>Returns geographic/zone data for this room.</p>
-<p>This method is a placeholder for game-specific geographic information and always returns nil in the base implementation. Subclasses may override to provide game-specific geographic data.</p>
+    <div class="note deprecated"><strong>Deprecated.</strong> <div class='inline'><p>No replacement; use #image_coords for map location data</p></div></div>
+<p>Deprecated placeholder for geographic/coordinate data.</p>
 
   </div>
 </div>
@@ -1086,6 +1102,9 @@ nil when the search failed</p></div>
       
       
       
+        &mdash;
+        <div class='inline'><p>always returns nil</p></div>
+      
     </li>
   
 </ul>
@@ -1096,12 +1115,12 @@ nil when the search failed</p></div>
       <pre class="lines">
 
 
-1262
-1263
-1264</pre>
+1279
+1280
+1281</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'documented/common/map/map_base.rb', line 1262</span>
+      <pre class="code"><span class="info file"># File 'documented/common/map/map_base.rb', line 1279</span>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_geo'>geo</span>
   <span class='kw'>nil</span>
@@ -1151,12 +1170,12 @@ nil when the search failed</p></div>
       <pre class="lines">
 
 
-1002
-1003
-1004</pre>
+1004
+1005
+1006</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'documented/common/map/map_base.rb', line 1002</span>
+      <pre class="code"><span class="info file"># File 'documented/common/map/map_base.rb', line 1004</span>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_inside?'>inside?</span>
   <span class='op'>!</span><span class='id identifier rubyid_outside?'><span class='object_link'><a href="../../../top-level-namespace.html#outside%3F-instance_method" title="#outside? (method)">outside?</a></span></span>
@@ -1190,14 +1209,14 @@ nil when the search failed</p></div>
       <pre class="lines">
 
 
-1007
-1008
 1009
 1010
-1011</pre>
+1011
+1012
+1013</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'documented/common/map/map_base.rb', line 1007</span>
+      <pre class="code"><span class="info file"># File 'documented/common/map/map_base.rb', line 1009</span>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_inspect'>inspect</span>
   <span class='id identifier rubyid_instance_variables'>instance_variables</span><span class='period'>.</span><span class='id identifier rubyid_collect'>collect</span> <span class='kw'>do</span> <span class='op'>|</span><span class='id identifier rubyid_var'>var</span><span class='op'>|</span>
@@ -1234,12 +1253,12 @@ Must return a Hash. Nil/empty values are filtered automatically.</p>
       <pre class="lines">
 
 
-1015
-1016
-1017</pre>
+1017
+1018
+1019</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'documented/common/map/map_base.rb', line 1015</span>
+      <pre class="code"><span class="info file"># File 'documented/common/map/map_base.rb', line 1017</span>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_json_extra_fields'>json_extra_fields</span>
   <span class='lbrace'>{</span><span class='rbrace'>}</span>
@@ -1260,9 +1279,9 @@ Must return a Hash. Nil/empty values are filtered automatically.</p>
   
 </h3><div class="docstring">
   <div class="discussion">
-    <div class="note deprecated"><strong>Deprecated.</strong> <div class='inline'><p>Use @image instead</p></div></div>
-<p>Returns the name of the map image associated with this room.</p>
-<p>Deprecated: use the @image field directly.</p>
+    <div class="note deprecated"><strong>Deprecated.</strong> <div class='inline'><p>Use #image instead</p></div></div>
+<p>Deprecated alias for the room's map image name.</p>
+<p>Use #image instead.</p>
 
   </div>
 </div>
@@ -1291,12 +1310,12 @@ Must return a Hash. Nil/empty values are filtered automatically.</p>
       <pre class="lines">
 
 
-1214
-1215
-1216</pre>
+1235
+1236
+1237</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'documented/common/map/map_base.rb', line 1214</span>
+      <pre class="code"><span class="info file"># File 'documented/common/map/map_base.rb', line 1235</span>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_map_name'>map_name</span>
   <span class='ivar'>@image</span>
@@ -1317,10 +1336,9 @@ Must return a Hash. Nil/empty values are filtered automatically.</p>
   
 </h3><div class="docstring">
   <div class="discussion">
-    <div class="note deprecated"><strong>Deprecated.</strong> <div class='inline'><p>Use @image_coords instead</p></div></div>
-<p>Returns the width of this room's bounding box on the map image.</p>
-<p>Calculated as the difference between right and left edges.
-Deprecated: use @image_coords directly.</p>
+    <div class="note deprecated"><strong>Deprecated.</strong> <div class='inline'><p>Use #image_coords and calculate the width directly</p></div></div>
+<p>Deprecated accessor for the room's map width.</p>
+<p>Returns the width of the room's image_coords bounding box.</p>
 
   </div>
 </div>
@@ -1337,7 +1355,7 @@ Deprecated: use @image_coords directly.</p>
       
       
         &mdash;
-        <div class='inline'><p>the room width in pixels, or nil if @image_coords is not set</p></div>
+        <div class='inline'><p>the width in coordinate units, or nil if image_coords is not set</p></div>
       
     </li>
   
@@ -1349,14 +1367,14 @@ Deprecated: use @image_coords directly.</p>
       <pre class="lines">
 
 
-1251
-1252
-1253
-1254
-1255</pre>
+1269
+1270
+1271
+1272
+1273</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'documented/common/map/map_base.rb', line 1251</span>
+      <pre class="code"><span class="info file"># File 'documented/common/map/map_base.rb', line 1269</span>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_map_roomsize'>map_roomsize</span>
   <span class='kw'>return</span> <span class='kw'>nil</span> <span class='kw'>if</span> <span class='ivar'>@image_coords</span><span class='period'>.</span><span class='id identifier rubyid_nil?'>nil?</span>
@@ -1379,10 +1397,9 @@ Deprecated: use @image_coords directly.</p>
   
 </h3><div class="docstring">
   <div class="discussion">
-    <div class="note deprecated"><strong>Deprecated.</strong> <div class='inline'><p>Use @image_coords instead</p></div></div>
-<p>Returns the x-coordinate (horizontal center) of this room on its map image.</p>
-<p>Calculated as the midpoint between the left and right edges of the room's bounding box.
-Deprecated: use @image_coords directly.</p>
+    <div class="note deprecated"><strong>Deprecated.</strong> <div class='inline'><p>Use #image_coords and calculate the midpoint directly</p></div></div>
+<p>Deprecated accessor for the room's map X coordinate.</p>
+<p>Returns the midpoint of the room's image_coords bounding box.</p>
 
   </div>
 </div>
@@ -1399,7 +1416,7 @@ Deprecated: use @image_coords directly.</p>
       
       
         &mdash;
-        <div class='inline'><p>the center x-coordinate, or nil if @image_coords is not set</p></div>
+        <div class='inline'><p>the center X coordinate, or nil if image_coords is not set</p></div>
       
     </li>
   
@@ -1411,14 +1428,14 @@ Deprecated: use @image_coords directly.</p>
       <pre class="lines">
 
 
-1225
-1226
-1227
-1228
-1229</pre>
+1245
+1246
+1247
+1248
+1249</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'documented/common/map/map_base.rb', line 1225</span>
+      <pre class="code"><span class="info file"># File 'documented/common/map/map_base.rb', line 1245</span>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_map_x'>map_x</span>
   <span class='kw'>return</span> <span class='kw'>nil</span> <span class='kw'>if</span> <span class='ivar'>@image_coords</span><span class='period'>.</span><span class='id identifier rubyid_nil?'>nil?</span>
@@ -1441,10 +1458,9 @@ Deprecated: use @image_coords directly.</p>
   
 </h3><div class="docstring">
   <div class="discussion">
-    <div class="note deprecated"><strong>Deprecated.</strong> <div class='inline'><p>Use @image_coords instead</p></div></div>
-<p>Returns the y-coordinate (vertical center) of this room on its map image.</p>
-<p>Calculated as the midpoint between the top and bottom edges of the room's bounding box.
-Deprecated: use @image_coords directly.</p>
+    <div class="note deprecated"><strong>Deprecated.</strong> <div class='inline'><p>Use #image_coords and calculate the midpoint directly</p></div></div>
+<p>Deprecated accessor for the room's map Y coordinate.</p>
+<p>Returns the midpoint of the room's image_coords bounding box.</p>
 
   </div>
 </div>
@@ -1461,7 +1477,7 @@ Deprecated: use @image_coords directly.</p>
       
       
         &mdash;
-        <div class='inline'><p>the center y-coordinate, or nil if @image_coords is not set</p></div>
+        <div class='inline'><p>the center Y coordinate, or nil if image_coords is not set</p></div>
       
     </li>
   
@@ -1473,14 +1489,14 @@ Deprecated: use @image_coords directly.</p>
       <pre class="lines">
 
 
-1238
-1239
-1240
-1241
-1242</pre>
+1257
+1258
+1259
+1260
+1261</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'documented/common/map/map_base.rb', line 1238</span>
+      <pre class="code"><span class="info file"># File 'documented/common/map/map_base.rb', line 1257</span>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_map_y'>map_y</span>
   <span class='kw'>return</span> <span class='kw'>nil</span> <span class='kw'>if</span> <span class='ivar'>@image_coords</span><span class='period'>.</span><span class='id identifier rubyid_nil?'>nil?</span>
@@ -1537,14 +1553,14 @@ Works for both GemStone and DragonRealms:</p>
       <pre class="lines">
 
 
-994
-995
 996
 997
-998</pre>
+998
+999
+1000</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'documented/common/map/map_base.rb', line 994</span>
+      <pre class="code"><span class="info file"># File 'documented/common/map/map_base.rb', line 996</span>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_outside?'><span class='object_link'><a href="../../../top-level-namespace.html#outside%3F-instance_method" title="#outside? (method)">outside?</a></span></span>
   <span class='kw'>return</span> <span class='kw'>false</span> <span class='kw'>if</span> <span class='ivar'>@paths</span><span class='period'>.</span><span class='id identifier rubyid_nil?'>nil?</span> <span class='op'>||</span> <span class='ivar'>@paths</span><span class='period'>.</span><span class='id identifier rubyid_empty?'>empty?</span>
@@ -1614,33 +1630,33 @@ Works for both GemStone and DragonRealms:</p>
       <pre class="lines">
 
 
-1136
-1137
-1138
-1139
-1140
-1141
-1142
-1143
-1144
-1145
-1146
-1147
-1148
-1149
-1150
-1151
-1152
-1153
-1154
-1155
-1156
 1157
 1158
-1159</pre>
+1159
+1160
+1161
+1162
+1163
+1164
+1165
+1166
+1167
+1168
+1169
+1170
+1171
+1172
+1173
+1174
+1175
+1176
+1177
+1178
+1179
+1180</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'documented/common/map/map_base.rb', line 1136</span>
+      <pre class="code"><span class="info file"># File 'documented/common/map/map_base.rb', line 1157</span>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_path_to'>path_to</span><span class='lparen'>(</span><span class='id identifier rubyid_destination'>destination</span><span class='rparen'>)</span>
   <span class='kw'>self</span><span class='period'>.</span><span class='id identifier rubyid_class'>class</span><span class='period'>.</span><span class='id identifier rubyid_load'>load</span> <span class='kw'>unless</span> <span class='kw'>self</span><span class='period'>.</span><span class='id identifier rubyid_class'>class</span><span class='period'>.</span><span class='id identifier rubyid_loaded?'>loaded?</span>
@@ -1730,13 +1746,13 @@ evaluates to x regardless of what this returns</p></div>
       <pre class="lines">
 
 
-979
-980
 981
-982</pre>
+982
+983
+984</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'documented/common/map/map_base.rb', line 979</span>
+      <pre class="code"><span class="info file"># File 'documented/common/map/map_base.rb', line 981</span>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_tags='>tags=</span><span class='lparen'>(</span><span class='id identifier rubyid_value'>value</span><span class='rparen'>)</span>
   <span class='ivar'>@tags</span> <span class='op'>=</span> <span class='const'><span class='object_link'><a href="../TagList.html" title="Lich::Common::TagList (class)">TagList</a></span></span><span class='period'>.</span><span class='id identifier rubyid_new'><span class='object_link'><a href="../TagList.html#initialize-instance_method" title="Lich::Common::TagList#initialize (method)">new</a></span></span><span class='lparen'>(</span><span class='id identifier rubyid_value'>value</span><span class='comma'>,</span> <span class='kw'>self</span><span class='period'>.</span><span class='id identifier rubyid_class'>class</span><span class='rparen'>)</span>
@@ -1771,12 +1787,12 @@ evaluates to x regardless of what this returns</p></div>
       <pre class="lines">
 
 
-985
-986
-987</pre>
+987
+988
+989</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'documented/common/map/map_base.rb', line 985</span>
+      <pre class="code"><span class="info file"># File 'documented/common/map/map_base.rb', line 987</span>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_to_i'>to_i</span>
   <span class='ivar'>@id</span>
@@ -1810,8 +1826,6 @@ evaluates to x regardless of what this returns</p></div>
       <pre class="lines">
 
 
-1020
-1021
 1022
 1023
 1024
@@ -1831,10 +1845,12 @@ evaluates to x regardless of what this returns</p></div>
 1038
 1039
 1040
-1041</pre>
+1041
+1042
+1043</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'documented/common/map/map_base.rb', line 1020</span>
+      <pre class="code"><span class="info file"># File 'documented/common/map/map_base.rb', line 1022</span>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_to_json'>to_json</span><span class='lparen'>(</span><span class='op'>*</span><span class='id identifier rubyid__args'>_args</span><span class='rparen'>)</span>
   <span class='id identifier rubyid_mapjson'>mapjson</span> <span class='op'>=</span> <span class='lbrace'>{</span>
@@ -1868,9 +1884,9 @@ evaluates to x regardless of what this returns</p></div>
 </div>
 
       <div id="footer">
-  Generated on Wed Oct 28 05:27:12 2026 by
+  Generated on Sun Dec  6 03:45:54 2026 by
   <a href="https://yardoc.org" title="Yay! A Ruby Documentation Tool" target="_parent">yard</a>
-  0.9.45 (ruby-3.2.11).
+  0.9.46 (ruby-3.2.11).
 </div>
 
     </div>

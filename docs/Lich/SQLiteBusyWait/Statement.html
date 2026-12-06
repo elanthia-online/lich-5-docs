@@ -128,7 +128,7 @@ change behaviour.</p>
   <span class="private note title">private</span>
 
   
-    <span class="summary_desc"><div class='inline'><p>Closes the statement and removes it from its connection's open statement tracking.</p></div></span>
+    <span class="summary_desc"><div class='inline'><p>Closes the statement and unregisters it from its connection.</p></div></span>
   
 </li>
 
@@ -136,7 +136,7 @@ change behaviour.</p>
         <li class="public ">
   <span class="summary_signature">
     
-      <a href="#initialize-instance_method" title="#initialize (instance method)">#<strong>initialize</strong>(db, *args)  &#x21d2; Object </a>
+      <a href="#initialize-instance_method" title="#initialize (instance method)">#<strong>initialize</strong>(db, *args)  &#x21d2; void </a>
     
 
     
@@ -150,7 +150,7 @@ change behaviour.</p>
   <span class="private note title">private</span>
 
   
-    <span class="summary_desc"><div class='inline'><p>Prepares a statement with interrupts deferred and registers it for tracking.</p></div></span>
+    <span class="summary_desc"><div class='inline'><p>Prepares a statement on the connection with interrupt deferral and statement tracking.</p></div></span>
   
 </li>
 
@@ -158,7 +158,7 @@ change behaviour.</p>
         <li class="public ">
   <span class="summary_signature">
     
-      <a href="#step-instance_method" title="#step (instance method)">#<strong>step</strong>  &#x21d2; void </a>
+      <a href="#step-instance_method" title="#step (instance method)">#<strong>step</strong>  &#x21d2; void, Array </a>
     
 
     
@@ -172,7 +172,7 @@ change behaviour.</p>
   <span class="private note title">private</span>
 
   
-    <span class="summary_desc"><div class='inline'><p>Steps the statement with interrupts deferred to prevent GVL deadlock during lock waits.</p></div></span>
+    <span class="summary_desc"><div class='inline'><p>Steps the statement with interrupt deferral on a connection with the busy handler.</p></div></span>
   
 </li>
 
@@ -202,7 +202,11 @@ change behaviour.</p>
   <strong>This method is part of a private API.</strong>
   You should avoid using this method if possible, as it may be removed or be changed in the future.
 </p>
-<p class="note returns_void">This method returns an undefined value.</p><p>Closes the statement and removes it from its connection's open statement tracking.</p>
+<p class="note returns_void">This method returns an undefined value.</p><p>Closes the statement and unregisters it from its connection.</p>
+<p>Delegates to the parent close and then releases the statement from the
+connection's open statement tracking (if the connection is marked with
+SQLiteBusyWait::Connection), so garbage collection does not wait for a
+Monitor that is held.</p>
 
   </div>
 </div>
@@ -215,14 +219,14 @@ change behaviour.</p>
       <pre class="lines">
 
 
-264
-265
-266
-267
-268</pre>
+349
+350
+351
+352
+353</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'documented/common/sqlite_connection.rb', line 264</span>
+      <pre class="code"><span class="info file"># File 'documented/common/sqlite_connection.rb', line 349</span>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_close'>close</span>
   <span class='kw'>super</span>
@@ -237,7 +241,7 @@ change behaviour.</p>
       <div class="method_details ">
   <h3 class="signature " id="initialize-instance_method">
   
-    #<strong>initialize</strong>(db, *args)  &#x21d2; <tt>Object</tt> 
+    #<strong>initialize</strong>(db, *args)  &#x21d2; <tt>void</tt> 
   
 
   
@@ -249,9 +253,16 @@ change behaviour.</p>
   <strong>This method is part of a private API.</strong>
   You should avoid using this method if possible, as it may be removed or be changed in the future.
 </p>
-<p>Prepares a statement with interrupts deferred and registers it for tracking.
-If the connection is a SerializedDatabase, preparation runs under its Monitor. Only connections
-marked with the Connection module go through this wrapper; unmarked connections skip it.</p>
+<p>Prepares a statement on the connection with interrupt deferral and statement
+tracking.</p>
+<p>If the connection is not marked with SQLiteBusyWait::Connection, delegates to
+the parent initialize without change. Otherwise prepares the statement with
+interrupts deferred (SQLiteBusyWait.wait_uninterrupted), registers the
+statement with the connection so garbage collection does not finalize it
+prematurely, and if the connection is shared (SerializedDatabase) extends the
+statement with SerializedStatement and stores its Monitor. Closes the
+statement if an interrupt is delivered during prepare and execution never
+returns to the caller.</p>
 
   </div>
 </div>
@@ -269,7 +280,7 @@ marked with the Connection module go through this wrapper; unmarked connections 
       
       
         &mdash;
-        <div class='inline'><p>the connection to prepare the statement on</p></div>
+        <div class='inline'><p>the connection</p></div>
       
     </li>
   
@@ -283,7 +294,7 @@ marked with the Connection module go through this wrapper; unmarked connections 
       
       
         &mdash;
-        <div class='inline'><p>arguments passed to the wrapped initialize method</p></div>
+        <div class='inline'><p>arguments passed to the parent initialize</p></div>
       
     </li>
   
@@ -296,22 +307,22 @@ marked with the Connection module go through this wrapper; unmarked connections 
       <pre class="lines">
 
 
-237
-238
-239
-240
-241
-242
-243
-244
-245
-246
-247
-248
-249</pre>
+310
+311
+312
+313
+314
+315
+316
+317
+318
+319
+320
+321
+322</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'documented/common/sqlite_connection.rb', line 237</span>
+      <pre class="code"><span class="info file"># File 'documented/common/sqlite_connection.rb', line 310</span>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_initialize'>initialize</span><span class='lparen'>(</span><span class='id identifier rubyid_db'>db</span><span class='comma'>,</span> <span class='op'>*</span><span class='id identifier rubyid_args'>args</span><span class='rparen'>)</span>
   <span class='kw'>unless</span> <span class='id identifier rubyid_db'>db</span><span class='period'>.</span><span class='id identifier rubyid_is_a?'>is_a?</span><span class='lparen'>(</span><span class='const'><span class='object_link'><a href="Connection.html" title="Lich::SQLiteBusyWait::Connection (module)">Connection</a></span></span><span class='rparen'>)</span>
@@ -334,7 +345,7 @@ marked with the Connection module go through this wrapper; unmarked connections 
       <div class="method_details ">
   <h3 class="signature " id="step-instance_method">
   
-    #<strong>step</strong>  &#x21d2; <tt>void</tt> 
+    #<strong>step</strong>  &#x21d2; <tt>void</tt>, <tt>Array</tt> 
   
 
   
@@ -346,13 +357,33 @@ marked with the Connection module go through this wrapper; unmarked connections 
   <strong>This method is part of a private API.</strong>
   You should avoid using this method if possible, as it may be removed or be changed in the future.
 </p>
-<p class="note returns_void">This method returns an undefined value.</p><p>Steps the statement with interrupts deferred to prevent GVL deadlock during lock waits.
-Only statements on connections marked with the Connection module defer interrupts; others pass through unchanged.</p>
+<p>Steps the statement with interrupt deferral on a connection with the busy
+handler.</p>
+<p>Returns the parent step without change if the connection is not marked with
+SQLiteBusyWait::Connection. Otherwise steps with interrupts deferred
+(SQLiteBusyWait.wait_uninterrupted), allowing lock waits to be interrupted
+without leaving the connection mutex locked.</p>
 
   </div>
 </div>
 <div class="tags">
   
+<p class="tag_title">Returns:</p>
+<ul class="return">
+  
+    <li>
+      
+      
+        <span class='type'>(<tt>void</tt>, <tt>Array</tt>)</span>
+      
+      
+      
+        &mdash;
+        <div class='inline'><p>the parent return value</p></div>
+      
+    </li>
+  
+</ul>
 
 </div><table class="source_code">
   <tr>
@@ -360,14 +391,14 @@ Only statements on connections marked with the Connection module defer interrupt
       <pre class="lines">
 
 
-255
-256
-257
-258
-259</pre>
+334
+335
+336
+337
+338</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'documented/common/sqlite_connection.rb', line 255</span>
+      <pre class="code"><span class="info file"># File 'documented/common/sqlite_connection.rb', line 334</span>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_step'>step</span>
   <span class='kw'>return</span> <span class='kw'>super</span> <span class='kw'>unless</span> <span class='ivar'>@connection</span><span class='period'>.</span><span class='id identifier rubyid_is_a?'>is_a?</span><span class='lparen'>(</span><span class='const'><span class='object_link'><a href="Connection.html" title="Lich::SQLiteBusyWait::Connection (module)">Connection</a></span></span><span class='rparen'>)</span>
@@ -384,9 +415,9 @@ Only statements on connections marked with the Connection module defer interrupt
 </div>
 
       <div id="footer">
-  Generated on Wed Oct 28 05:27:14 2026 by
+  Generated on Sun Dec  6 03:45:58 2026 by
   <a href="https://yardoc.org" title="Yay! A Ruby Documentation Tool" target="_parent">yard</a>
-  0.9.45 (ruby-3.2.11).
+  0.9.46 (ruby-3.2.11).
 </div>
 
     </div>

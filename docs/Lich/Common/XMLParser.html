@@ -104,23 +104,14 @@
 
 <h2>Overview</h2><div class="docstring">
   <div class="discussion">
-    
-  <div class="note notetag">
-    <strong>Note:</strong>
-    <div class='inline'><p>The parser must never raise; all exceptions are caught in tag_start, text,
-and tag_end and logged via <span class='object_link'><a href="../../Lich.html#log-class_method" title="Lich.log (method)">Lich.log</a></span>, then reset to recovery state.</p></div>
-  </div>
-
-<p>Parses the game server's XML stream and exposes the character state to scripts.</p>
-<p>Lich receives the game server's real-time data as an XML stream and converts
-it to structured attributes. This parser handles both GemStone IV and DragonRealms,
-including both legacy and Saga-identity dialects. The parser is driven by Ox SAX
-callbacks (start_element, attr, attrs_done, text, end_element) from Game.process_xml_data.</p>
-<p>State is exposed as read-only attributes: <span class='object_link'><a href="#mana-instance_method" title="Lich::Common::XMLParser#mana (method)">#mana</a></span>, <span class='object_link'><a href="#health-instance_method" title="Lich::Common::XMLParser#health (method)">#health</a></span>, <span class='object_link'><a href="#spirit-instance_method" title="Lich::Common::XMLParser#spirit (method)">#spirit</a></span>, <span class='object_link'><a href="#stamina-instance_method" title="Lich::Common::XMLParser#stamina (method)">#stamina</a></span>,
-<span class='object_link'><a href="#room_id-instance_method" title="Lich::Common::XMLParser#room_id (method)">#room_id</a></span>, <span class='object_link'><a href="#room_exits-instance_method" title="Lich::Common::XMLParser#room_exits (method)">#room_exits</a></span>, <span class='object_link'><a href="#current_target_id-instance_method" title="Lich::Common::XMLParser#current_target_id (method)">#current_target_id</a></span>, <span class='object_link'><a href="#prepared_spell-instance_method" title="Lich::Common::XMLParser#prepared_spell (method)">#prepared_spell</a></span>, and dozens more.
-Scripts read these to know the character's condition, inventory, and surroundings.</p>
-<p>The parser also manages <span class='object_link'><a href="GameObj.html" title="Lich::Common::GameObj (class)">GameObj</a></span> collections (items, creatures, players) by
-calling GameObj methods as it encounters container, inventory, and room data.</p>
+    <p>Parses XML server streams from GemStone IV and DragonRealms, extracting
+character state, room data, objects, and events into attributes readable by
+.lic scripts.</p>
+<p>Receives input via the Ox SAX handler interface (start_element, attr, attrs_done,
+text, end_element, cdata) and routes parsed data to GameObj for inventory/room
+management and Creature for NPC/PC tracking. Maintains server-time synchronization
+and dialog/effect tracking for both games.</p>
+<p>This class is the bridge between the binary XML stream and XMLData's public API.</p>
 
   </div>
 </div>
@@ -130,7 +121,9 @@ calling GameObj methods as it encounters container, inventory, and room data.</p
   <p class="tag_title">See Also:</p>
   <ul class="see">
     
-      <li>the entry point that drives this parser</li>
+      <li><span class='object_link'><a href="GameObj.html" title="Lich::Common::GameObj (class)">GameObj</a></span></li>
+    
+      <li>Creature</li>
     
   </ul>
 
@@ -254,6 +247,68 @@ always ends in whitespace because a player link follows it.</p>
         </dt>
         <dd><pre class="code"><span class='tstring'><span class='regexp_beg'>/</span><span class='tstring_content'>\AAlso here: .*\S\z</span><span class='regexp_end'>/m</span></span><span class='period'>.</span><span class='id identifier rubyid_freeze'>freeze</span></pre></dd>
       
+        <dt id="ROOM_PLAYERS_SEPARATOR-constant" class="">ROOM_PLAYERS_SEPARATOR =
+          <div class="docstring">
+  <div class="discussion">
+    <p>The next player's title in a linked room players text run (group 1),
+with any &quot;the body of&quot;/&quot;a stunned&quot; prefix. It follows the run's last
+list separator: &quot;Also here: &quot; opens the list, &quot;, &quot; separates players
+and &quot; and &quot; comes before the last one. A title never contains a
+separator, so a description's own &quot;, &quot; or &quot; and &quot; (&quot;coated in soot
+and wrapped in ash&quot;) is never taken for one. The link follows the
+title at once, so the title ends in a space or is empty. The run after
+the last player (&quot;who is sitting.&quot;) ends in neither and has no title.
+&quot; and &quot; separates only when a title (a capital), a &quot;the body of&quot;/&quot;a&quot;
+prefix or the link itself follows, so the &quot; and &quot; inside GemStone's
+&quot;a stunned and webbed &quot; prefix stays part of the prefix.</p>
+
+  </div>
+</div>
+<div class="tags">
+  
+
+</div>
+        </dt>
+        <dd><pre class="code"><span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_content'>(?:, | and (?=[A-Z]|the body of |a |\z))</span><span class='tstring_end'>&#39;</span></span></pre></dd>
+      
+        <dt id="ROOM_PLAYERS_TITLE_SPLIT-constant" class="">ROOM_PLAYERS_TITLE_SPLIT =
+          <div class="docstring">
+  <div class="discussion">
+    <p>Pattern splitting a Saga-dialect room-players text run into description and next-player title.</p>
+<p>Matches the separator before a player's title (&quot;Also here: &quot; opens the list,
+&quot;, &quot; and &quot; and &quot; separate). The title captures everything after the separator
+up to end-of-string, then the caller's pre_match gives the description.
+A run after the last player (&quot;who is sitting.&quot;) has no title match.</p>
+
+  </div>
+</div>
+<div class="tags">
+  
+  <div class="examples">
+    <h4 class="tag_title">Examples:</h4>
+    
+      
+      <pre class="example code"><code><span class='id identifier rubyid_text'>text</span> <span class='op'>=</span> <span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>(waiting for combat), </span><span class='tstring_end'>&quot;</span></span>
+<span class='const'>ROOM_PLAYERS_TITLE_SPLIT</span><span class='period'>.</span><span class='id identifier rubyid_match'>match</span><span class='lparen'>(</span><span class='id identifier rubyid_text'>text</span><span class='rparen'>)</span><span class='lbracket'>[</span><span class='int'>1</span><span class='rbracket'>]</span> <span class='comment'>#=&gt; nil (separator at end, no title)
+</span><span class='id identifier rubyid_text'>text</span> <span class='op'>=</span> <span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>(waiting for combat), A warrior </span><span class='tstring_end'>&quot;</span></span>
+<span class='const'>ROOM_PLAYERS_TITLE_SPLIT</span><span class='period'>.</span><span class='id identifier rubyid_match'>match</span><span class='lparen'>(</span><span class='id identifier rubyid_text'>text</span><span class='rparen'>)</span><span class='lbracket'>[</span><span class='int'>1</span><span class='rbracket'>]</span> <span class='comment'>#=&gt; &quot;A warrior &quot;</span></code></pre>
+    
+  </div>
+
+
+  <p class="tag_title">See Also:</p>
+  <ul class="see">
+    
+      <li><span class='object_link'><a href="#ROOM_PLAYERS_SEPARATOR-constant" title="Lich::Common::XMLParser::ROOM_PLAYERS_SEPARATOR (constant)">ROOM_PLAYERS_SEPARATOR</a></span></li>
+    
+      <li><span class='object_link'><a href="#text-instance_method" title="Lich::Common::XMLParser#text (method)">(room players branch)</a></span></li>
+    
+  </ul>
+
+</div>
+        </dt>
+        <dd><pre class="code"><span class='tstring'><span class='regexp_beg'>/</span><span class='tstring_content'>(?:\AAlso here: |</span><span class='embexpr_beg'>#{</span><span class='const'><span class='object_link'><a href="#ROOM_PLAYERS_SEPARATOR-constant" title="Lich::Common::XMLParser::ROOM_PLAYERS_SEPARATOR (constant)">ROOM_PLAYERS_SEPARATOR</a></span></span><span class='embexpr_end'>}</span><span class='tstring_content'>)((?:(?!</span><span class='embexpr_beg'>#{</span><span class='const'><span class='object_link'><a href="#ROOM_PLAYERS_SEPARATOR-constant" title="Lich::Common::XMLParser::ROOM_PLAYERS_SEPARATOR (constant)">ROOM_PLAYERS_SEPARATOR</a></span></span><span class='embexpr_end'>}</span><span class='tstring_content'>).)* )?\z</span><span class='regexp_end'>/m</span></span><span class='period'>.</span><span class='id identifier rubyid_freeze'>freeze</span></pre></dd>
+      
         <dt id="STOW_HEADER-constant" class="">STOW_HEADER =
           <div class="docstring">
   <div class="discussion">
@@ -286,13 +341,20 @@ Saga <room><name>: &quot; (230008)&quot;, or &quot; (**)&quot; for a room withou
         <dt id="DECADE-constant" class="">DECADE =
           <div class="docstring">
   <div class="discussion">
-    <p>[Integer] Ten years in seconds; used as an infinite duration marker for
-indefinite spell effects in the psm 3.0 <span class='object_link'><a href="#dialogs-instance_method" title="Lich::Common::XMLParser#dialogs (method)">#dialogs</a></span> tracking.</p>
+    <p>A ten-year duration in seconds, used as the expiry time for indefinite-duration
+spell effects in the PSM 3.0 progress bar parser.</p>
 
   </div>
 </div>
 <div class="tags">
   
+
+  <p class="tag_title">See Also:</p>
+  <ul class="see">
+    
+      <li><span class='object_link'><a href="#parse_psm3_progressbar-instance_method" title="Lich::Common::XMLParser#parse_psm3_progressbar (method)">#parse_psm3_progressbar</a></span></li>
+    
+  </ul>
 
 </div>
         </dt>
@@ -301,8 +363,8 @@ indefinite spell effects in the psm 3.0 <span class='object_link'><a href="#dial
         <dt id="PSM_3_DIALOG_IDS-constant" class="">PSM_3_DIALOG_IDS =
           <div class="docstring">
   <div class="discussion">
-    <p>[Array<String>] Dialog category ids recognized by <span class='object_link'><a href="#parse_psm3_progressbar-instance_method" title="Lich::Common::XMLParser#parse_psm3_progressbar (method)">#parse_psm3_progressbar</a></span>.
-Used to filter effect progressBars in the parser.</p>
+    <p>Valid PSM 3.0 progress bar dialog kinds tracked and cleared together.</p>
+<p>Used to identify dialogData clear events and filter progress bars to store in @dialogs.</p>
 
   </div>
 </div>
@@ -330,11 +392,10 @@ Used to filter effect progressBars in the parser.</p>
         <dt id="ASSESS_RELATION-constant" class="">ASSESS_RELATION =
           <div class="docstring">
   <div class="discussion">
-    <p>[Regexp] Matches a combatant's relation and target in the assess stream.</p>
-<p>Extracts <code>:relation</code> (flanking/facing/beside/etc.) and <code>:target</code> (the
-opponent's name or &quot;you&quot;): e.g., &quot;flanking a jeol moradu&quot; or &quot;facing you&quot;.
-If the line does not match, the entire rest-of-line is treated as relation
-with no specific target.</p>
+    <p>Pattern matching the relation and target from an assess line's positional phrase.</p>
+<p>Matches the full phrase (&quot;facing a jeol moradu&quot;, &quot;beside a pack hunter&quot;) and
+captures the relation type and target description separately. Used in #parse_assess_line
+to extract combat stance from raw assess stream text.</p>
 
   </div>
 </div>
@@ -344,13 +405,16 @@ with no specific target.</p>
     <h4 class="tag_title">Examples:</h4>
     
       
-      <pre class="example code"><code><span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>flanking a jeol moradu</span><span class='tstring_end'>&quot;</span></span> <span class='comment'>#=&gt; {relation: &quot;flanking&quot;, target: &quot;a jeol moradu&quot;}</span></code></pre>
+      <pre class="example code"><code><span class='const'>ASSESS_RELATION</span><span class='period'>.</span><span class='id identifier rubyid_match'>match</span><span class='lparen'>(</span><span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>facing a jeol moradu</span><span class='tstring_end'>&quot;</span></span><span class='rparen'>)</span><span class='lbracket'>[</span><span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>relation</span><span class='tstring_end'>&quot;</span></span><span class='rbracket'>]</span> <span class='comment'>#=&gt; &quot;facing&quot;
+</span><span class='const'>ASSESS_RELATION</span><span class='period'>.</span><span class='id identifier rubyid_match'>match</span><span class='lparen'>(</span><span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>facing a jeol moradu</span><span class='tstring_end'>&quot;</span></span><span class='rparen'>)</span><span class='lbracket'>[</span><span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>target</span><span class='tstring_end'>&quot;</span></span><span class='rbracket'>]</span> <span class='comment'>#=&gt; &quot;a jeol moradu&quot;</span></code></pre>
     
   </div>
 
 
   <p class="tag_title">See Also:</p>
   <ul class="see">
+    
+      <li><span class='object_link'><a href="#ASSESS_RANGES-constant" title="Lich::Common::XMLParser::ASSESS_RANGES (constant)">ASSESS_RANGES</a></span></li>
     
       <li><span class='object_link'><a href="#parse_assess_line-instance_method" title="Lich::Common::XMLParser#parse_assess_line (method)">#parse_assess_line</a></span></li>
     
@@ -586,6 +650,33 @@ with no specific target.</p>
 
   
     <span class="summary_desc"><div class='inline'><p>Returns the value of attribute current_target_ids.</p></div></span>
+  
+</li>
+
+    
+      <li class="public ">
+  <span class="summary_signature">
+    
+      <a href="#dialog_names-instance_method" title="#dialog_names (instance method)">#<strong>dialog_names</strong>  &#x21d2; Object </a>
+    
+
+    
+  </span>
+  
+  
+  
+    
+      <span class="note title readonly">readonly</span>
+    
+    
+  
+  
+  
+  
+  
+
+  
+    <span class="summary_desc"><div class='inline'><p>Returns the value of attribute dialog_names.</p></div></span>
   
 </li>
 
@@ -2623,7 +2714,7 @@ with no specific target.</p>
   <span class="private note title">private</span>
 
   
-    <span class="summary_desc"><div class='inline'><p>Ox SAX callback: signals that all attributes for the current element have been set.</p></div></span>
+    <span class="summary_desc"><div class='inline'><p>Ox SAX callback: signals that all attributes for the current element have been read.</p></div></span>
   
 </li>
 
@@ -2667,7 +2758,7 @@ with no specific target.</p>
   <span class="private note title">private</span>
 
   
-    <span class="summary_desc"><div class='inline'><p>Ox SAX callback: signals the close of an XML element.</p></div></span>
+    <span class="summary_desc"><div class='inline'><p>Ox SAX callback: signals the end of an XML element.</p></div></span>
   
 </li>
 
@@ -2689,7 +2780,7 @@ with no specific target.</p>
   <span class="private note title">private</span>
 
   
-    <span class="summary_desc"><div class='inline'><p>Ox SAX callback: reports a parse error.</p></div></span>
+    <span class="summary_desc"><div class='inline'><p>Ox SAX callback: records a parse error without raising.</p></div></span>
   
 </li>
 
@@ -2713,7 +2804,7 @@ with no specific target.</p>
   
 
   
-    <span class="summary_desc"><div class='inline'><p>Initializes a new XMLParser instance with empty/zero state.</p></div></span>
+    <span class="summary_desc"><div class='inline'><p>Initializes the XML parser with empty buffers and zeroed state.</p></div></span>
   
 </li>
 
@@ -2732,10 +2823,10 @@ with no specific target.</p>
   
   
   
-  <span class="private note title">private</span>
+  
 
   
-    <span class="summary_desc"><div class='inline'><p>Builds the GSL-format scar bitmask and stores it in #@scar_gsl.</p></div></span>
+    <span class="summary_desc"><div class='inline'><p>Encodes current scar injuries as a binary GSL (old GSL tag format) string.</p></div></span>
   
 </li>
 
@@ -2754,10 +2845,10 @@ with no specific target.</p>
   
   
   
-  <span class="private note title">private</span>
+  
 
   
-    <span class="summary_desc"><div class='inline'><p>Builds the GSL-format wound bitmask and stores it in #@wound_gsl.</p></div></span>
+    <span class="summary_desc"><div class='inline'><p>Encodes current wound injuries as a binary GSL (old GSL tag format) string.</p></div></span>
   
 </li>
 
@@ -2798,10 +2889,10 @@ with no specific target.</p>
   
   
   
-  <span class="private note title">private</span>
+  
 
   
-    <span class="summary_desc"><div class='inline'><p>Parses a psm 3.0 progressBar into the <span class='object_link'><a href="#dialogs-instance_method" title="Lich::Common::XMLParser#dialogs (method)">#dialogs</a></span> effect tracker.</p></div></span>
+    <span class="summary_desc"><div class='inline'><p>Parses a PSM 3.0 progress bar element and stores the effect duration.</p></div></span>
   
 </li>
 
@@ -2845,7 +2936,7 @@ with no specific target.</p>
   <span class="private note title">private</span>
 
   
-    <span class="summary_desc"><div class='inline'><p>Drops parse state accumulated mid-fragment (incomplete tag trees, staged data).</p></div></span>
+    <span class="summary_desc"><div class='inline'><p>Clears transient parser state after a malformed or incomplete XML fragment.</p></div></span>
   
 </li>
 
@@ -2867,7 +2958,7 @@ with no specific target.</p>
   
 
   
-    <span class="summary_desc"><div class='inline'><p>Returns true when it is safe for a script to inject game commands.</p></div></span>
+    <span class="summary_desc"><div class='inline'><p>Whether the game is in a stable state for input commands.</p></div></span>
   
 </li>
 
@@ -2977,7 +3068,7 @@ with no specific target.</p>
   <span class="private note title">private</span>
 
   
-    <span class="summary_desc"><div class='inline'><p>Handles the close of an XML element from the server stream.</p></div></span>
+    <span class="summary_desc"><div class='inline'><p>Ox SAX callback: handles the closing of an XML element.</p></div></span>
   
 </li>
 
@@ -2999,7 +3090,7 @@ with no specific target.</p>
   <span class="private note title">private</span>
 
   
-    <span class="summary_desc"><div class='inline'><p>Handles the start of an XML element from the server stream.</p></div></span>
+    <span class="summary_desc"><div class='inline'><p>Ox SAX callback: handles the opening of an XML element.</p></div></span>
   
 </li>
 
@@ -3021,7 +3112,7 @@ with no specific target.</p>
   <span class="private note title">private</span>
 
   
-    <span class="summary_desc"><div class='inline'><p>Handles text content between XML tags from the server stream.</p></div></span>
+    <span class="summary_desc"><div class='inline'><p>Ox SAX callback: processes text content and CDATA sections.</p></div></span>
   
 </li>
 
@@ -3044,11 +3135,10 @@ with no specific target.</p>
   
 </h3><div class="docstring">
   <div class="discussion">
-    <p>Initializes a new XMLParser instance with empty/zero state.</p>
-<p>All character attributes are zeroed or set to empty collections. The parser
-is ready to receive tag_start/text/tag_end calls (or Ox SAX callbacks) immediately
-after construction. The <span class='object_link'><a href="#reset-instance_method" title="Lich::Common::XMLParser#reset (method)">#reset</a></span> method can later drop mid-parse state without
-reinitializing constants or parse errors.</p>
+    <p>Initializes the XML parser with empty buffers and zeroed state.</p>
+<p>Sets up tracking for character attributes (health, mana, spirit, stamina, etc.),
+room state (description, exits, NPCs, PCs), inventory, spells, injuries, and
+server time synchronization. Used internally at session startup and during resets.</p>
 
   </div>
 </div>
@@ -3061,28 +3151,6 @@ reinitializing constants or parse errors.</p>
       <pre class="lines">
 
 
-132
-133
-134
-135
-136
-137
-138
-139
-140
-141
-142
-143
-144
-145
-146
-147
-148
-149
-150
-151
-152
-153
 154
 155
 156
@@ -3239,10 +3307,35 @@ reinitializing constants or parse errors.</p>
 307
 308
 309
-310</pre>
+310
+311
+312
+313
+314
+315
+316
+317
+318
+319
+320
+321
+322
+323
+324
+325
+326
+327
+328
+329
+330
+331
+332
+333
+334
+335</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'documented/common/xmlparser.rb', line 132</span>
+      <pre class="code"><span class="info file"># File 'documented/common/xmlparser.rb', line 154</span>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_initialize'>initialize</span>
   <span class='ivar'>@buffer</span> <span class='op'>=</span> <span class='const'><span class='object_link'><a href="../../String.html" title="String (class)">String</a></span></span><span class='period'>.</span><span class='id identifier rubyid_new'>new</span>
@@ -3379,6 +3472,9 @@ reinitializing constants or parse errors.</p>
 
   <span class='comment'># psm 3.0 dialogdata updates
 </span>  <span class='ivar'>@dialogs</span> <span class='op'>=</span> <span class='lbrace'>{</span><span class='rbrace'>}</span>
+  <span class='comment'># each dialog&#39;s progress bar id =&gt; its text, kept beside @dialogs so a
+</span>  <span class='comment'># name shared by two bars (two Sword Hymns) is not lost to one Hash key
+</span>  <span class='ivar'>@dialog_names</span> <span class='op'>=</span> <span class='lbrace'>{</span><span class='rbrace'>}</span>
 
   <span class='comment'># real id updates
 </span>  <span class='comment'># Default 0 (not nil) so a read before the first &lt;nav&gt; tag is a valid &quot;no UID&quot; value
@@ -3459,12 +3555,12 @@ reinitializing constants or parse errors.</p>
       <pre class="lines">
 
 
-30
-31
-32</pre>
+26
+27
+28</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'documented/common/xmlparser.rb', line 30</span>
+      <pre class="code"><span class="info file"># File 'documented/common/xmlparser.rb', line 26</span>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_arrival_pcs'>arrival_pcs</span>
   <span class='ivar'>@arrival_pcs</span>
@@ -3500,12 +3596,12 @@ reinitializing constants or parse errors.</p>
       <pre class="lines">
 
 
-30
-31
-32</pre>
+26
+27
+28</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'documented/common/xmlparser.rb', line 30</span>
+      <pre class="code"><span class="info file"># File 'documented/common/xmlparser.rb', line 26</span>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_ascension_exp'>ascension_exp</span>
   <span class='ivar'>@ascension_exp</span>
@@ -3541,12 +3637,12 @@ reinitializing constants or parse errors.</p>
       <pre class="lines">
 
 
-30
-31
-32</pre>
+26
+27
+28</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'documented/common/xmlparser.rb', line 30</span>
+      <pre class="code"><span class="info file"># File 'documented/common/xmlparser.rb', line 26</span>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_assess'>assess</span>
   <span class='ivar'>@assess</span>
@@ -3582,12 +3678,12 @@ reinitializing constants or parse errors.</p>
       <pre class="lines">
 
 
-30
-31
-32</pre>
+26
+27
+28</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'documented/common/xmlparser.rb', line 30</span>
+      <pre class="code"><span class="info file"># File 'documented/common/xmlparser.rb', line 26</span>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_bounty_task'>bounty_task</span>
   <span class='ivar'>@bounty_task</span>
@@ -3623,12 +3719,12 @@ reinitializing constants or parse errors.</p>
       <pre class="lines">
 
 
-30
-31
-32</pre>
+26
+27
+28</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'documented/common/xmlparser.rb', line 30</span>
+      <pre class="code"><span class="info file"># File 'documented/common/xmlparser.rb', line 26</span>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_cast_roundtime_end'>cast_roundtime_end</span>
   <span class='ivar'>@cast_roundtime_end</span>
@@ -3664,12 +3760,12 @@ reinitializing constants or parse errors.</p>
       <pre class="lines">
 
 
-30
-31
-32</pre>
+26
+27
+28</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'documented/common/xmlparser.rb', line 30</span>
+      <pre class="code"><span class="info file"># File 'documented/common/xmlparser.rb', line 26</span>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_concentration'>concentration</span>
   <span class='ivar'>@concentration</span>
@@ -3705,12 +3801,12 @@ reinitializing constants or parse errors.</p>
       <pre class="lines">
 
 
-30
-31
-32</pre>
+26
+27
+28</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'documented/common/xmlparser.rb', line 30</span>
+      <pre class="code"><span class="info file"># File 'documented/common/xmlparser.rb', line 26</span>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_current_target_id'>current_target_id</span>
   <span class='ivar'>@current_target_id</span>
@@ -3746,15 +3842,56 @@ reinitializing constants or parse errors.</p>
       <pre class="lines">
 
 
-30
-31
-32</pre>
+26
+27
+28</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'documented/common/xmlparser.rb', line 30</span>
+      <pre class="code"><span class="info file"># File 'documented/common/xmlparser.rb', line 26</span>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_current_target_ids'>current_target_ids</span>
   <span class='ivar'>@current_target_ids</span>
+<span class='kw'>end</span></pre>
+    </td>
+  </tr>
+</table>
+</div>
+    
+      
+      <span id=""></span>
+      <div class="method_details ">
+  <h3 class="signature " id="dialog_names-instance_method">
+  
+    #<strong>dialog_names</strong>  &#x21d2; <tt>Object</tt>  <span class="extras">(readonly)</span>
+  
+
+  
+
+  
+</h3><div class="docstring">
+  <div class="discussion">
+    <p>Returns the value of attribute dialog_names.</p>
+
+  </div>
+</div>
+<div class="tags">
+  
+
+</div><table class="source_code">
+  <tr>
+    <td>
+      <pre class="lines">
+
+
+26
+27
+28</pre>
+    </td>
+    <td>
+      <pre class="code"><span class="info file"># File 'documented/common/xmlparser.rb', line 26</span>
+
+<span class='kw'>def</span> <span class='id identifier rubyid_dialog_names'>dialog_names</span>
+  <span class='ivar'>@dialog_names</span>
 <span class='kw'>end</span></pre>
     </td>
   </tr>
@@ -3787,12 +3924,12 @@ reinitializing constants or parse errors.</p>
       <pre class="lines">
 
 
-30
-31
-32</pre>
+26
+27
+28</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'documented/common/xmlparser.rb', line 30</span>
+      <pre class="code"><span class="info file"># File 'documented/common/xmlparser.rb', line 26</span>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_dialogs'>dialogs</span>
   <span class='ivar'>@dialogs</span>
@@ -3828,12 +3965,12 @@ reinitializing constants or parse errors.</p>
       <pre class="lines">
 
 
-30
-31
-32</pre>
+26
+27
+28</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'documented/common/xmlparser.rb', line 30</span>
+      <pre class="code"><span class="info file"># File 'documented/common/xmlparser.rb', line 26</span>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_dr_active_spells'>dr_active_spells</span>
   <span class='ivar'>@dr_active_spells</span>
@@ -3869,12 +4006,12 @@ reinitializing constants or parse errors.</p>
       <pre class="lines">
 
 
-30
-31
-32</pre>
+26
+27
+28</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'documented/common/xmlparser.rb', line 30</span>
+      <pre class="code"><span class="info file"># File 'documented/common/xmlparser.rb', line 26</span>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_dr_active_spells_slivers'>dr_active_spells_slivers</span>
   <span class='ivar'>@dr_active_spells_slivers</span>
@@ -3910,12 +4047,12 @@ reinitializing constants or parse errors.</p>
       <pre class="lines">
 
 
-30
-31
-32</pre>
+26
+27
+28</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'documented/common/xmlparser.rb', line 30</span>
+      <pre class="code"><span class="info file"># File 'documented/common/xmlparser.rb', line 26</span>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_dr_active_spells_stellar_percentage'>dr_active_spells_stellar_percentage</span>
   <span class='ivar'>@dr_active_spells_stellar_percentage</span>
@@ -3951,12 +4088,12 @@ reinitializing constants or parse errors.</p>
       <pre class="lines">
 
 
-30
-31
-32</pre>
+26
+27
+28</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'documented/common/xmlparser.rb', line 30</span>
+      <pre class="code"><span class="info file"># File 'documented/common/xmlparser.rb', line 26</span>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_encumbrance_full_text'>encumbrance_full_text</span>
   <span class='ivar'>@encumbrance_full_text</span>
@@ -3992,12 +4129,12 @@ reinitializing constants or parse errors.</p>
       <pre class="lines">
 
 
-30
-31
-32</pre>
+26
+27
+28</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'documented/common/xmlparser.rb', line 30</span>
+      <pre class="code"><span class="info file"># File 'documented/common/xmlparser.rb', line 26</span>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_encumbrance_text'>encumbrance_text</span>
   <span class='ivar'>@encumbrance_text</span>
@@ -4033,12 +4170,12 @@ reinitializing constants or parse errors.</p>
       <pre class="lines">
 
 
-30
-31
-32</pre>
+26
+27
+28</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'documented/common/xmlparser.rb', line 30</span>
+      <pre class="code"><span class="info file"># File 'documented/common/xmlparser.rb', line 26</span>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_encumbrance_value'>encumbrance_value</span>
   <span class='ivar'>@encumbrance_value</span>
@@ -4074,12 +4211,12 @@ reinitializing constants or parse errors.</p>
       <pre class="lines">
 
 
-30
-31
-32</pre>
+26
+27
+28</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'documented/common/xmlparser.rb', line 30</span>
+      <pre class="code"><span class="info file"># File 'documented/common/xmlparser.rb', line 26</span>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_exp'>exp</span>
   <span class='ivar'>@exp</span>
@@ -4115,12 +4252,12 @@ reinitializing constants or parse errors.</p>
       <pre class="lines">
 
 
-30
-31
-32</pre>
+26
+27
+28</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'documented/common/xmlparser.rb', line 30</span>
+      <pre class="code"><span class="info file"># File 'documented/common/xmlparser.rb', line 26</span>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_familiar_room_description'>familiar_room_description</span>
   <span class='ivar'>@familiar_room_description</span>
@@ -4156,12 +4293,12 @@ reinitializing constants or parse errors.</p>
       <pre class="lines">
 
 
-30
-31
-32</pre>
+26
+27
+28</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'documented/common/xmlparser.rb', line 30</span>
+      <pre class="code"><span class="info file"># File 'documented/common/xmlparser.rb', line 26</span>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_familiar_room_exits'>familiar_room_exits</span>
   <span class='ivar'>@familiar_room_exits</span>
@@ -4197,12 +4334,12 @@ reinitializing constants or parse errors.</p>
       <pre class="lines">
 
 
-30
-31
-32</pre>
+26
+27
+28</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'documented/common/xmlparser.rb', line 30</span>
+      <pre class="code"><span class="info file"># File 'documented/common/xmlparser.rb', line 26</span>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_familiar_room_title'>familiar_room_title</span>
   <span class='ivar'>@familiar_room_title</span>
@@ -4238,12 +4375,12 @@ reinitializing constants or parse errors.</p>
       <pre class="lines">
 
 
-30
-31
-32</pre>
+26
+27
+28</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'documented/common/xmlparser.rb', line 30</span>
+      <pre class="code"><span class="info file"># File 'documented/common/xmlparser.rb', line 26</span>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_fashlonae'>fashlonae</span>
   <span class='ivar'>@fashlonae</span>
@@ -4279,12 +4416,12 @@ reinitializing constants or parse errors.</p>
       <pre class="lines">
 
 
-30
-31
-32</pre>
+26
+27
+28</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'documented/common/xmlparser.rb', line 30</span>
+      <pre class="code"><span class="info file"># File 'documented/common/xmlparser.rb', line 26</span>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_field_exp'>field_exp</span>
   <span class='ivar'>@field_exp</span>
@@ -4320,12 +4457,12 @@ reinitializing constants or parse errors.</p>
       <pre class="lines">
 
 
-30
-31
-32</pre>
+26
+27
+28</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'documented/common/xmlparser.rb', line 30</span>
+      <pre class="code"><span class="info file"># File 'documented/common/xmlparser.rb', line 26</span>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_game'>game</span>
   <span class='ivar'>@game</span>
@@ -4361,12 +4498,12 @@ reinitializing constants or parse errors.</p>
       <pre class="lines">
 
 
-30
-31
-32</pre>
+26
+27
+28</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'documented/common/xmlparser.rb', line 30</span>
+      <pre class="code"><span class="info file"># File 'documented/common/xmlparser.rb', line 26</span>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_health'>health</span>
   <span class='ivar'>@health</span>
@@ -4402,12 +4539,12 @@ reinitializing constants or parse errors.</p>
       <pre class="lines">
 
 
-30
-31
-32</pre>
+26
+27
+28</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'documented/common/xmlparser.rb', line 30</span>
+      <pre class="code"><span class="info file"># File 'documented/common/xmlparser.rb', line 26</span>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_in_stream'>in_stream</span>
   <span class='ivar'>@in_stream</span>
@@ -4443,12 +4580,12 @@ reinitializing constants or parse errors.</p>
       <pre class="lines">
 
 
-30
-31
-32</pre>
+26
+27
+28</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'documented/common/xmlparser.rb', line 30</span>
+      <pre class="code"><span class="info file"># File 'documented/common/xmlparser.rb', line 26</span>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_indicator'>indicator</span>
   <span class='ivar'>@indicator</span>
@@ -4484,12 +4621,12 @@ reinitializing constants or parse errors.</p>
       <pre class="lines">
 
 
-30
-31
-32</pre>
+26
+27
+28</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'documented/common/xmlparser.rb', line 30</span>
+      <pre class="code"><span class="info file"># File 'documented/common/xmlparser.rb', line 26</span>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_injuries'>injuries</span>
   <span class='ivar'>@injuries</span>
@@ -4525,12 +4662,12 @@ reinitializing constants or parse errors.</p>
       <pre class="lines">
 
 
-30
-31
-32</pre>
+26
+27
+28</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'documented/common/xmlparser.rb', line 30</span>
+      <pre class="code"><span class="info file"># File 'documented/common/xmlparser.rb', line 26</span>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_injury_mode'>injury_mode</span>
   <span class='ivar'>@injury_mode</span>
@@ -4566,12 +4703,12 @@ reinitializing constants or parse errors.</p>
       <pre class="lines">
 
 
-30
-31
-32</pre>
+26
+27
+28</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'documented/common/xmlparser.rb', line 30</span>
+      <pre class="code"><span class="info file"># File 'documented/common/xmlparser.rb', line 26</span>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_last_pulse'>last_pulse</span>
   <span class='ivar'>@last_pulse</span>
@@ -4607,12 +4744,12 @@ reinitializing constants or parse errors.</p>
       <pre class="lines">
 
 
-30
-31
-32</pre>
+26
+27
+28</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'documented/common/xmlparser.rb', line 30</span>
+      <pre class="code"><span class="info file"># File 'documented/common/xmlparser.rb', line 26</span>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_last_spirit'>last_spirit</span>
   <span class='ivar'>@last_spirit</span>
@@ -4648,12 +4785,12 @@ reinitializing constants or parse errors.</p>
       <pre class="lines">
 
 
-30
-31
-32</pre>
+26
+27
+28</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'documented/common/xmlparser.rb', line 30</span>
+      <pre class="code"><span class="info file"># File 'documented/common/xmlparser.rb', line 26</span>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_level'>level</span>
   <span class='ivar'>@level</span>
@@ -4689,12 +4826,12 @@ reinitializing constants or parse errors.</p>
       <pre class="lines">
 
 
-30
-31
-32</pre>
+26
+27
+28</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'documented/common/xmlparser.rb', line 30</span>
+      <pre class="code"><span class="info file"># File 'documented/common/xmlparser.rb', line 26</span>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_lumnis'>lumnis</span>
   <span class='ivar'>@lumnis</span>
@@ -4730,12 +4867,12 @@ reinitializing constants or parse errors.</p>
       <pre class="lines">
 
 
-30
-31
-32</pre>
+26
+27
+28</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'documented/common/xmlparser.rb', line 30</span>
+      <pre class="code"><span class="info file"># File 'documented/common/xmlparser.rb', line 26</span>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_mana'>mana</span>
   <span class='ivar'>@mana</span>
@@ -4771,12 +4908,12 @@ reinitializing constants or parse errors.</p>
       <pre class="lines">
 
 
-30
-31
-32</pre>
+26
+27
+28</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'documented/common/xmlparser.rb', line 30</span>
+      <pre class="code"><span class="info file"># File 'documented/common/xmlparser.rb', line 26</span>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_max_concentration'>max_concentration</span>
   <span class='ivar'>@max_concentration</span>
@@ -4812,12 +4949,12 @@ reinitializing constants or parse errors.</p>
       <pre class="lines">
 
 
-30
-31
-32</pre>
+26
+27
+28</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'documented/common/xmlparser.rb', line 30</span>
+      <pre class="code"><span class="info file"># File 'documented/common/xmlparser.rb', line 26</span>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_max_field_exp'>max_field_exp</span>
   <span class='ivar'>@max_field_exp</span>
@@ -4853,12 +4990,12 @@ reinitializing constants or parse errors.</p>
       <pre class="lines">
 
 
-30
-31
-32</pre>
+26
+27
+28</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'documented/common/xmlparser.rb', line 30</span>
+      <pre class="code"><span class="info file"># File 'documented/common/xmlparser.rb', line 26</span>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_max_health'>max_health</span>
   <span class='ivar'>@max_health</span>
@@ -4894,12 +5031,12 @@ reinitializing constants or parse errors.</p>
       <pre class="lines">
 
 
-30
-31
-32</pre>
+26
+27
+28</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'documented/common/xmlparser.rb', line 30</span>
+      <pre class="code"><span class="info file"># File 'documented/common/xmlparser.rb', line 26</span>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_max_mana'>max_mana</span>
   <span class='ivar'>@max_mana</span>
@@ -4935,12 +5072,12 @@ reinitializing constants or parse errors.</p>
       <pre class="lines">
 
 
-30
-31
-32</pre>
+26
+27
+28</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'documented/common/xmlparser.rb', line 30</span>
+      <pre class="code"><span class="info file"># File 'documented/common/xmlparser.rb', line 26</span>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_max_spirit'>max_spirit</span>
   <span class='ivar'>@max_spirit</span>
@@ -4976,12 +5113,12 @@ reinitializing constants or parse errors.</p>
       <pre class="lines">
 
 
-30
-31
-32</pre>
+26
+27
+28</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'documented/common/xmlparser.rb', line 30</span>
+      <pre class="code"><span class="info file"># File 'documented/common/xmlparser.rb', line 26</span>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_max_stamina'>max_stamina</span>
   <span class='ivar'>@max_stamina</span>
@@ -5017,12 +5154,12 @@ reinitializing constants or parse errors.</p>
       <pre class="lines">
 
 
-30
-31
-32</pre>
+26
+27
+28</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'documented/common/xmlparser.rb', line 30</span>
+      <pre class="code"><span class="info file"># File 'documented/common/xmlparser.rb', line 26</span>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_mind_text'>mind_text</span>
   <span class='ivar'>@mind_text</span>
@@ -5058,12 +5195,12 @@ reinitializing constants or parse errors.</p>
       <pre class="lines">
 
 
-30
-31
-32</pre>
+26
+27
+28</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'documented/common/xmlparser.rb', line 30</span>
+      <pre class="code"><span class="info file"># File 'documented/common/xmlparser.rb', line 26</span>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_mind_value'>mind_value</span>
   <span class='ivar'>@mind_value</span>
@@ -5099,12 +5236,12 @@ reinitializing constants or parse errors.</p>
       <pre class="lines">
 
 
-30
-31
-32</pre>
+26
+27
+28</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'documented/common/xmlparser.rb', line 30</span>
+      <pre class="code"><span class="info file"># File 'documented/common/xmlparser.rb', line 26</span>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_name'>name</span>
   <span class='ivar'>@name</span>
@@ -5140,12 +5277,12 @@ reinitializing constants or parse errors.</p>
       <pre class="lines">
 
 
-30
-31
-32</pre>
+26
+27
+28</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'documented/common/xmlparser.rb', line 30</span>
+      <pre class="code"><span class="info file"># File 'documented/common/xmlparser.rb', line 26</span>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_nav_count'>nav_count</span>
   <span class='ivar'>@nav_count</span>
@@ -5181,12 +5318,12 @@ reinitializing constants or parse errors.</p>
       <pre class="lines">
 
 
-30
-31
-32</pre>
+26
+27
+28</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'documented/common/xmlparser.rb', line 30</span>
+      <pre class="code"><span class="info file"># File 'documented/common/xmlparser.rb', line 26</span>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_next_level_text'>next_level_text</span>
   <span class='ivar'>@next_level_text</span>
@@ -5222,12 +5359,12 @@ reinitializing constants or parse errors.</p>
       <pre class="lines">
 
 
-30
-31
-32</pre>
+26
+27
+28</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'documented/common/xmlparser.rb', line 30</span>
+      <pre class="code"><span class="info file"># File 'documented/common/xmlparser.rb', line 26</span>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_next_level_value'>next_level_value</span>
   <span class='ivar'>@next_level_value</span>
@@ -5263,12 +5400,12 @@ reinitializing constants or parse errors.</p>
       <pre class="lines">
 
 
-30
-31
-32</pre>
+26
+27
+28</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'documented/common/xmlparser.rb', line 30</span>
+      <pre class="code"><span class="info file"># File 'documented/common/xmlparser.rb', line 26</span>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_player_id'>player_id</span>
   <span class='ivar'>@player_id</span>
@@ -5304,12 +5441,12 @@ reinitializing constants or parse errors.</p>
       <pre class="lines">
 
 
-30
-31
-32</pre>
+26
+27
+28</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'documented/common/xmlparser.rb', line 30</span>
+      <pre class="code"><span class="info file"># File 'documented/common/xmlparser.rb', line 26</span>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_prepared_spell'>prepared_spell</span>
   <span class='ivar'>@prepared_spell</span>
@@ -5345,12 +5482,12 @@ reinitializing constants or parse errors.</p>
       <pre class="lines">
 
 
-30
-31
-32</pre>
+26
+27
+28</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'documented/common/xmlparser.rb', line 30</span>
+      <pre class="code"><span class="info file"># File 'documented/common/xmlparser.rb', line 26</span>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_previous_nav_rm'>previous_nav_rm</span>
   <span class='ivar'>@previous_nav_rm</span>
@@ -5386,12 +5523,12 @@ reinitializing constants or parse errors.</p>
       <pre class="lines">
 
 
-30
-31
-32</pre>
+26
+27
+28</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'documented/common/xmlparser.rb', line 30</span>
+      <pre class="code"><span class="info file"># File 'documented/common/xmlparser.rb', line 26</span>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_prompt'>prompt</span>
   <span class='ivar'>@prompt</span>
@@ -5427,12 +5564,12 @@ reinitializing constants or parse errors.</p>
       <pre class="lines">
 
 
-30
-31
-32</pre>
+26
+27
+28</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'documented/common/xmlparser.rb', line 30</span>
+      <pre class="code"><span class="info file"># File 'documented/common/xmlparser.rb', line 26</span>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_room_bonfire'>room_bonfire</span>
   <span class='ivar'>@room_bonfire</span>
@@ -5468,12 +5605,12 @@ reinitializing constants or parse errors.</p>
       <pre class="lines">
 
 
-30
-31
-32</pre>
+26
+27
+28</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'documented/common/xmlparser.rb', line 30</span>
+      <pre class="code"><span class="info file"># File 'documented/common/xmlparser.rb', line 26</span>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_room_climate'>room_climate</span>
   <span class='ivar'>@room_climate</span>
@@ -5509,12 +5646,12 @@ reinitializing constants or parse errors.</p>
       <pre class="lines">
 
 
-30
-31
-32</pre>
+26
+27
+28</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'documented/common/xmlparser.rb', line 30</span>
+      <pre class="code"><span class="info file"># File 'documented/common/xmlparser.rb', line 26</span>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_room_count'>room_count</span>
   <span class='ivar'>@room_count</span>
@@ -5550,12 +5687,12 @@ reinitializing constants or parse errors.</p>
       <pre class="lines">
 
 
-30
-31
-32</pre>
+26
+27
+28</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'documented/common/xmlparser.rb', line 30</span>
+      <pre class="code"><span class="info file"># File 'documented/common/xmlparser.rb', line 26</span>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_room_description'>room_description</span>
   <span class='ivar'>@room_description</span>
@@ -5591,12 +5728,12 @@ reinitializing constants or parse errors.</p>
       <pre class="lines">
 
 
-30
-31
-32</pre>
+26
+27
+28</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'documented/common/xmlparser.rb', line 30</span>
+      <pre class="code"><span class="info file"># File 'documented/common/xmlparser.rb', line 26</span>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_room_exits'>room_exits</span>
   <span class='ivar'>@room_exits</span>
@@ -5632,12 +5769,12 @@ reinitializing constants or parse errors.</p>
       <pre class="lines">
 
 
-30
-31
-32</pre>
+26
+27
+28</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'documented/common/xmlparser.rb', line 30</span>
+      <pre class="code"><span class="info file"># File 'documented/common/xmlparser.rb', line 26</span>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_room_exits_string'>room_exits_string</span>
   <span class='ivar'>@room_exits_string</span>
@@ -5673,12 +5810,12 @@ reinitializing constants or parse errors.</p>
       <pre class="lines">
 
 
-30
-31
-32</pre>
+26
+27
+28</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'documented/common/xmlparser.rb', line 30</span>
+      <pre class="code"><span class="info file"># File 'documented/common/xmlparser.rb', line 26</span>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_room_id'>room_id</span>
   <span class='ivar'>@room_id</span>
@@ -5714,12 +5851,12 @@ reinitializing constants or parse errors.</p>
       <pre class="lines">
 
 
-30
-31
-32</pre>
+26
+27
+28</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'documented/common/xmlparser.rb', line 30</span>
+      <pre class="code"><span class="info file"># File 'documented/common/xmlparser.rb', line 26</span>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_room_inside'>room_inside</span>
   <span class='ivar'>@room_inside</span>
@@ -5755,12 +5892,12 @@ reinitializing constants or parse errors.</p>
       <pre class="lines">
 
 
-30
-31
-32</pre>
+26
+27
+28</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'documented/common/xmlparser.rb', line 30</span>
+      <pre class="code"><span class="info file"># File 'documented/common/xmlparser.rb', line 26</span>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_room_name'>room_name</span>
   <span class='ivar'>@room_name</span>
@@ -5796,12 +5933,12 @@ reinitializing constants or parse errors.</p>
       <pre class="lines">
 
 
-30
-31
-32</pre>
+26
+27
+28</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'documented/common/xmlparser.rb', line 30</span>
+      <pre class="code"><span class="info file"># File 'documented/common/xmlparser.rb', line 26</span>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_room_player_hidden'>room_player_hidden</span>
   <span class='ivar'>@room_player_hidden</span>
@@ -5837,12 +5974,12 @@ reinitializing constants or parse errors.</p>
       <pre class="lines">
 
 
-30
-31
-32</pre>
+26
+27
+28</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'documented/common/xmlparser.rb', line 30</span>
+      <pre class="code"><span class="info file"># File 'documented/common/xmlparser.rb', line 26</span>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_room_realm'>room_realm</span>
   <span class='ivar'>@room_realm</span>
@@ -5878,12 +6015,12 @@ reinitializing constants or parse errors.</p>
       <pre class="lines">
 
 
-30
-31
-32</pre>
+26
+27
+28</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'documented/common/xmlparser.rb', line 30</span>
+      <pre class="code"><span class="info file"># File 'documented/common/xmlparser.rb', line 26</span>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_room_sanctuary'>room_sanctuary</span>
   <span class='ivar'>@room_sanctuary</span>
@@ -5919,12 +6056,12 @@ reinitializing constants or parse errors.</p>
       <pre class="lines">
 
 
-30
-31
-32</pre>
+26
+27
+28</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'documented/common/xmlparser.rb', line 30</span>
+      <pre class="code"><span class="info file"># File 'documented/common/xmlparser.rb', line 26</span>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_room_terrain'>room_terrain</span>
   <span class='ivar'>@room_terrain</span>
@@ -5960,12 +6097,12 @@ reinitializing constants or parse errors.</p>
       <pre class="lines">
 
 
-30
-31
-32</pre>
+26
+27
+28</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'documented/common/xmlparser.rb', line 30</span>
+      <pre class="code"><span class="info file"># File 'documented/common/xmlparser.rb', line 26</span>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_room_title'>room_title</span>
   <span class='ivar'>@room_title</span>
@@ -6001,12 +6138,12 @@ reinitializing constants or parse errors.</p>
       <pre class="lines">
 
 
-30
-31
-32</pre>
+26
+27
+28</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'documented/common/xmlparser.rb', line 30</span>
+      <pre class="code"><span class="info file"># File 'documented/common/xmlparser.rb', line 26</span>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_room_water'>room_water</span>
   <span class='ivar'>@room_water</span>
@@ -6042,12 +6179,12 @@ reinitializing constants or parse errors.</p>
       <pre class="lines">
 
 
-30
-31
-32</pre>
+26
+27
+28</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'documented/common/xmlparser.rb', line 30</span>
+      <pre class="code"><span class="info file"># File 'documented/common/xmlparser.rb', line 26</span>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_room_weather'>room_weather</span>
   <span class='ivar'>@room_weather</span>
@@ -6083,12 +6220,12 @@ reinitializing constants or parse errors.</p>
       <pre class="lines">
 
 
-30
-31
-32</pre>
+26
+27
+28</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'documented/common/xmlparser.rb', line 30</span>
+      <pre class="code"><span class="info file"># File 'documented/common/xmlparser.rb', line 26</span>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_room_window_disabled'>room_window_disabled</span>
   <span class='ivar'>@room_window_disabled</span>
@@ -6124,12 +6261,12 @@ reinitializing constants or parse errors.</p>
       <pre class="lines">
 
 
-30
-31
-32</pre>
+26
+27
+28</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'documented/common/xmlparser.rb', line 30</span>
+      <pre class="code"><span class="info file"># File 'documented/common/xmlparser.rb', line 26</span>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_roundtime_end'>roundtime_end</span>
   <span class='ivar'>@roundtime_end</span>
@@ -6165,12 +6302,12 @@ reinitializing constants or parse errors.</p>
       <pre class="lines">
 
 
-30
-31
-32</pre>
+26
+27
+28</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'documented/common/xmlparser.rb', line 30</span>
+      <pre class="code"><span class="info file"># File 'documented/common/xmlparser.rb', line 26</span>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_rpa'>rpa</span>
   <span class='ivar'>@rpa</span>
@@ -6210,12 +6347,12 @@ The caller clears this between fragments.</p>
       <pre class="lines">
 
 
-614
-615
-616</pre>
+647
+648
+649</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'documented/common/xmlparser.rb', line 614</span>
+      <pre class="code"><span class="info file"># File 'documented/common/xmlparser.rb', line 647</span>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_sax_parse_errors'>sax_parse_errors</span>
   <span class='ivar'>@sax_parse_errors</span>
@@ -6251,12 +6388,12 @@ The caller clears this between fragments.</p>
       <pre class="lines">
 
 
-45
-46
-47</pre>
+41
+42
+43</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'documented/common/xmlparser.rb', line 45</span>
+      <pre class="code"><span class="info file"># File 'documented/common/xmlparser.rb', line 41</span>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_send_fake_tags'>send_fake_tags</span>
   <span class='ivar'>@send_fake_tags</span>
@@ -6292,12 +6429,12 @@ The caller clears this between fragments.</p>
       <pre class="lines">
 
 
-30
-31
-32</pre>
+26
+27
+28</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'documented/common/xmlparser.rb', line 30</span>
+      <pre class="code"><span class="info file"># File 'documented/common/xmlparser.rb', line 26</span>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_server_time'>server_time</span>
   <span class='ivar'>@server_time</span>
@@ -6333,12 +6470,12 @@ The caller clears this between fragments.</p>
       <pre class="lines">
 
 
-30
-31
-32</pre>
+26
+27
+28</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'documented/common/xmlparser.rb', line 30</span>
+      <pre class="code"><span class="info file"># File 'documented/common/xmlparser.rb', line 26</span>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_server_time_offset'>server_time_offset</span>
   <span class='ivar'>@server_time_offset</span>
@@ -6374,12 +6511,12 @@ The caller clears this between fragments.</p>
       <pre class="lines">
 
 
-30
-31
-32</pre>
+26
+27
+28</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'documented/common/xmlparser.rb', line 30</span>
+      <pre class="code"><span class="info file"># File 'documented/common/xmlparser.rb', line 26</span>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_show_room_id'>show_room_id</span>
   <span class='ivar'>@show_room_id</span>
@@ -6415,12 +6552,12 @@ The caller clears this between fragments.</p>
       <pre class="lines">
 
 
-30
-31
-32</pre>
+26
+27
+28</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'documented/common/xmlparser.rb', line 30</span>
+      <pre class="code"><span class="info file"># File 'documented/common/xmlparser.rb', line 26</span>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_society_task'>society_task</span>
   <span class='ivar'>@society_task</span>
@@ -6456,12 +6593,12 @@ The caller clears this between fragments.</p>
       <pre class="lines">
 
 
-30
-31
-32</pre>
+26
+27
+28</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'documented/common/xmlparser.rb', line 30</span>
+      <pre class="code"><span class="info file"># File 'documented/common/xmlparser.rb', line 26</span>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_spirit'>spirit</span>
   <span class='ivar'>@spirit</span>
@@ -6497,12 +6634,12 @@ The caller clears this between fragments.</p>
       <pre class="lines">
 
 
-30
-31
-32</pre>
+26
+27
+28</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'documented/common/xmlparser.rb', line 30</span>
+      <pre class="code"><span class="info file"># File 'documented/common/xmlparser.rb', line 26</span>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_stamina'>stamina</span>
   <span class='ivar'>@stamina</span>
@@ -6538,12 +6675,12 @@ The caller clears this between fragments.</p>
       <pre class="lines">
 
 
-30
-31
-32</pre>
+26
+27
+28</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'documented/common/xmlparser.rb', line 30</span>
+      <pre class="code"><span class="info file"># File 'documented/common/xmlparser.rb', line 26</span>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_stance_text'>stance_text</span>
   <span class='ivar'>@stance_text</span>
@@ -6579,12 +6716,12 @@ The caller clears this between fragments.</p>
       <pre class="lines">
 
 
-30
-31
-32</pre>
+26
+27
+28</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'documented/common/xmlparser.rb', line 30</span>
+      <pre class="code"><span class="info file"># File 'documented/common/xmlparser.rb', line 26</span>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_stance_value'>stance_value</span>
   <span class='ivar'>@stance_value</span>
@@ -6620,12 +6757,12 @@ The caller clears this between fragments.</p>
       <pre class="lines">
 
 
-30
-31
-32</pre>
+26
+27
+28</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'documented/common/xmlparser.rb', line 30</span>
+      <pre class="code"><span class="info file"># File 'documented/common/xmlparser.rb', line 26</span>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_stow_container_id'>stow_container_id</span>
   <span class='ivar'>@stow_container_id</span>
@@ -6661,12 +6798,12 @@ The caller clears this between fragments.</p>
       <pre class="lines">
 
 
-30
-31
-32</pre>
+26
+27
+28</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'documented/common/xmlparser.rb', line 30</span>
+      <pre class="code"><span class="info file"># File 'documented/common/xmlparser.rb', line 26</span>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_until_next'>until_next</span>
   <span class='ivar'>@until_next</span>
@@ -6722,20 +6859,20 @@ reasoning (min-delay filter, staleness expiry, clock-step guard).</p>
       <pre class="lines">
 
 
-765
-766
-767
-768
-769
-770
-771
-772
-773
-774
-775</pre>
+796
+797
+798
+799
+800
+801
+802
+803
+804
+805
+806</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'documented/common/xmlparser.rb', line 765</span>
+      <pre class="code"><span class="info file"># File 'documented/common/xmlparser.rb', line 796</span>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_accept_server_time_offset_candidate?'>accept_server_time_offset_candidate?</span><span class='lparen'>(</span><span class='id identifier rubyid_candidate'>candidate</span><span class='comma'>,</span> <span class='id identifier rubyid_now'>now</span><span class='comma'>,</span> <span class='id identifier rubyid_mono_now'>mono_now</span><span class='rparen'>)</span>
   <span class='kw'>return</span> <span class='kw'>true</span> <span class='kw'>if</span> <span class='ivar'>@server_time_offset_at</span><span class='period'>.</span><span class='id identifier rubyid_nil?'>nil?</span>
@@ -6777,36 +6914,36 @@ reasoning (min-delay filter, staleness expiry, clock-step guard).</p>
       <pre class="lines">
 
 
-313
-314
-315
-316
-317
-318
-319
-320
-321
-322
-323
-324
-325
-326
-327
-328
-329
-330
-331
-332
-333
-334
-335
-336
-337
 338
-339</pre>
+339
+340
+341
+342
+343
+344
+345
+346
+347
+348
+349
+350
+351
+352
+353
+354
+355
+356
+357
+358
+359
+360
+361
+362
+363
+364</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'documented/common/xmlparser.rb', line 313</span>
+      <pre class="code"><span class="info file"># File 'documented/common/xmlparser.rb', line 338</span>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_active_spells'>active_spells</span>
   <span class='id identifier rubyid_z'>z</span> <span class='op'>=</span> <span class='lbrace'>{</span><span class='rbrace'>}</span>
@@ -6864,12 +7001,12 @@ reasoning (min-delay filter, staleness expiry, clock-step guard).</p>
       <pre class="lines">
 
 
-559
-560
-561</pre>
+591
+592
+593</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'documented/common/xmlparser.rb', line 559</span>
+      <pre class="code"><span class="info file"># File 'documented/common/xmlparser.rb', line 591</span>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_assess_creatures'>assess_creatures</span>
   <span class='ivar'>@assess</span><span class='period'>.</span><span class='id identifier rubyid_reject'>reject</span> <span class='lbrace'>{</span> <span class='op'>|</span><span class='id identifier rubyid_e'><span class='object_link'><a href="../../top-level-namespace.html#e-instance_method" title="#e (method)">e</a></span></span><span class='op'>|</span> <span class='id identifier rubyid_e'><span class='object_link'><a href="../../top-level-namespace.html#e-instance_method" title="#e (method)">e</a></span></span><span class='lbracket'>[</span><span class='symbol'>:self</span><span class='rbracket'>]</span> <span class='op'>||</span> <span class='id identifier rubyid_e'><span class='object_link'><a href="../../top-level-namespace.html#e-instance_method" title="#e (method)">e</a></span></span><span class='lbracket'>[</span><span class='symbol'>:pc</span><span class='rbracket'>]</span> <span class='rbrace'>}</span>
@@ -6907,12 +7044,12 @@ false, so XmlEntities.decode restores the standard entities here.</p>
       <pre class="lines">
 
 
-579
-580
-581</pre>
+611
+612
+613</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'documented/common/xmlparser.rb', line 579</span>
+      <pre class="code"><span class="info file"># File 'documented/common/xmlparser.rb', line 611</span>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_attr'>attr</span><span class='lparen'>(</span><span class='id identifier rubyid_name'>name</span><span class='comma'>,</span> <span class='id identifier rubyid_value'>value</span><span class='rparen'>)</span>
   <span class='ivar'>@sax_attributes</span><span class='lbracket'>[</span><span class='id identifier rubyid_name'>name</span><span class='rbracket'>]</span> <span class='op'>=</span> <span class='const'><span class='object_link'><a href="XmlEntities.html" title="Lich::Common::XmlEntities (module)">XmlEntities</a></span></span><span class='period'>.</span><span class='id identifier rubyid_decode'><span class='object_link'><a href="XmlEntities.html#decode-class_method" title="Lich::Common::XmlEntities.decode (method)">decode</a></span></span><span class='lparen'>(</span><span class='id identifier rubyid_value'>value</span><span class='rparen'>)</span>
@@ -6937,8 +7074,9 @@ false, so XmlEntities.decode restores the standard entities here.</p>
   <strong>This method is part of a private API.</strong>
   You should avoid using this method if possible, as it may be removed or be changed in the future.
 </p>
-<p class="note returns_void">This method returns an undefined value.</p><p>Ox SAX callback: signals that all attributes for the current element have been set.</p>
-<p>Fires <span class='object_link'><a href="#tag_start-instance_method" title="Lich::Common::XMLParser#tag_start (method)">#tag_start</a></span> with the accumulated element name and attributes hash.</p>
+<p class="note returns_void">This method returns an undefined value.</p><p>Ox SAX callback: signals that all attributes for the current element have been read.</p>
+<p>Flushes accumulated @sax_attributes to tag_start (emulating REXML's single
+tag_start(name, hash) call). Attributes are decoded before this callback.</p>
 
   </div>
 </div>
@@ -6951,12 +7089,12 @@ false, so XmlEntities.decode restores the standard entities here.</p>
       <pre class="lines">
 
 
-589
-590
-591</pre>
+622
+623
+624</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'documented/common/xmlparser.rb', line 589</span>
+      <pre class="code"><span class="info file"># File 'documented/common/xmlparser.rb', line 622</span>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_attrs_done'>attrs_done</span>
   <span class='id identifier rubyid_tag_start'>tag_start</span><span class='lparen'>(</span><span class='ivar'>@sax_element</span><span class='comma'>,</span> <span class='ivar'>@sax_attributes</span><span class='rparen'>)</span>
@@ -6990,12 +7128,12 @@ false, so XmlEntities.decode restores the standard entities here.</p>
       <pre class="lines">
 
 
-605
-606
-607</pre>
+638
+639
+640</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'documented/common/xmlparser.rb', line 605</span>
+      <pre class="code"><span class="info file"># File 'documented/common/xmlparser.rb', line 638</span>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_cdata'>cdata</span><span class='lparen'>(</span><span class='id identifier rubyid_value'>value</span><span class='rparen'>)</span>
   <span class='id identifier rubyid_text'>text</span><span class='lparen'>(</span><span class='id identifier rubyid_value'>value</span><span class='rparen'>)</span>
@@ -7020,8 +7158,8 @@ false, so XmlEntities.decode restores the standard entities here.</p>
   <strong>This method is part of a private API.</strong>
   You should avoid using this method if possible, as it may be removed or be changed in the future.
 </p>
-<p class="note returns_void">This method returns an undefined value.</p><p>Ox SAX callback: signals the close of an XML element.</p>
-<p>Routes to <span class='object_link'><a href="#tag_end-instance_method" title="Lich::Common::XMLParser#tag_end (method)">#tag_end</a></span> to handle the element's close and update parser state.</p>
+<p class="note returns_void">This method returns an undefined value.</p><p>Ox SAX callback: signals the end of an XML element.</p>
+<p>Delegates to tag_end for cleanup and state finalization.</p>
 
   </div>
 </div>
@@ -7039,7 +7177,7 @@ false, so XmlEntities.decode restores the standard entities here.</p>
       
       
         &mdash;
-        <div class='inline'><p>the element name</p></div>
+        <div class='inline'><p>the closing element name</p></div>
       
     </li>
   
@@ -7052,12 +7190,12 @@ false, so XmlEntities.decode restores the standard entities here.</p>
       <pre class="lines">
 
 
-600
-601
-602</pre>
+633
+634
+635</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'documented/common/xmlparser.rb', line 600</span>
+      <pre class="code"><span class="info file"># File 'documented/common/xmlparser.rb', line 633</span>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_end_element'>end_element</span><span class='lparen'>(</span><span class='id identifier rubyid_name'>name</span><span class='rparen'>)</span>
   <span class='id identifier rubyid_tag_end'>tag_end</span><span class='lparen'>(</span><span class='id identifier rubyid_name'>name</span><span class='rparen'>)</span>
@@ -7082,12 +7220,10 @@ false, so XmlEntities.decode restores the standard entities here.</p>
   <strong>This method is part of a private API.</strong>
   You should avoid using this method if possible, as it may be removed or be changed in the future.
 </p>
-<p class="note returns_void">This method returns an undefined value.</p><p>Ox SAX callback: reports a parse error.</p>
-<p>Collects malformed-XML messages from Ox into <span class='object_link'><a href="#sax_parse_errors-instance_method" title="Lich::Common::XMLParser#sax_parse_errors (method)">#sax_parse_errors</a></span>. Unlike
-raising, Ox auto-balances and keeps parsing after an error, allowing recovery
-from truncated fragments. Game.process_xml_data inspects this array to
-distinguish almost-XML (a kept truncated read) from a genuinely desynced
-fragment.</p>
+<p class="note returns_void">This method returns an undefined value.</p><p>Ox SAX callback: records a parse error without raising.</p>
+<p>Ox auto-balances malformed XML and continues parsing; errors are collected
+here so the caller can distinguish routine truncation from genuine desync.
+Used by Game.process_xml_data to decide whether to discard a fragment.</p>
 
   </div>
 </div>
@@ -7105,7 +7241,7 @@ fragment.</p>
       
       
         &mdash;
-        <div class='inline'><p>the error message from Ox</p></div>
+        <div class='inline'><p>the error description</p></div>
       
     </li>
   
@@ -7119,7 +7255,7 @@ fragment.</p>
       
       
         &mdash;
-        <div class='inline'><p>the line number where the error occurred</p></div>
+        <div class='inline'><p>line number in the XML</p></div>
       
     </li>
   
@@ -7133,7 +7269,7 @@ fragment.</p>
       
       
         &mdash;
-        <div class='inline'><p>the column number where the error occurred</p></div>
+        <div class='inline'><p>column number in the XML</p></div>
       
     </li>
   
@@ -7146,12 +7282,12 @@ fragment.</p>
       <pre class="lines">
 
 
-738
-739
-740</pre>
+769
+770
+771</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'documented/common/xmlparser.rb', line 738</span>
+      <pre class="code"><span class="info file"># File 'documented/common/xmlparser.rb', line 769</span>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_error'>error</span><span class='lparen'>(</span><span class='id identifier rubyid_message'>message</span><span class='comma'>,</span> <span class='id identifier rubyid_line'>line</span><span class='comma'>,</span> <span class='id identifier rubyid_column'>column</span><span class='rparen'>)</span>
   <span class='ivar'>@sax_parse_errors</span> <span class='op'>&lt;&lt;</span> <span class='tstring'><span class='tstring_beg'>&quot;</span><span class='embexpr_beg'>#{</span><span class='id identifier rubyid_message'>message</span><span class='embexpr_end'>}</span><span class='tstring_content'> (line </span><span class='embexpr_beg'>#{</span><span class='id identifier rubyid_line'>line</span><span class='embexpr_end'>}</span><span class='tstring_content'>, column </span><span class='embexpr_beg'>#{</span><span class='id identifier rubyid_column'>column</span><span class='embexpr_end'>}</span><span class='tstring_content'>)</span><span class='tstring_end'>&quot;</span></span>
@@ -7172,20 +7308,23 @@ fragment.</p>
   
 </h3><div class="docstring">
   <div class="discussion">
-    <p class="note private">
-  <strong>This method is part of a private API.</strong>
-  You should avoid using this method if possible, as it may be removed or be changed in the future.
-</p>
-<p class="note returns_void">This method returns an undefined value.</p><p>Builds the GSL-format scar bitmask and stores it in #@scar_gsl.</p>
-<p>Encodes the 14 body parts' scar levels (0-3 each, 2 bits per part) as a
-30-bit binary string for the Wizard FE's GSL protocol, in the same order as
-<span class='object_link'><a href="#make_wound_gsl-instance_method" title="Lich::Common::XMLParser#make_wound_gsl (method)">#make_wound_gsl</a></span>. Called whenever the injuries change or the FE connects
-to sync state.</p>
+    <p class="note returns_void">This method returns an undefined value.</p><p>Encodes current scar injuries as a binary GSL (old GSL tag format) string.</p>
+<p>Packs 14 body-part scar levels (nsys, leftEye, rightEye, back, abdomen, chest,
+leftHand, rightHand, leftLeg, rightLeg, leftArm, rightArm, neck, head) into a
+single binary representation for compatibility with legacy front-end clients.
+Updates @scar_gsl in place.</p>
 
   </div>
 </div>
 <div class="tags">
   
+
+  <p class="tag_title">See Also:</p>
+  <ul class="see">
+    
+      <li><span class='object_link'><a href="#make_wound_gsl-instance_method" title="Lich::Common::XMLParser#make_wound_gsl (method)">#make_wound_gsl</a></span></li>
+    
+  </ul>
 
 </div><table class="source_code">
   <tr>
@@ -7193,12 +7332,12 @@ to sync state.</p>
       <pre class="lines">
 
 
-423
-424
-425</pre>
+447
+448
+449</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'documented/common/xmlparser.rb', line 423</span>
+      <pre class="code"><span class="info file"># File 'documented/common/xmlparser.rb', line 447</span>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_make_scar_gsl'>make_scar_gsl</span>
   <span class='ivar'>@scar_gsl</span> <span class='op'>=</span> <span class='id identifier rubyid_sprintf'>sprintf</span><span class='lparen'>(</span><span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>0b0%02b%02b%02b%02b%02b%02b%02b%02b%02b%02b%02b%02b%02b%02b</span><span class='tstring_end'>&quot;</span></span><span class='comma'>,</span> <span class='ivar'>@injuries</span><span class='lbracket'>[</span><span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_content'>nsys</span><span class='tstring_end'>&#39;</span></span><span class='rbracket'>]</span><span class='lbracket'>[</span><span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_content'>scar</span><span class='tstring_end'>&#39;</span></span><span class='rbracket'>]</span><span class='comma'>,</span> <span class='ivar'>@injuries</span><span class='lbracket'>[</span><span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_content'>leftEye</span><span class='tstring_end'>&#39;</span></span><span class='rbracket'>]</span><span class='lbracket'>[</span><span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_content'>scar</span><span class='tstring_end'>&#39;</span></span><span class='rbracket'>]</span><span class='comma'>,</span> <span class='ivar'>@injuries</span><span class='lbracket'>[</span><span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_content'>rightEye</span><span class='tstring_end'>&#39;</span></span><span class='rbracket'>]</span><span class='lbracket'>[</span><span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_content'>scar</span><span class='tstring_end'>&#39;</span></span><span class='rbracket'>]</span><span class='comma'>,</span> <span class='ivar'>@injuries</span><span class='lbracket'>[</span><span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_content'>back</span><span class='tstring_end'>&#39;</span></span><span class='rbracket'>]</span><span class='lbracket'>[</span><span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_content'>scar</span><span class='tstring_end'>&#39;</span></span><span class='rbracket'>]</span><span class='comma'>,</span> <span class='ivar'>@injuries</span><span class='lbracket'>[</span><span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_content'>abdomen</span><span class='tstring_end'>&#39;</span></span><span class='rbracket'>]</span><span class='lbracket'>[</span><span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_content'>scar</span><span class='tstring_end'>&#39;</span></span><span class='rbracket'>]</span><span class='comma'>,</span> <span class='ivar'>@injuries</span><span class='lbracket'>[</span><span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_content'>chest</span><span class='tstring_end'>&#39;</span></span><span class='rbracket'>]</span><span class='lbracket'>[</span><span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_content'>scar</span><span class='tstring_end'>&#39;</span></span><span class='rbracket'>]</span><span class='comma'>,</span> <span class='ivar'>@injuries</span><span class='lbracket'>[</span><span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_content'>leftHand</span><span class='tstring_end'>&#39;</span></span><span class='rbracket'>]</span><span class='lbracket'>[</span><span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_content'>scar</span><span class='tstring_end'>&#39;</span></span><span class='rbracket'>]</span><span class='comma'>,</span> <span class='ivar'>@injuries</span><span class='lbracket'>[</span><span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_content'>rightHand</span><span class='tstring_end'>&#39;</span></span><span class='rbracket'>]</span><span class='lbracket'>[</span><span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_content'>scar</span><span class='tstring_end'>&#39;</span></span><span class='rbracket'>]</span><span class='comma'>,</span> <span class='ivar'>@injuries</span><span class='lbracket'>[</span><span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_content'>leftLeg</span><span class='tstring_end'>&#39;</span></span><span class='rbracket'>]</span><span class='lbracket'>[</span><span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_content'>scar</span><span class='tstring_end'>&#39;</span></span><span class='rbracket'>]</span><span class='comma'>,</span> <span class='ivar'>@injuries</span><span class='lbracket'>[</span><span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_content'>rightLeg</span><span class='tstring_end'>&#39;</span></span><span class='rbracket'>]</span><span class='lbracket'>[</span><span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_content'>scar</span><span class='tstring_end'>&#39;</span></span><span class='rbracket'>]</span><span class='comma'>,</span> <span class='ivar'>@injuries</span><span class='lbracket'>[</span><span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_content'>leftArm</span><span class='tstring_end'>&#39;</span></span><span class='rbracket'>]</span><span class='lbracket'>[</span><span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_content'>scar</span><span class='tstring_end'>&#39;</span></span><span class='rbracket'>]</span><span class='comma'>,</span> <span class='ivar'>@injuries</span><span class='lbracket'>[</span><span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_content'>rightArm</span><span class='tstring_end'>&#39;</span></span><span class='rbracket'>]</span><span class='lbracket'>[</span><span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_content'>scar</span><span class='tstring_end'>&#39;</span></span><span class='rbracket'>]</span><span class='comma'>,</span> <span class='ivar'>@injuries</span><span class='lbracket'>[</span><span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_content'>neck</span><span class='tstring_end'>&#39;</span></span><span class='rbracket'>]</span><span class='lbracket'>[</span><span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_content'>scar</span><span class='tstring_end'>&#39;</span></span><span class='rbracket'>]</span><span class='comma'>,</span> <span class='ivar'>@injuries</span><span class='lbracket'>[</span><span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_content'>head</span><span class='tstring_end'>&#39;</span></span><span class='rbracket'>]</span><span class='lbracket'>[</span><span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_content'>scar</span><span class='tstring_end'>&#39;</span></span><span class='rbracket'>]</span><span class='rparen'>)</span>
@@ -7219,21 +7358,23 @@ to sync state.</p>
   
 </h3><div class="docstring">
   <div class="discussion">
-    <p class="note private">
-  <strong>This method is part of a private API.</strong>
-  You should avoid using this method if possible, as it may be removed or be changed in the future.
-</p>
-<p class="note returns_void">This method returns an undefined value.</p><p>Builds the GSL-format wound bitmask and stores it in #@wound_gsl.</p>
-<p>Encodes the 14 body parts' wound levels (0-3 each, 2 bits per part) as a
-30-bit binary string for the Wizard FE's GSL protocol. Order: nsys, leftEye,
-rightEye, back, abdomen, chest, leftHand, rightHand, leftLeg, rightLeg,
-leftArm, rightArm, neck, head. Called whenever the injuries change or the
-FE connects to sync state.</p>
+    <p class="note returns_void">This method returns an undefined value.</p><p>Encodes current wound injuries as a binary GSL (old GSL tag format) string.</p>
+<p>Packs 14 body-part wound levels (nsys, leftEye, rightEye, back, abdomen, chest,
+leftHand, rightHand, leftLeg, rightLeg, leftArm, rightArm, neck, head) into a
+single binary representation for compatibility with legacy front-end clients.
+Updates @wound_gsl in place.</p>
 
   </div>
 </div>
 <div class="tags">
   
+
+  <p class="tag_title">See Also:</p>
+  <ul class="see">
+    
+      <li><span class='object_link'><a href="#make_scar_gsl-instance_method" title="Lich::Common::XMLParser#make_scar_gsl (method)">#make_scar_gsl</a></span></li>
+    
+  </ul>
 
 </div><table class="source_code">
   <tr>
@@ -7241,12 +7382,12 @@ FE connects to sync state.</p>
       <pre class="lines">
 
 
-410
-411
-412</pre>
+434
+435
+436</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'documented/common/xmlparser.rb', line 410</span>
+      <pre class="code"><span class="info file"># File 'documented/common/xmlparser.rb', line 434</span>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_make_wound_gsl'>make_wound_gsl</span>
   <span class='ivar'>@wound_gsl</span> <span class='op'>=</span> <span class='id identifier rubyid_sprintf'>sprintf</span><span class='lparen'>(</span><span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>0b0%02b%02b%02b%02b%02b%02b%02b%02b%02b%02b%02b%02b%02b%02b</span><span class='tstring_end'>&quot;</span></span><span class='comma'>,</span> <span class='ivar'>@injuries</span><span class='lbracket'>[</span><span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_content'>nsys</span><span class='tstring_end'>&#39;</span></span><span class='rbracket'>]</span><span class='lbracket'>[</span><span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_content'>wound</span><span class='tstring_end'>&#39;</span></span><span class='rbracket'>]</span><span class='comma'>,</span> <span class='ivar'>@injuries</span><span class='lbracket'>[</span><span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_content'>leftEye</span><span class='tstring_end'>&#39;</span></span><span class='rbracket'>]</span><span class='lbracket'>[</span><span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_content'>wound</span><span class='tstring_end'>&#39;</span></span><span class='rbracket'>]</span><span class='comma'>,</span> <span class='ivar'>@injuries</span><span class='lbracket'>[</span><span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_content'>rightEye</span><span class='tstring_end'>&#39;</span></span><span class='rbracket'>]</span><span class='lbracket'>[</span><span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_content'>wound</span><span class='tstring_end'>&#39;</span></span><span class='rbracket'>]</span><span class='comma'>,</span> <span class='ivar'>@injuries</span><span class='lbracket'>[</span><span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_content'>back</span><span class='tstring_end'>&#39;</span></span><span class='rbracket'>]</span><span class='lbracket'>[</span><span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_content'>wound</span><span class='tstring_end'>&#39;</span></span><span class='rbracket'>]</span><span class='comma'>,</span> <span class='ivar'>@injuries</span><span class='lbracket'>[</span><span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_content'>abdomen</span><span class='tstring_end'>&#39;</span></span><span class='rbracket'>]</span><span class='lbracket'>[</span><span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_content'>wound</span><span class='tstring_end'>&#39;</span></span><span class='rbracket'>]</span><span class='comma'>,</span> <span class='ivar'>@injuries</span><span class='lbracket'>[</span><span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_content'>chest</span><span class='tstring_end'>&#39;</span></span><span class='rbracket'>]</span><span class='lbracket'>[</span><span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_content'>wound</span><span class='tstring_end'>&#39;</span></span><span class='rbracket'>]</span><span class='comma'>,</span> <span class='ivar'>@injuries</span><span class='lbracket'>[</span><span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_content'>leftHand</span><span class='tstring_end'>&#39;</span></span><span class='rbracket'>]</span><span class='lbracket'>[</span><span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_content'>wound</span><span class='tstring_end'>&#39;</span></span><span class='rbracket'>]</span><span class='comma'>,</span> <span class='ivar'>@injuries</span><span class='lbracket'>[</span><span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_content'>rightHand</span><span class='tstring_end'>&#39;</span></span><span class='rbracket'>]</span><span class='lbracket'>[</span><span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_content'>wound</span><span class='tstring_end'>&#39;</span></span><span class='rbracket'>]</span><span class='comma'>,</span> <span class='ivar'>@injuries</span><span class='lbracket'>[</span><span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_content'>leftLeg</span><span class='tstring_end'>&#39;</span></span><span class='rbracket'>]</span><span class='lbracket'>[</span><span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_content'>wound</span><span class='tstring_end'>&#39;</span></span><span class='rbracket'>]</span><span class='comma'>,</span> <span class='ivar'>@injuries</span><span class='lbracket'>[</span><span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_content'>rightLeg</span><span class='tstring_end'>&#39;</span></span><span class='rbracket'>]</span><span class='lbracket'>[</span><span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_content'>wound</span><span class='tstring_end'>&#39;</span></span><span class='rbracket'>]</span><span class='comma'>,</span> <span class='ivar'>@injuries</span><span class='lbracket'>[</span><span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_content'>leftArm</span><span class='tstring_end'>&#39;</span></span><span class='rbracket'>]</span><span class='lbracket'>[</span><span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_content'>wound</span><span class='tstring_end'>&#39;</span></span><span class='rbracket'>]</span><span class='comma'>,</span> <span class='ivar'>@injuries</span><span class='lbracket'>[</span><span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_content'>rightArm</span><span class='tstring_end'>&#39;</span></span><span class='rbracket'>]</span><span class='lbracket'>[</span><span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_content'>wound</span><span class='tstring_end'>&#39;</span></span><span class='rbracket'>]</span><span class='comma'>,</span> <span class='ivar'>@injuries</span><span class='lbracket'>[</span><span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_content'>neck</span><span class='tstring_end'>&#39;</span></span><span class='rbracket'>]</span><span class='lbracket'>[</span><span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_content'>wound</span><span class='tstring_end'>&#39;</span></span><span class='rbracket'>]</span><span class='comma'>,</span> <span class='ivar'>@injuries</span><span class='lbracket'>[</span><span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_content'>head</span><span class='tstring_end'>&#39;</span></span><span class='rbracket'>]</span><span class='lbracket'>[</span><span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_content'>wound</span><span class='tstring_end'>&#39;</span></span><span class='rbracket'>]</span><span class='rparen'>)</span>
@@ -7289,38 +7430,6 @@ Returns a Hash, or nil for the header / unparseable lines.</p>
       <pre class="lines">
 
 
-505
-506
-507
-508
-509
-510
-511
-512
-513
-514
-515
-516
-517
-518
-519
-520
-521
-522
-523
-524
-525
-526
-527
-528
-529
-530
-531
-532
-533
-534
-535
-536
 537
 538
 539
@@ -7340,10 +7449,42 @@ Returns a Hash, or nil for the header / unparseable lines.</p>
 553
 554
 555
-556</pre>
+556
+557
+558
+559
+560
+561
+562
+563
+564
+565
+566
+567
+568
+569
+570
+571
+572
+573
+574
+575
+576
+577
+578
+579
+580
+581
+582
+583
+584
+585
+586
+587
+588</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'documented/common/xmlparser.rb', line 505</span>
+      <pre class="code"><span class="info file"># File 'documented/common/xmlparser.rb', line 537</span>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_parse_assess_line'>parse_assess_line</span><span class='lparen'>(</span><span class='id identifier rubyid_text'>text</span><span class='comma'>,</span> <span class='id identifier rubyid_ids'>ids</span><span class='comma'>,</span> <span class='id identifier rubyid_link_nouns'>link_nouns</span> <span class='op'>=</span> <span class='lbrace'>{</span><span class='rbrace'>}</span><span class='rparen'>)</span>
   <span class='id identifier rubyid_text'>text</span> <span class='op'>=</span> <span class='id identifier rubyid_text'>text</span><span class='period'>.</span><span class='id identifier rubyid_to_s'>to_s</span><span class='period'>.</span><span class='id identifier rubyid_strip'>strip</span>
@@ -7413,25 +7554,26 @@ Returns a Hash, or nil for the header / unparseable lines.</p>
   
 </h3><div class="docstring">
   <div class="discussion">
-    <p class="note private">
-  <strong>This method is part of a private API.</strong>
-  You should avoid using this method if possible, as it may be removed or be changed in the future.
-</p>
-
-  <div class="note notetag">
-    <strong>Note:</strong>
-    <div class='inline'><p>Used internally by the <span class='object_link'><a href="#dialogs-instance_method" title="Lich::Common::XMLParser#dialogs (method)">#dialogs</a></span> effect tracking (GemStone only).</p></div>
-  </div>
-
-<p class="note returns_void">This method returns an undefined value.</p><p>Parses a psm 3.0 progressBar into the <span class='object_link'><a href="#dialogs-instance_method" title="Lich::Common::XMLParser#dialogs (method)">#dialogs</a></span> effect tracker.</p>
-<p>Stores an effect by both its string name and numeric id, with an expiry time.
-&quot;Indefinite&quot; effects are set to expire in <span class='object_link'><a href="#DECADE-constant" title="Lich::Common::XMLParser::DECADE (constant)">DECADE</a></span> seconds. Timed effects are
-parsed from HH:MM:SS format. Used for Buffs, Active Spells, Debuffs, and Cooldowns.</p>
+    <p class="note returns_void">This method returns an undefined value.</p><p>Parses a PSM 3.0 progress bar element and stores the effect duration.</p>
+<p>Extracts effect name and remaining time from progressBar attributes, handling
+indefinite effects, old-format percentage/roisan/anlaen durations, and special
+cases like Stellar Collector. Stores both name and id keys in @<a href="kind">dialogs</a>
+so effects remain retrievable by either. The @dialog_<a href="kind">names</a> map is kept
+separately to preserve duplicate names (e.g. two Sword Hymn buffs).</p>
 
   </div>
 </div>
 <div class="tags">
-  <p class="tag_title">Parameters:</p>
+  
+  <div class="examples">
+    <h4 class="tag_title">Examples:</h4>
+    
+      
+      <pre class="example code"><code><span class='id identifier rubyid_parse_psm3_progressbar'>parse_psm3_progressbar</span><span class='lparen'>(</span><span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>Active Spells</span><span class='tstring_end'>&quot;</span></span><span class='comma'>,</span> <span class='lbrace'>{</span><span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>id</span><span class='tstring_end'>&quot;</span></span> <span class='op'>=&gt;</span> <span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>1</span><span class='tstring_end'>&quot;</span></span><span class='comma'>,</span> <span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>text</span><span class='tstring_end'>&quot;</span></span> <span class='op'>=&gt;</span> <span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>Cure Disease</span><span class='tstring_end'>&quot;</span></span><span class='comma'>,</span> <span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>time</span><span class='tstring_end'>&quot;</span></span> <span class='op'>=&gt;</span> <span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>2:45:30</span><span class='tstring_end'>&quot;</span></span><span class='rbrace'>}</span><span class='rparen'>)</span>
+<span class='comment'># stores Time.now + 9930 seconds as @dialogs[&quot;Active Spells&quot;][&quot;Cure Disease&quot;]</span></code></pre>
+    
+  </div>
+<p class="tag_title">Parameters:</p>
 <ul class="param">
   
     <li>
@@ -7444,7 +7586,7 @@ parsed from HH:MM:SS format. Used for Buffs, Active Spells, Debuffs, and Cooldow
       
       
         &mdash;
-        <div class='inline'><p>the dialog id (&quot;Buffs&quot;, &quot;Active Spells&quot;, etc.)</p></div>
+        <div class='inline'><p>dialog category: &quot;Active Spells&quot;, &quot;Buffs&quot;, &quot;Cooldowns&quot;, or &quot;Debuffs&quot;</p></div>
       
     </li>
   
@@ -7458,7 +7600,7 @@ parsed from HH:MM:SS format. Used for Buffs, Active Spells, Debuffs, and Cooldow
       
       
         &mdash;
-        <div class='inline'><p>the progressBar attributes; requires &quot;id&quot;, &quot;text&quot;, and &quot;time&quot;</p></div>
+        <div class='inline'><p>element attributes: id (integer), text (effect name), time (duration string)</p></div>
       
     </li>
   
@@ -7471,22 +7613,23 @@ parsed from HH:MM:SS format. Used for Buffs, Active Spells, Debuffs, and Cooldow
       <pre class="lines">
 
 
-462
-463
-464
-465
-466
-467
-468
-469
-470
-471
-472
-473
-474</pre>
+491
+492
+493
+494
+495
+496
+497
+498
+499
+500
+501
+502
+503
+504</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'documented/common/xmlparser.rb', line 462</span>
+      <pre class="code"><span class="info file"># File 'documented/common/xmlparser.rb', line 491</span>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_parse_psm3_progressbar'>parse_psm3_progressbar</span><span class='lparen'>(</span><span class='id identifier rubyid_kind'>kind</span><span class='comma'>,</span> <span class='id identifier rubyid_attributes'>attributes</span><span class='rparen'>)</span>
   <span class='ivar'>@dialogs</span><span class='lbracket'>[</span><span class='id identifier rubyid_kind'>kind</span><span class='rbracket'>]</span> <span class='op'>||=</span> <span class='lbrace'>{</span><span class='rbrace'>}</span>
@@ -7494,6 +7637,7 @@ parsed from HH:MM:SS format. Used for Buffs, Active Spells, Debuffs, and Cooldow
   <span class='id identifier rubyid_name'>name</span> <span class='op'>=</span> <span class='id identifier rubyid_attributes'>attributes</span><span class='lbracket'>[</span><span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>text</span><span class='tstring_end'>&quot;</span></span><span class='rbracket'>]</span>
   <span class='id identifier rubyid_value'>value</span> <span class='op'>=</span> <span class='id identifier rubyid_attributes'>attributes</span><span class='lbracket'>[</span><span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>time</span><span class='tstring_end'>&quot;</span></span><span class='rbracket'>]</span>
   <span class='kw'>return</span> <span class='kw'>unless</span> <span class='id identifier rubyid_name'>name</span> <span class='op'>&amp;&amp;</span> <span class='id identifier rubyid_value'>value</span>
+  <span class='lparen'>(</span><span class='ivar'>@dialog_names</span><span class='lbracket'>[</span><span class='id identifier rubyid_kind'>kind</span><span class='rbracket'>]</span> <span class='op'>||=</span> <span class='lbrace'>{</span><span class='rbrace'>}</span><span class='rparen'>)</span><span class='lbracket'>[</span><span class='id identifier rubyid_id'>id</span><span class='rbracket'>]</span> <span class='op'>=</span> <span class='id identifier rubyid_name'>name</span>
   <span class='comment'># set the expiry for a decade for infinite duration effects
 </span>  <span class='kw'>return</span> <span class='ivar'>@dialogs</span><span class='lbracket'>[</span><span class='id identifier rubyid_kind'>kind</span><span class='rbracket'>]</span><span class='lbracket'>[</span><span class='id identifier rubyid_name'>name</span><span class='rbracket'>]</span> <span class='op'>=</span> <span class='ivar'>@dialogs</span><span class='lbracket'>[</span><span class='id identifier rubyid_kind'>kind</span><span class='rbracket'>]</span><span class='lbracket'>[</span><span class='id identifier rubyid_id'>id</span><span class='rbracket'>]</span> <span class='op'>=</span> <span class='const'>Time</span><span class='period'>.</span><span class='id identifier rubyid_now'>now</span> <span class='op'>+</span> <span class='const'><span class='object_link'><a href="#DECADE-constant" title="Lich::Common::XMLParser::DECADE (constant)">DECADE</a></span></span> <span class='kw'>if</span> <span class='id identifier rubyid_value'>value</span><span class='period'>.</span><span class='id identifier rubyid_downcase'>downcase</span><span class='period'>.</span><span class='id identifier rubyid_eql?'>eql?</span><span class='lparen'>(</span><span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>indefinite</span><span class='tstring_end'>&quot;</span></span><span class='rparen'>)</span>
 
@@ -7541,16 +7685,16 @@ returns nil for any other caller, by design - see games.rb).</p>
       <pre class="lines">
 
 
-754
-755
-756
-757
-758
-759
-760</pre>
+785
+786
+787
+788
+789
+790
+791</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'documented/common/xmlparser.rb', line 754</span>
+      <pre class="code"><span class="info file"># File 'documented/common/xmlparser.rb', line 785</span>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_prompt_ingress_clocks'>prompt_ingress_clocks</span>
   <span class='id identifier rubyid_ingress_mono'>ingress_mono</span> <span class='op'>=</span> <span class='kw'>defined?</span><span class='lparen'>(</span><span class='const'>Game</span><span class='rparen'>)</span> <span class='op'>&amp;&amp;</span> <span class='const'>Game</span><span class='period'>.</span><span class='id identifier rubyid_respond_to?'>respond_to?</span><span class='lparen'>(</span><span class='symbol'>:current_ingress_time</span><span class='rparen'>)</span> <span class='op'>?</span> <span class='const'>Game</span><span class='period'>.</span><span class='id identifier rubyid_current_ingress_time'>current_ingress_time</span> <span class='op'>:</span> <span class='kw'>nil</span>
@@ -7579,12 +7723,11 @@ returns nil for any other caller, by design - see games.rb).</p>
   <strong>This method is part of a private API.</strong>
   You should avoid using this method if possible, as it may be removed or be changed in the future.
 </p>
-<p class="note returns_void">This method returns an undefined value.</p><p>Drops parse state accumulated mid-fragment (incomplete tag trees, staged data).</p>
-<p>Called after a malformed/truncated XML fragment or by the parser when an
-exception occurs. Clears the tag stack, disables any in-flight <span class='object_link'><a href="GameObj.html" title="Lich::Common::GameObj (class)">GameObj</a></span> refreshes
-(worn inventory, container fills), and drops cached state (creature status flags,
-room creature/mount tracking, DR name-id pairings). Does NOT reset character
-attributes (health, mana, etc.) or previously-published <span class='object_link'><a href="GameObj.html" title="Lich::Common::GameObj (class)">GameObj</a></span> snapshots.</p>
+<p class="note returns_void">This method returns an undefined value.</p><p>Clears transient parser state after a malformed or incomplete XML fragment.</p>
+<p>Discards in-flight container refreshes, staged inventory commits, and creature
+status caches. The session's stream feature flags and learned stow container ID
+are preserved; a mid-stream desync does not change the dialect. Called internally
+on parse errors and after prompt to prepare for the next fragment.</p>
 
   </div>
 </div>
@@ -7597,39 +7740,39 @@ attributes (health, mana, etc.) or previously-published <span class='object_link
       <pre class="lines">
 
 
-351
-352
-353
-354
-355
-356
-357
-358
-359
-360
-361
-362
-363
-364
-365
-366
-367
-368
-369
-370
-371
-372
-373
-374
 375
 376
 377
 378
 379
-380</pre>
+380
+381
+382
+383
+384
+385
+386
+387
+388
+389
+390
+391
+392
+393
+394
+395
+396
+397
+398
+399
+400
+401
+402
+403
+404</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'documented/common/xmlparser.rb', line 351</span>
+      <pre class="code"><span class="info file"># File 'documented/common/xmlparser.rb', line 375</span>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_reset'>reset</span>
   <span class='ivar'>@active_tags</span> <span class='op'>=</span> <span class='const'>Array</span><span class='period'>.</span><span class='id identifier rubyid_new'>new</span>
@@ -7677,11 +7820,10 @@ attributes (health, mana, etc.) or previously-published <span class='object_link
   
 </h3><div class="docstring">
   <div class="discussion">
-    <p>Returns true when it is safe for a script to inject game commands.</p>
-<p>On DragonRealms, returns false while a stream is open (<span class='object_link'><a href="#in_stream-instance_method" title="Lich::Common::XMLParser#in_stream (method)">#in_stream</a></span>), bold
-text is active, or styled text is pending (which may precede more output).
-On GemStone, always returns true. Commands injected during an open stream or
-mid-render can corrupt output parsing.</p>
+    <p>Whether the game is in a stable state for input commands.</p>
+<p>DragonRealms: returns false while a stream is open, bold text is active, or
+a style block is pending. GemStone: always true (no such constraints).
+Scripts poll this before sending commands to avoid desync.</p>
 
   </div>
 </div>
@@ -7691,7 +7833,9 @@ mid-render can corrupt output parsing.</p>
     <h4 class="tag_title">Examples:</h4>
     
       
-      <pre class="example code"><code><span class='id identifier rubyid_pause'><span class='object_link'><a href="../../top-level-namespace.html#pause-instance_method" title="#pause (method)">pause</a></span></span> <span class='kw'>until</span> <span class='id identifier rubyid_safe_to_respond?'>safe_to_respond?</span> <span class='kw'>if</span> <span class='const'>XMLData</span><span class='period'>.</span><span class='id identifier rubyid_game'>game</span> <span class='op'>=~</span> <span class='tstring'><span class='regexp_beg'>/</span><span class='tstring_content'>^DR</span><span class='regexp_end'>/</span></span></code></pre>
+      <pre class="example code"><code><span class='kw'>if</span> <span class='id identifier rubyid_parser'>parser</span><span class='period'>.</span><span class='id identifier rubyid_safe_to_respond?'>safe_to_respond?</span>
+  <span class='id identifier rubyid_respond'><span class='object_link'><a href="../../top-level-namespace.html#respond-instance_method" title="#respond (method)">respond</a></span></span> <span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>cast spellname</span><span class='tstring_end'>&quot;</span></span>
+<span class='kw'>end</span></code></pre>
     
   </div>
 
@@ -7706,7 +7850,7 @@ mid-render can corrupt output parsing.</p>
       
       
         &mdash;
-        <div class='inline'><p>true if it is safe to send commands now</p></div>
+        <div class='inline'><p>true if input is safe, false otherwise</p></div>
       
     </li>
   
@@ -7718,16 +7862,16 @@ mid-render can corrupt output parsing.</p>
       <pre class="lines">
 
 
-392
-393
-394
-395
-396
-397
-398</pre>
+417
+418
+419
+420
+421
+422
+423</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'documented/common/xmlparser.rb', line 392</span>
+      <pre class="code"><span class="info file"># File 'documented/common/xmlparser.rb', line 417</span>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_safe_to_respond?'>safe_to_respond?</span>
   <span class='kw'>if</span> <span class='ivar'>@game</span> <span class='op'>=~</span> <span class='tstring'><span class='regexp_beg'>/</span><span class='tstring_content'>^DR</span><span class='regexp_end'>/</span></span>
@@ -7765,19 +7909,19 @@ mid-render can corrupt output parsing.</p>
       <pre class="lines">
 
 
-1862
-1863
-1864
-1865
-1866
-1867
-1868
-1869
-1870
-1871</pre>
+1889
+1890
+1891
+1892
+1893
+1894
+1895
+1896
+1897
+1898</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'documented/common/xmlparser.rb', line 1862</span>
+      <pre class="code"><span class="info file"># File 'documented/common/xmlparser.rb', line 1889</span>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_spellfront'>spellfront</span>
   <span class='kw'>if</span> <span class='lparen'>(</span><span class='const'>Time</span><span class='period'>.</span><span class='id identifier rubyid_now'>now</span><span class='period'>.</span><span class='id identifier rubyid_to_i'>to_i</span> <span class='op'>-</span> <span class='cvar'>@@warned_deprecated_spellfront</span><span class='rparen'>)</span> <span class='op'>&gt;</span> <span class='int'>300</span>
@@ -7823,13 +7967,13 @@ content is tagged with that encoding; names are ASCII.</p>
       <pre class="lines">
 
 
-569
-570
-571
-572</pre>
+601
+602
+603
+604</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'documented/common/xmlparser.rb', line 569</span>
+      <pre class="code"><span class="info file"># File 'documented/common/xmlparser.rb', line 601</span>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_start_element'>start_element</span><span class='lparen'>(</span><span class='id identifier rubyid_name'>name</span><span class='rparen'>)</span>
   <span class='ivar'>@sax_element</span> <span class='op'>=</span> <span class='id identifier rubyid_name'>name</span>
@@ -7916,12 +8060,12 @@ since a desync does not change the dialect.</p>
       <pre class="lines">
 
 
-645
-646
-647</pre>
+678
+679
+680</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'documented/common/xmlparser.rb', line 645</span>
+      <pre class="code"><span class="info file"># File 'documented/common/xmlparser.rb', line 678</span>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_stream_feature?'>stream_feature?</span><span class='lparen'>(</span><span class='id identifier rubyid_feature'>feature</span><span class='rparen'>)</span>
   <span class='ivar'>@stream_features</span><span class='period'>.</span><span class='id identifier rubyid_include?'>include?</span><span class='lparen'>(</span><span class='id identifier rubyid_feature'>feature</span><span class='rparen'>)</span>
@@ -7973,12 +8117,12 @@ mutating it does not change the parser.</p></div>
       <pre class="lines">
 
 
-651
-652
-653</pre>
+684
+685
+686</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'documented/common/xmlparser.rb', line 651</span>
+      <pre class="code"><span class="info file"># File 'documented/common/xmlparser.rb', line 684</span>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_stream_features'>stream_features</span>
   <span class='ivar'>@stream_features</span><span class='period'>.</span><span class='id identifier rubyid_to_a'>to_a</span><span class='period'>.</span><span class='id identifier rubyid_sort'>sort</span>
@@ -8003,19 +8147,11 @@ mutating it does not change the parser.</p></div>
   <strong>This method is part of a private API.</strong>
   You should avoid using this method if possible, as it may be removed or be changed in the future.
 </p>
-<p class="note returns_void">This method returns an undefined value.</p><p>Handles the close of an XML element from the server stream.</p>
-<p>Finalizes element state, commits <span class='object_link'><a href="GameObj.html" title="Lich::Common::GameObj (class)">GameObj</a></span> refreshes, and updates room/stream
-accounting. Ignores synthetic closes (mismatched closing tags that Ox auto-balances).</p>
-<p>Core responsibilities:</p>
-<ul>
-<li>Pops the element name from the active tag stack (no-op if mismatched)</li>
-<li>On inv close: commits any stowed item or container item to GameObj</li>
-<li>On compass close: increments room count, handles DR compass / room window state</li>
-<li>On component/compDef close: commits staged GameObj refreshes (room objs, players, desc)</li>
-<li>On popStream close for assess: parses and stores the buffered assess line</li>
-<li>Syncs Wizard FE GSL room exits on stream close</li>
-</ul>
-<p>All exceptions are caught, logged, and trigger a <span class='object_link'><a href="#reset-instance_method" title="Lich::Common::XMLParser#reset (method)">#reset</a></span>.</p>
+<p class="note returns_void">This method returns an undefined value.</p><p>Ox SAX callback: handles the closing of an XML element.</p>
+<p>Commits staged refreshes when room components close (room objs, players, desc),
+finalizes inv entries, processes room counts, and updates exit displays. Ignores
+synthetic/unmatched closes (Ox auto-balances malformed XML). Increments
+Catches and logs exceptions to prevent parser crashes; calls reset on error.</p>
 
   </div>
 </div>
@@ -8033,12 +8169,21 @@ accounting. Ignores synthetic closes (mismatched closing tags that Ox auto-balan
       
       
         &mdash;
-        <div class='inline'><p>the element name being closed</p></div>
+        <div class='inline'><p>the closing element name</p></div>
       
     </li>
   
 </ul>
 
+
+  <p class="tag_title">See Also:</p>
+  <ul class="see">
+    
+      <li><span class='object_link'><a href="#tag_start-instance_method" title="Lich::Common::XMLParser#tag_start (method)">#tag_start</a></span></li>
+    
+      <li><span class='object_link'><a href="#text-instance_method" title="Lich::Common::XMLParser#text (method)">#text</a></span></li>
+    
+  </ul>
 
 </div><table class="source_code">
   <tr>
@@ -8046,33 +8191,6 @@ accounting. Ignores synthetic closes (mismatched closing tags that Ox auto-balan
       <pre class="lines">
 
 
-1784
-1785
-1786
-1787
-1788
-1789
-1790
-1791
-1792
-1793
-1794
-1795
-1796
-1797
-1798
-1799
-1800
-1801
-1802
-1803
-1804
-1805
-1806
-1807
-1808
-1809
-1810
 1811
 1812
 1813
@@ -8121,10 +8239,37 @@ accounting. Ignores synthetic closes (mismatched closing tags that Ox auto-balan
 1856
 1857
 1858
-1859</pre>
+1859
+1860
+1861
+1862
+1863
+1864
+1865
+1866
+1867
+1868
+1869
+1870
+1871
+1872
+1873
+1874
+1875
+1876
+1877
+1878
+1879
+1880
+1881
+1882
+1883
+1884
+1885
+1886</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'documented/common/xmlparser.rb', line 1784</span>
+      <pre class="code"><span class="info file"># File 'documented/common/xmlparser.rb', line 1811</span>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_tag_end'>tag_end</span><span class='lparen'>(</span><span class='id identifier rubyid_name'>name</span><span class='rparen'>)</span>
   <span class='comment'># Called once per element close. Ox synthesizes an end for a stray closing
@@ -8222,28 +8367,13 @@ accounting. Ignores synthetic closes (mismatched closing tags that Ox auto-balan
   <strong>This method is part of a private API.</strong>
   You should avoid using this method if possible, as it may be removed or be changed in the future.
 </p>
-<p class="note returns_void">This method returns an undefined value.</p><p>Handles the start of an XML element from the server stream.</p>
-<p>The main entry point for parsing events (called by REXML or Ox, once per element,
-with accumulated attributes). Updates parser state for the element, manages
-<span class='object_link'><a href="GameObj.html" title="Lich::Common::GameObj (class)">GameObj</a></span> refresh lifecycles, extracts character attributes (mana, health, room,
-target, spells), and coordinates creature tracking across game dialects.</p>
-<p>Core responsibilities:</p>
-<ul>
-<li>Pushes the element name and id onto the active tag stack</li>
-<li>Observes stream dialect features (<span class='object_link'>#observe_stream_feature</span>)</li>
-<li>Handles arrivals (<nav>): clears room state, coordinates <span class='object_link'><a href="../Claim.html" title="Lich::Claim (module)">Lich::Claim</a></span> hiding
-detection, and captures the real room UID</li>
-<li>Manages <span class='object_link'><a href="GameObj.html" title="Lich::Common::GameObj (class)">GameObj</a></span> container and inventory refreshes, including stow container
-learning and DR worn-inventory deferred opens</li>
-<li>Extracts character attributes from progressBar, roundTime, indicator, etc.</li>
-<li>Manages creature tracking state, including creature status flags (<crtrStatus>)
-and mount/rider inference on GemStone</li>
-<li>Tracks server time and clock offset (NTP-style min-delay filter with staleness
-and clock-step guards)</li>
-<li>Manages stream state (assess, inv, bounty, familiar, etc.) and component opens</li>
-<li>Syncs GSL (Wizard FE) tags when <span class='object_link'><a href="#send_fake_tags-instance_method" title="Lich::Common::XMLParser#send_fake_tags (method)">#send_fake_tags</a></span> is true</li>
-</ul>
-<p>All exceptions are caught, logged, and trigger a <span class='object_link'><a href="#reset-instance_method" title="Lich::Common::XMLParser#reset (method)">#reset</a></span>.</p>
+<p class="note returns_void">This method returns an undefined value.</p><p>Ox SAX callback: handles the opening of an XML element.</p>
+<p>Routes ~100 element types to handlers for character state (progressBar),
+room/inventory structure (nav, compDef, inv, container), creatures (crtrStatus, a),
+time sync (prompt), streams (pushStream, popStream), and special cases like
+injuries and stow containers. Manages GameObj refresh lifecycle and creature
+status caching for both GemStone and DragonRealms dialects.</p>
+<p>Catches and logs exceptions to prevent parser crashes; calls reset on error.</p>
 
   </div>
 </div>
@@ -8261,7 +8391,7 @@ and clock-step guards)</li>
       
       
         &mdash;
-        <div class='inline'><p>the element name (e.g., &quot;prompt&quot;, &quot;progressBar&quot;)</p></div>
+        <div class='inline'><p>the element name</p></div>
       
     </li>
   
@@ -8275,12 +8405,21 @@ and clock-step guards)</li>
       
       
         &mdash;
-        <div class='inline'><p>element attributes; keys and values are strings</p></div>
+        <div class='inline'><p>element attributes as strings</p></div>
       
     </li>
   
 </ul>
 
+
+  <p class="tag_title">See Also:</p>
+  <ul class="see">
+    
+      <li><span class='object_link'><a href="#text-instance_method" title="Lich::Common::XMLParser#text (method)">#text</a></span></li>
+    
+      <li><span class='object_link'><a href="#tag_end-instance_method" title="Lich::Common::XMLParser#tag_end (method)">#tag_end</a></span></li>
+    
+  </ul>
 
 </div><table class="source_code">
   <tr>
@@ -8288,25 +8427,6 @@ and clock-step guards)</li>
       <pre class="lines">
 
 
-805
-806
-807
-808
-809
-810
-811
-812
-813
-814
-815
-816
-817
-818
-819
-820
-821
-822
-823
 824
 825
 826
@@ -8896,10 +9016,34 @@ and clock-step guards)</li>
 1410
 1411
 1412
-1413</pre>
+1413
+1414
+1415
+1416
+1417
+1418
+1419
+1420
+1421
+1422
+1423
+1424
+1425
+1426
+1427
+1428
+1429
+1430
+1431
+1432
+1433
+1434
+1435
+1436
+1437</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'documented/common/xmlparser.rb', line 805</span>
+      <pre class="code"><span class="info file"># File 'documented/common/xmlparser.rb', line 824</span>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_tag_start'>tag_start</span><span class='lparen'>(</span><span class='id identifier rubyid_name'>name</span><span class='comma'>,</span> <span class='id identifier rubyid_attributes'>attributes</span><span class='rparen'>)</span>
   <span class='comment'># This is called once per element by REXML in games.rb
@@ -9044,6 +9188,7 @@ and clock-step guards)</li>
     <span class='kw'>if</span> <span class='id identifier rubyid_name'>name</span> <span class='op'>==</span> <span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_content'>dialogData</span><span class='tstring_end'>&#39;</span></span> <span class='kw'>and</span> <span class='id identifier rubyid_attributes'>attributes</span><span class='lbracket'>[</span><span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_content'>clear</span><span class='tstring_end'>&#39;</span></span><span class='rbracket'>]</span> <span class='op'>==</span> <span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_content'>t</span><span class='tstring_end'>&#39;</span></span> <span class='kw'>and</span> <span class='const'><span class='object_link'><a href="#PSM_3_DIALOG_IDS-constant" title="Lich::Common::XMLParser::PSM_3_DIALOG_IDS (constant)">PSM_3_DIALOG_IDS</a></span></span><span class='period'>.</span><span class='id identifier rubyid_include?'>include?</span><span class='lparen'>(</span><span class='id identifier rubyid_attributes'>attributes</span><span class='lbracket'>[</span><span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>id</span><span class='tstring_end'>&quot;</span></span><span class='rbracket'>]</span><span class='rparen'>)</span>
       <span class='ivar'>@dialogs</span><span class='lbracket'>[</span><span class='id identifier rubyid_attributes'>attributes</span><span class='lbracket'>[</span><span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>id</span><span class='tstring_end'>&quot;</span></span><span class='rbracket'>]</span><span class='rbracket'>]</span> <span class='op'>||=</span> <span class='lbrace'>{</span><span class='rbrace'>}</span>
       <span class='ivar'>@dialogs</span><span class='lbracket'>[</span><span class='id identifier rubyid_attributes'>attributes</span><span class='lbracket'>[</span><span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>id</span><span class='tstring_end'>&quot;</span></span><span class='rbracket'>]</span><span class='rbracket'>]</span><span class='period'>.</span><span class='id identifier rubyid_clear'><span class='object_link'><a href="../../top-level-namespace.html#clear-instance_method" title="#clear (method)">clear</a></span></span>
+      <span class='lparen'>(</span><span class='ivar'>@dialog_names</span><span class='lbracket'>[</span><span class='id identifier rubyid_attributes'>attributes</span><span class='lbracket'>[</span><span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>id</span><span class='tstring_end'>&quot;</span></span><span class='rbracket'>]</span><span class='rbracket'>]</span> <span class='op'>||=</span> <span class='lbrace'>{</span><span class='rbrace'>}</span><span class='rparen'>)</span><span class='period'>.</span><span class='id identifier rubyid_clear'><span class='object_link'><a href="../../top-level-namespace.html#clear-instance_method" title="#clear (method)">clear</a></span></span>
       <span class='comment'># detect a clear board request for effects, and send to activespell
 </span>      <span class='comment'># (GemStone-only module; the shared parser must not raise without it)
 </span>      <span class='const'>ActiveSpell</span><span class='period'>.</span><span class='id identifier rubyid_request_update'>request_update</span> <span class='kw'>if</span> <span class='kw'>defined?</span><span class='lparen'>(</span><span class='const'>ActiveSpell</span><span class='rparen'>)</span>
@@ -9077,11 +9222,15 @@ and clock-step guards)</li>
         <span class='const'><span class='object_link'><a href="GameObj.html" title="Lich::Common::GameObj (class)">GameObj</a></span></span><span class='period'>.</span><span class='id identifier rubyid_begin_reserve'><span class='object_link'><a href="GameObj.html#begin_reserve-class_method" title="Lich::Common::GameObj.begin_reserve (method)">begin_reserve</a></span></span> <span class='kw'>if</span> <span class='id identifier rubyid_attributes'>attributes</span><span class='lbracket'>[</span><span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_content'>id</span><span class='tstring_end'>&#39;</span></span><span class='rbracket'>]</span><span class='period'>.</span><span class='id identifier rubyid_to_s'>to_s</span> <span class='op'>==</span> <span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_content'>reserve</span><span class='tstring_end'>&#39;</span></span>
       <span class='kw'>elsif</span> <span class='id identifier rubyid_attributes'>attributes</span><span class='lbracket'>[</span><span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_content'>id</span><span class='tstring_end'>&#39;</span></span><span class='rbracket'>]</span><span class='period'>.</span><span class='id identifier rubyid_to_s'>to_s</span> <span class='op'>==</span> <span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_content'>inv</span><span class='tstring_end'>&#39;</span></span>
         <span class='comment'># The linked worn-items list is a complete refresh, as on GemStone.
-</span>        <span class='comment'># An open INV LIST scrape already owns the worn staging, so none
-</span>        <span class='comment'># opens here then. The legacy list is plain text (no GameObj
-</span>        <span class='comment'># entries). Until the stream&#39;s first link has been seen (a login&#39;s
-</span>        <span class='comment'># first list arrives before it) the dialect is unknown, so the
-</span>        <span class='comment'># refresh waits for the list&#39;s first link; a legacy list has none.
+</span>        <span class='comment'># DRParser&#39;s INV LIST and INV SEARCH scrapes leave the worn list to
+</span>        <span class='comment'># it (they write container contents only); the inventoryManager
+</span>        <span class='comment'># feed (Lich::Common::Inventory#register_with_gameobj) also writes
+</span>        <span class='comment'># the worn list, with its own begin_inv/commit_inv. If another
+</span>        <span class='comment'># writer holds the worn staging, none opens here. The legacy list
+</span>        <span class='comment'># is plain text (no GameObj entries). Until the stream&#39;s first link
+</span>        <span class='comment'># has been seen (a login&#39;s first list arrives before it) the
+</span>        <span class='comment'># dialect is unknown, so the refresh waits for the list&#39;s first
+</span>        <span class='comment'># link; a legacy list has none.
 </span>        <span class='ivar'>@inv_stream_pending</span> <span class='op'>=</span> <span class='kw'>false</span>
         <span class='kw'>unless</span> <span class='const'><span class='object_link'><a href="GameObj.html" title="Lich::Common::GameObj (class)">GameObj</a></span></span><span class='period'>.</span><span class='id identifier rubyid_inv_refresh_open?'><span class='object_link'><a href="GameObj.html#inv_refresh_open%3F-class_method" title="Lich::Common::GameObj.inv_refresh_open? (method)">inv_refresh_open?</a></span></span>
           <span class='kw'>if</span> <span class='id identifier rubyid_stream_feature?'>stream_feature?</span><span class='lparen'>(</span><span class='symbol'>:links</span><span class='rparen'>)</span>
@@ -9530,26 +9679,14 @@ and clock-step guards)</li>
   <strong>This method is part of a private API.</strong>
   You should avoid using this method if possible, as it may be removed or be changed in the future.
 </p>
-<p class="note returns_void">This method returns an undefined value.</p><p>Handles text content between XML tags from the server stream.</p>
-<p>Processes text nodes in the context of active element tags and streams.
-Manages character state, item/creature/player names and statuses, room descriptions,
-and specialized streams (assess, bounty, familiar). Implements dialect-specific
-logic for GemStone vs. DragonRealms legacy and Saga dialects.</p>
-<p>Core responsibilities:</p>
-<ul>
-<li>Decodes XML entities (Ox does not auto-decode when convert_special is false)</li>
-<li>Extracts DR active spell tracking (percWindow stream) with duration parsing</li>
-<li>Captures room name, exits, and descriptions</li>
-<li>Creates <span class='object_link'><a href="GameObj.html" title="Lich::Common::GameObj (class)">GameObj</a></span> instances: items (inv), npcs (room objs), players (room players),
-right/left hand items</li>
-<li>Handles creature name and status annotation on GemStone and Saga-dialect DR</li>
-<li>On legacy-dialect DR: parses plain-text worn/room player lists and splits them</li>
-<li>Handles familiar room and item tracking (percfamiliar stream)</li>
-<li>Builds the assess stream buffer line-by-line</li>
-<li>Detects player hiding (&quot;obvious signs of someone hiding&quot;)</li>
-<li>Syncs Wizard FE GSL tags for equipped items, prepared spell, etc.</li>
-</ul>
-<p>All exceptions are caught, logged, and trigger a <span class='object_link'><a href="#reset-instance_method" title="Lich::Common::XMLParser#reset (method)">#reset</a></span>.</p>
+<p class="note returns_void">This method returns an undefined value.</p><p>Ox SAX callback: processes text content and CDATA sections.</p>
+<p>Routes text to handlers based on active tags and streams: character attributes
+(prompt, spells), room state (description, exits, NPCs, PCs), inventory items,
+and specialty streams (assess, bounty, familiar). Handles both Saga-identity and
+legacy DragonRealms dialects differently (the former links creatures/items,
+the latter uses plain text). Decodes standard XML entities and manages creature
+name backfill for legacy DR streams.</p>
+<p>Catches and logs exceptions to prevent parser crashes; calls reset on error.</p>
 
   </div>
 </div>
@@ -9567,13 +9704,21 @@ right/left hand items</li>
       
       
         &mdash;
-        <div class='inline'><p>the text content (Windows-1252 encoded, with standard
-XML entities left encoded for this parser to decode)</p></div>
+        <div class='inline'><p>decoded text content</p></div>
       
     </li>
   
 </ul>
 
+
+  <p class="tag_title">See Also:</p>
+  <ul class="see">
+    
+      <li><span class='object_link'><a href="#tag_start-instance_method" title="Lich::Common::XMLParser#tag_start (method)">#tag_start</a></span></li>
+    
+      <li><span class='object_link'><a href="#tag_end-instance_method" title="Lich::Common::XMLParser#tag_end (method)">#tag_end</a></span></li>
+    
+  </ul>
 
 </div><table class="source_code">
   <tr>
@@ -9581,20 +9726,6 @@ XML entities left encoded for this parser to decode)</p></div>
       <pre class="lines">
 
 
-1441
-1442
-1443
-1444
-1445
-1446
-1447
-1448
-1449
-1450
-1451
-1452
-1453
-1454
 1455
 1456
 1457
@@ -9904,10 +10035,41 @@ XML entities left encoded for this parser to decode)</p></div>
 1761
 1762
 1763
-1764</pre>
+1764
+1765
+1766
+1767
+1768
+1769
+1770
+1771
+1772
+1773
+1774
+1775
+1776
+1777
+1778
+1779
+1780
+1781
+1782
+1783
+1784
+1785
+1786
+1787
+1788
+1789
+1790
+1791
+1792
+1793
+1794
+1795</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'documented/common/xmlparser.rb', line 1441</span>
+      <pre class="code"><span class="info file"># File 'documented/common/xmlparser.rb', line 1455</span>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_text'>text</span><span class='lparen'>(</span><span class='id identifier rubyid_text_string'>text_string</span><span class='rparen'>)</span>
   <span class='comment'># Called by Ox once per text node. Decode the standard XML entities (Ox
@@ -10146,14 +10308,31 @@ XML entities left encoded for this parser to decode)</p></div>
             <span class='rbrace'>}</span>
             <span class='const'><span class='object_link'><a href="GameObj.html" title="Lich::Common::GameObj (class)">GameObj</a></span></span><span class='period'>.</span><span class='id identifier rubyid_commit_room_players'><span class='object_link'><a href="GameObj.html#commit_room_players-class_method" title="Lich::Common::GameObj.commit_room_players (method)">commit_room_players</a></span></span>
           <span class='kw'>else</span>
-            <span class='kw'>if</span> <span class='ivar'>@pc</span> <span class='op'>&amp;&amp;</span> <span class='lparen'>(</span><span class='lparen'>(</span><span class='id identifier rubyid_text_string'>text_string</span> <span class='op'>=~</span> <span class='tstring'><span class='regexp_beg'>/</span><span class='tstring_content'>^ who (?:is|appears) ([\w\s]+)(?:,| and|\.|$)</span><span class='regexp_end'>/</span></span><span class='rparen'>)</span> <span class='op'>||</span> <span class='lparen'>(</span><span class='id identifier rubyid_text_string'>text_string</span> <span class='op'>=~</span> <span class='tstring'><span class='regexp_beg'>/</span><span class='tstring_content'> \(([\w\s]+)\)(?: \(([\w\s]+)\))?</span><span class='regexp_end'>/</span></span><span class='rparen'>)</span><span class='rparen'>)</span>
+            <span class='comment'># A run between two player links holds the previous player&#39;s
+</span>            <span class='comment'># description, then the list separator, then the next
+</span>            <span class='comment'># player&#39;s title. Split them first, so neither regex below
+</span>            <span class='comment'># can read into the other half.
+</span>            <span class='kw'>if</span> <span class='lparen'>(</span><span class='id identifier rubyid_split'>split</span> <span class='op'>=</span> <span class='id identifier rubyid_text_string'>text_string</span><span class='period'>.</span><span class='id identifier rubyid_match'>match</span><span class='lparen'>(</span><span class='const'><span class='object_link'><a href="#ROOM_PLAYERS_TITLE_SPLIT-constant" title="Lich::Common::XMLParser::ROOM_PLAYERS_TITLE_SPLIT (constant)">ROOM_PLAYERS_TITLE_SPLIT</a></span></span><span class='rparen'>)</span><span class='rparen'>)</span>
+              <span class='id identifier rubyid_description'>description</span> <span class='op'>=</span> <span class='id identifier rubyid_split'>split</span><span class='period'>.</span><span class='id identifier rubyid_pre_match'>pre_match</span>
+              <span class='id identifier rubyid_title'>title</span> <span class='op'>=</span> <span class='id identifier rubyid_split'>split</span><span class='lbracket'>[</span><span class='int'>1</span><span class='rbracket'>]</span>
+              <span class='comment'># A separator starts a new player slot: a title or prefix
+</span>              <span class='comment'># read before it belongs to no later player.
+</span>              <span class='ivar'>@player_title</span> <span class='op'>=</span> <span class='kw'>nil</span>
+              <span class='ivar'>@player_status</span> <span class='op'>=</span> <span class='kw'>nil</span>
+            <span class='kw'>else</span>
+              <span class='id identifier rubyid_description'>description</span> <span class='op'>=</span> <span class='id identifier rubyid_text_string'>text_string</span>
+              <span class='id identifier rubyid_title'>title</span> <span class='op'>=</span> <span class='kw'>nil</span>
+            <span class='kw'>end</span>
+            <span class='kw'>if</span> <span class='ivar'>@pc</span> <span class='op'>&amp;&amp;</span> <span class='lparen'>(</span><span class='lparen'>(</span><span class='id identifier rubyid_description'>description</span> <span class='op'>=~</span> <span class='tstring'><span class='regexp_beg'>/</span><span class='tstring_content'>^ who (?:is|appears) ([\w\s]+)(?:,| and|\.|$)</span><span class='regexp_end'>/</span></span><span class='rparen'>)</span> <span class='op'>||</span> <span class='lparen'>(</span><span class='id identifier rubyid_description'>description</span> <span class='op'>=~</span> <span class='tstring'><span class='regexp_beg'>/</span><span class='tstring_content'> \(([\w\s]+)\)(?: \(([\w\s]+)\))?</span><span class='regexp_end'>/</span></span><span class='rparen'>)</span><span class='rparen'>)</span>
               <span class='ivar'>@pc_status</span> <span class='op'>=</span> <span class='ivar'>@pc_status</span> <span class='op'>?</span> <span class='tstring'><span class='tstring_beg'>&quot;</span><span class='embexpr_beg'>#{</span><span class='ivar'>@pc_status</span><span class='embexpr_end'>}</span><span class='tstring_content'> </span><span class='embexpr_beg'>#{</span><span class='backref'>$1</span><span class='embexpr_end'>}</span><span class='tstring_end'>&quot;</span></span> <span class='op'>:</span> <span class='backref'>$1</span>
               <span class='ivar'>@pc_status</span> <span class='op'>=</span> <span class='tstring'><span class='tstring_beg'>&quot;</span><span class='embexpr_beg'>#{</span><span class='ivar'>@pc_status</span><span class='embexpr_end'>}</span><span class='tstring_content'> </span><span class='embexpr_beg'>#{</span><span class='backref'>$2</span><span class='embexpr_end'>}</span><span class='tstring_end'>&quot;</span></span> <span class='kw'>if</span> <span class='backref'>$2</span>
               <span class='ivar'>@pc</span><span class='period'>.</span><span class='id identifier rubyid_status'>status</span> <span class='op'>=</span> <span class='ivar'>@pc_status</span>
             <span class='kw'>end</span>
-            <span class='kw'>if</span> <span class='id identifier rubyid_text_string'>text_string</span> <span class='op'>=~</span> <span class='tstring'><span class='regexp_beg'>/</span><span class='tstring_content'>(?:^Also here: |, )(?:a )?([a-z\s]+)?([\w\s\-!\?&#39;,]+)?$</span><span class='regexp_end'>/</span></span>
-              <span class='ivar'>@player_status</span> <span class='op'>=</span> <span class='lparen'>(</span><span class='backref'>$1</span><span class='period'>.</span><span class='id identifier rubyid_strip'>strip</span><span class='period'>.</span><span class='id identifier rubyid_gsub'>gsub</span><span class='lparen'>(</span><span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_content'>the body of</span><span class='tstring_end'>&#39;</span></span><span class='comma'>,</span> <span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_content'>dead</span><span class='tstring_end'>&#39;</span></span><span class='rparen'>)</span><span class='rparen'>)</span> <span class='kw'>if</span> <span class='backref'>$1</span>
-              <span class='ivar'>@player_title</span> <span class='op'>=</span> <span class='backref'>$2</span>
+            <span class='comment'># A local MatchData, not $1/$2: the gsub resets $~, which
+</span>            <span class='comment'># used to drop the title after &quot;the body of&quot;/&quot;a stunned&quot;.
+</span>            <span class='kw'>if</span> <span class='id identifier rubyid_title'>title</span> <span class='op'>&amp;&amp;</span> <span class='lparen'>(</span><span class='id identifier rubyid_parts'>parts</span> <span class='op'>=</span> <span class='id identifier rubyid_title'>title</span><span class='period'>.</span><span class='id identifier rubyid_match'>match</span><span class='lparen'>(</span><span class='tstring'><span class='regexp_beg'>/</span><span class='tstring_content'>\A(?:a )?([a-z\s]+)?(.*)\z</span><span class='regexp_end'>/m</span></span><span class='rparen'>)</span><span class='rparen'>)</span>
+              <span class='ivar'>@player_status</span> <span class='op'>=</span> <span class='id identifier rubyid_parts'>parts</span><span class='lbracket'>[</span><span class='int'>1</span><span class='rbracket'>]</span><span class='period'>.</span><span class='id identifier rubyid_strip'>strip</span><span class='period'>.</span><span class='id identifier rubyid_gsub'>gsub</span><span class='lparen'>(</span><span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_content'>the body of</span><span class='tstring_end'>&#39;</span></span><span class='comma'>,</span> <span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_content'>dead</span><span class='tstring_end'>&#39;</span></span><span class='rparen'>)</span> <span class='kw'>if</span> <span class='id identifier rubyid_parts'>parts</span><span class='lbracket'>[</span><span class='int'>1</span><span class='rbracket'>]</span>
+              <span class='ivar'>@player_title</span> <span class='op'>=</span> <span class='id identifier rubyid_parts'>parts</span><span class='lbracket'>[</span><span class='int'>2</span><span class='rbracket'>]</span> <span class='kw'>unless</span> <span class='id identifier rubyid_parts'>parts</span><span class='lbracket'>[</span><span class='int'>2</span><span class='rbracket'>]</span><span class='period'>.</span><span class='id identifier rubyid_empty?'>empty?</span>
             <span class='kw'>end</span>
           <span class='kw'>end</span>
         <span class='kw'>end</span>
@@ -10243,9 +10422,9 @@ XML entities left encoded for this parser to decode)</p></div>
 </div>
 
       <div id="footer">
-  Generated on Wed Oct 28 05:27:25 2026 by
+  Generated on Sun Dec  6 03:46:14 2026 by
   <a href="https://yardoc.org" title="Yay! A Ruby Documentation Tool" target="_parent">yard</a>
-  0.9.45 (ruby-3.2.11).
+  0.9.46 (ruby-3.2.11).
 </div>
 
     </div>

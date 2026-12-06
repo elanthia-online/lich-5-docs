@@ -143,7 +143,7 @@
   <span class="private note title">private</span>
 
   
-    <span class="summary_desc"><div class='inline'><p>Sets the GemStone injury display mode (wounds, scars, or both).</p></div></span>
+    <span class="summary_desc"><div class='inline'><p>Sets the injury display mode for GemStone character status.</p></div></span>
   
 </li>
 
@@ -165,7 +165,7 @@
   <span class="private note title">private</span>
 
   
-    <span class="summary_desc"><div class='inline'><p>Responds to unknown CharacterStatus class methods with a helpful error.</p></div></span>
+    <span class="summary_desc"><div class='inline'><p>Handles calls to undefined injury area methods on CharacterStatus.</p></div></span>
   
 </li>
 
@@ -195,14 +195,25 @@
   <strong>This method is part of a private API.</strong>
   You should avoid using this method if possible, as it may be removed or be changed in the future.
 </p>
-<p class="note returns_void">This method returns an undefined value.</p><p>Sets the GemStone injury display mode (wounds, scars, or both).</p>
-<p>Sends _injury commands to the server and waits up to 7.5 seconds for XMLData.injury_mode
-to reflect the change. Allows scripts to ensure a consistent view of character wounds/scars.</p>
+<p class="note returns_void">This method returns an undefined value.</p><p>Sets the injury display mode for GemStone character status.</p>
+<p>Sends the _injury command and waits up to 7.5 seconds for XMLData.injury_mode
+to match the requested mode. Silently returns without error if the timeout expires.</p>
 
   </div>
 </div>
 <div class="tags">
-  <p class="tag_title">Parameters:</p>
+  
+  <div class="examples">
+    <h4 class="tag_title">Examples:</h4>
+    
+      
+      <pre class="example code"><code><span class='const'><span class='object_link'><a href="" title="Lich::Gemstone::CharacterStatus (class)">CharacterStatus</a></span></span><span class='period'>.</span><span class='id identifier rubyid_fix_injury_mode'>fix_injury_mode</span><span class='lparen'>(</span><span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_content'>scar</span><span class='tstring_end'>&#39;</span></span><span class='rparen'>)</span>   <span class='comment'># Show scars only</span></code></pre>
+    
+      
+      <pre class="example code"><code><span class='const'><span class='object_link'><a href="" title="Lich::Gemstone::CharacterStatus (class)">CharacterStatus</a></span></span><span class='period'>.</span><span class='id identifier rubyid_fix_injury_mode'>fix_injury_mode</span><span class='lparen'>(</span><span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_content'>both</span><span class='tstring_end'>&#39;</span></span><span class='rparen'>)</span>   <span class='comment'># Show both wounds and scars (default)</span></code></pre>
+    
+  </div>
+<p class="tag_title">Parameters:</p>
 <ul class="param">
   
     <li>
@@ -217,7 +228,7 @@ to reflect the change. Allows scripts to ensure a consistent view of character w
       
       
         &mdash;
-        <div class='inline'><p>&quot;scar&quot;/&quot;scars&quot;, &quot;wound&quot;/&quot;wounds&quot;, or &quot;both&quot; (default)</p></div>
+        <div class='inline'><p>the injury display mode: 'scar'/'scars' (mode 1), 'wound'/'wounds' (mode 0), or 'both' (mode 2, default)</p></div>
       
     </li>
   
@@ -234,7 +245,7 @@ to reflect the change. Allows scripts to ensure a consistent view of character w
       
       
         &mdash;
-        <div class='inline'><p>if mode is invalid</p></div>
+        <div class='inline'><p>if mode is not one of the recognized values</p></div>
       
     </li>
   
@@ -246,6 +257,14 @@ to reflect the change. Allows scripts to ensure a consistent view of character w
       <pre class="lines">
 
 
+1852
+1853
+1854
+1855
+1856
+1857
+1858
+1859
 1860
 1861
 1862
@@ -258,18 +277,10 @@ to reflect the change. Allows scripts to ensure a consistent view of character w
 1869
 1870
 1871
-1872
-1873
-1874
-1875
-1876
-1877
-1878
-1879
-1880</pre>
+1872</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'documented/games.rb', line 1860</span>
+      <pre class="code"><span class="info file"># File 'documented/games.rb', line 1852</span>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_fix_injury_mode'><span class='object_link'><a href="../../top-level-namespace.html#fix_injury_mode-instance_method" title="#fix_injury_mode (method)">fix_injury_mode</a></span></span><span class='lparen'>(</span><span class='id identifier rubyid_mode'>mode</span> <span class='op'>=</span> <span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_content'>both</span><span class='tstring_end'>&#39;</span></span><span class='rparen'>)</span> <span class='comment'># Default mode &#39;both&#39; handles wounds (precedence) then scars
 </span>  <span class='kw'>case</span> <span class='id identifier rubyid_mode'>mode</span>
@@ -312,8 +323,9 @@ to reflect the change. Allows scripts to ensure a consistent view of character w
   <strong>This method is part of a private API.</strong>
   You should avoid using this method if possible, as it may be removed or be changed in the future.
 </p>
-<p>Responds to unknown CharacterStatus class methods with a helpful error.</p>
-<p>Returns a bold error message listing valid injury areas (arms, limbs, torso, etc.).</p>
+<p>Handles calls to undefined injury area methods on CharacterStatus.</p>
+<p>Returns a formatted error message listing valid areas (from XMLData.injuries keys)
+and showing 'arms', 'limbs', and 'torso' as the standard options.</p>
 
   </div>
 </div>
@@ -329,6 +341,9 @@ to reflect the change. Allows scripts to ensure a consistent view of character w
       
       
       
+        &mdash;
+        <div class='inline'><p>the response from Lich::Messaging._respond</p></div>
+      
     </li>
   
 </ul>
@@ -339,14 +354,14 @@ to reflect the change. Allows scripts to ensure a consistent view of character w
       <pre class="lines">
 
 
-1888
-1889
-1890
-1891
-1892</pre>
+1881
+1882
+1883
+1884
+1885</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'documented/games.rb', line 1888</span>
+      <pre class="code"><span class="info file"># File 'documented/games.rb', line 1881</span>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_method_missing'>method_missing</span><span class='lparen'>(</span><span class='id identifier rubyid__method_name'>_method_name</span> <span class='op'>=</span> <span class='kw'>nil</span><span class='rparen'>)</span>
   <span class='id identifier rubyid_result'>result</span> <span class='op'>=</span> <span class='const'><span class='object_link'><a href="../../Lich.html" title="Lich (module)">Lich</a></span></span><span class='op'>::</span><span class='const'><span class='object_link'><a href="../Messaging.html" title="Lich::Messaging (module)">Messaging</a></span></span><span class='period'>.</span><span class='id identifier rubyid_mono'><span class='object_link'><a href="../Messaging.html#mono-class_method" title="Lich::Messaging.mono (method)">mono</a></span></span><span class='lparen'>(</span><span class='const'><span class='object_link'><a href="../../Lich.html" title="Lich (module)">Lich</a></span></span><span class='op'>::</span><span class='const'><span class='object_link'><a href="../Messaging.html" title="Lich::Messaging (module)">Messaging</a></span></span><span class='period'>.</span><span class='id identifier rubyid_msg_format'><span class='object_link'><a href="../Messaging.html#msg_format-class_method" title="Lich::Messaging.msg_format (method)">msg_format</a></span></span><span class='lparen'>(</span><span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>bold</span><span class='tstring_end'>&quot;</span></span><span class='comma'>,</span> <span class='tstring'><span class='tstring_beg'>&quot;</span><span class='embexpr_beg'>#{</span><span class='kw'>self</span><span class='period'>.</span><span class='id identifier rubyid_name'>name</span><span class='period'>.</span><span class='id identifier rubyid_split'>split</span><span class='lparen'>(</span><span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_content'>::</span><span class='tstring_end'>&#39;</span></span><span class='rparen'>)</span><span class='period'>.</span><span class='id identifier rubyid_last'>last</span><span class='embexpr_end'>}</span><span class='tstring_content'>: Invalid area, try one of these: arms, limbs, torso, </span><span class='embexpr_beg'>#{</span><span class='const'>XMLData</span><span class='period'>.</span><span class='id identifier rubyid_injuries'>injuries</span><span class='period'>.</span><span class='id identifier rubyid_keys'>keys</span><span class='period'>.</span><span class='id identifier rubyid_join'>join</span><span class='lparen'>(</span><span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_content'>, </span><span class='tstring_end'>&#39;</span></span><span class='rparen'>)</span><span class='embexpr_end'>}</span><span class='tstring_end'>&quot;</span></span><span class='rparen'>)</span><span class='rparen'>)</span>
@@ -363,9 +378,9 @@ to reflect the change. Allows scripts to ensure a consistent view of character w
 </div>
 
       <div id="footer">
-  Generated on Wed Oct 28 05:27:22 2026 by
+  Generated on Sun Dec  6 03:46:10 2026 by
   <a href="https://yardoc.org" title="Yay! A Ruby Documentation Tool" target="_parent">yard</a>
-  0.9.45 (ruby-3.2.11).
+  0.9.46 (ruby-3.2.11).
 </div>
 
     </div>

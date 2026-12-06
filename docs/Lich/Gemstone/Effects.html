@@ -88,9 +88,9 @@
 
 <h2>Overview</h2><div class="docstring">
   <div class="discussion">
-    <p>Namespace for tracking active spell effects, buffs, debuffs, and cooldowns
-from the game server's XML feed. Provides registries for querying effect state
-and expiration times.</p>
+    <p>Namespace for active effect and buff management.</p>
+<p>Provides registries for spells, buffs, debuffs, and cooldowns with methods
+to query expiration times and display active effects.</p>
 
   </div>
 </div>
@@ -167,10 +167,10 @@ and expiration times.</p>
   
   
   
-  <span class="private note title">private</span>
+  
 
   
-    <span class="summary_desc"><div class='inline'><p>Displays a formatted table of all active effects (spells, cooldowns, buffs, debuffs) and any known spells not yet cast.</p></div></span>
+    <span class="summary_desc"><div class='inline'><p>Displays all active effects (spells, cooldowns, buffs, debuffs) and uncast spells in a table.</p></div></span>
   
 </li>
 
@@ -196,12 +196,10 @@ and expiration times.</p>
   
 </h3><div class="docstring">
   <div class="discussion">
-    <p class="note private">
-  <strong>This method is part of a private API.</strong>
-  You should avoid using this method if possible, as it may be removed or be changed in the future.
-</p>
-<p class="note returns_void">This method returns an undefined value.</p><p>Displays a formatted table of all active effects (spells, cooldowns, buffs, debuffs)
-and any known spells not yet cast. Sends output to the terminal.</p>
+    <p class="note returns_void">This method returns an undefined value.</p><p>Displays all active effects (spells, cooldowns, buffs, debuffs) and uncast spells in a table.</p>
+<p>Uses Terminal::Table to format a sortable summary organized by type. Includes
+spell circle information when available, and falls back to the spell list when
+bar names are not provided by the game.</p>
 
   </div>
 </div>
@@ -214,33 +212,6 @@ and any known spells not yet cast. Sends output to the terminal.</p>
       <pre class="lines">
 
 
-104
-105
-106
-107
-108
-109
-110
-111
-112
-113
-114
-115
-116
-117
-118
-119
-120
-121
-122
-123
-124
-125
-126
-127
-128
-129
-130
 131
 132
 133
@@ -255,10 +226,40 @@ and any known spells not yet cast. Sends output to the terminal.</p>
 142
 143
 144
-145</pre>
+145
+146
+147
+148
+149
+150
+151
+152
+153
+154
+155
+156
+157
+158
+159
+160
+161
+162
+163
+164
+165
+166
+167
+168
+169
+170
+171
+172
+173
+174
+175</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'documented/gemstone/effects.rb', line 104</span>
+      <pre class="code"><span class="info file"># File 'documented/gemstone/effects.rb', line 131</span>
 
 <span class='kw'>def</span> <span class='kw'>self</span><span class='period'>.</span><span class='id identifier rubyid_display'>display</span>
   <span class='id identifier rubyid_effect_out'>effect_out</span> <span class='op'>=</span> <span class='const'>Terminal</span><span class='op'>::</span><span class='const'>Table</span><span class='period'>.</span><span class='id identifier rubyid_new'>new</span> <span class='symbol'>:headings</span> <span class='op'>=&gt;</span> <span class='lbracket'>[</span><span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>ID</span><span class='tstring_end'>&quot;</span></span><span class='comma'>,</span> <span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>Type</span><span class='tstring_end'>&quot;</span></span><span class='comma'>,</span> <span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>Name</span><span class='tstring_end'>&quot;</span></span><span class='comma'>,</span> <span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>Duration</span><span class='tstring_end'>&quot;</span></span><span class='rbracket'>]</span>
@@ -271,15 +272,18 @@ and any known spells not yet cast. Sends output to the terminal.</p>
     <span class='id identifier rubyid_title'>title</span> <span class='op'>=</span> <span class='id identifier rubyid_titles'>titles</span><span class='period'>.</span><span class='id identifier rubyid_shift'>shift</span>
     <span class='id identifier rubyid_id_effects'>id_effects</span> <span class='op'>=</span> <span class='id identifier rubyid_effect'>effect</span><span class='period'>.</span><span class='id identifier rubyid_to_h'>to_h</span><span class='period'>.</span><span class='id identifier rubyid_select'>select</span> <span class='lbrace'>{</span> <span class='op'>|</span><span class='id identifier rubyid_k'>k</span><span class='comma'>,</span> <span class='id identifier rubyid__v'>_v</span><span class='op'>|</span> <span class='id identifier rubyid_k'>k</span><span class='period'>.</span><span class='id identifier rubyid_is_a?'>is_a?</span><span class='lparen'>(</span><span class='const'>Integer</span><span class='rparen'>)</span> <span class='rbrace'>}</span>
     <span class='id identifier rubyid_text_effects'>text_effects</span> <span class='op'>=</span> <span class='id identifier rubyid_effect'>effect</span><span class='period'>.</span><span class='id identifier rubyid_to_h'>to_h</span><span class='period'>.</span><span class='id identifier rubyid_reject'>reject</span> <span class='lbrace'>{</span> <span class='op'>|</span><span class='id identifier rubyid_k'>k</span><span class='comma'>,</span> <span class='id identifier rubyid__v'>_v</span><span class='op'>|</span> <span class='id identifier rubyid_k'>k</span><span class='period'>.</span><span class='id identifier rubyid_is_a?'>is_a?</span><span class='lparen'>(</span><span class='const'>Integer</span><span class='rparen'>)</span> <span class='rbrace'>}</span>
-    <span class='kw'>if</span> <span class='id identifier rubyid_id_effects'>id_effects</span><span class='period'>.</span><span class='id identifier rubyid_length'>length</span> <span class='op'>!=</span> <span class='id identifier rubyid_text_effects'>text_effects</span><span class='period'>.</span><span class='id identifier rubyid_length'>length</span>
-      <span class='comment'># has spell names disabled
-</span>      <span class='id identifier rubyid_text_effects'>text_effects</span> <span class='op'>=</span> <span class='id identifier rubyid_id_effects'>id_effects</span>
-    <span class='kw'>end</span>
+    <span class='comment'># The parser records each bar&#39;s text by id. Failing that, names and
+</span>    <span class='comment'># ids pair up by position only when every effect has its own name:
+</span>    <span class='comment'># spell names disabled leaves no names, and two effects sharing a
+</span>    <span class='comment'># name (two Sword Hymns) share one name key. Then the spell list is
+</span>    <span class='comment'># the last resort, and the bar id is not always a spell number.
+</span>    <span class='id identifier rubyid_names'>names</span> <span class='op'>=</span> <span class='id identifier rubyid_effect'>effect</span><span class='period'>.</span><span class='id identifier rubyid_names'>names</span>
+    <span class='id identifier rubyid_positional'>positional</span> <span class='op'>=</span> <span class='id identifier rubyid_id_effects'>id_effects</span><span class='period'>.</span><span class='id identifier rubyid_length'>length</span> <span class='op'>==</span> <span class='id identifier rubyid_text_effects'>text_effects</span><span class='period'>.</span><span class='id identifier rubyid_length'>length</span> <span class='op'>?</span> <span class='id identifier rubyid_text_effects'>text_effects</span><span class='period'>.</span><span class='id identifier rubyid_keys'>keys</span> <span class='op'>:</span> <span class='lbracket'>[</span><span class='rbracket'>]</span>
     <span class='kw'>if</span> <span class='id identifier rubyid_id_effects'>id_effects</span><span class='period'>.</span><span class='id identifier rubyid_length'>length</span> <span class='op'>==</span> <span class='int'>0</span>
       <span class='id identifier rubyid_effect_out'>effect_out</span><span class='period'>.</span><span class='id identifier rubyid_add_row'>add_row</span> <span class='lbracket'>[</span><span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_end'>&quot;</span></span><span class='comma'>,</span> <span class='id identifier rubyid_title'>title</span><span class='comma'>,</span> <span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>No </span><span class='embexpr_beg'>#{</span><span class='id identifier rubyid_title'>title</span><span class='period'>.</span><span class='id identifier rubyid_downcase'>downcase</span><span class='embexpr_end'>}</span><span class='tstring_content'> found!</span><span class='tstring_end'>&quot;</span></span><span class='comma'>,</span> <span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_end'>&quot;</span></span><span class='rbracket'>]</span>
     <span class='kw'>else</span>
-      <span class='id identifier rubyid_id_effects'>id_effects</span><span class='period'>.</span><span class='id identifier rubyid_each'>each</span> <span class='lbrace'>{</span> <span class='op'>|</span><span class='id identifier rubyid_sn'>sn</span><span class='comma'>,</span> <span class='id identifier rubyid_end_time'>end_time</span><span class='op'>|</span>
-        <span class='id identifier rubyid_stext'>stext</span> <span class='op'>=</span> <span class='id identifier rubyid_text_effects'>text_effects</span><span class='period'>.</span><span class='id identifier rubyid_shift'>shift</span><span class='lbracket'>[</span><span class='int'>0</span><span class='rbracket'>]</span>
+      <span class='id identifier rubyid_id_effects'>id_effects</span><span class='period'>.</span><span class='id identifier rubyid_each_with_index'>each_with_index</span> <span class='lbrace'>{</span> <span class='op'>|</span><span class='lparen'>(</span><span class='id identifier rubyid_sn'>sn</span><span class='comma'>,</span> <span class='id identifier rubyid_end_time'>end_time</span><span class='rparen'>)</span><span class='comma'>,</span> <span class='id identifier rubyid_i'>i</span><span class='op'>|</span>
+        <span class='id identifier rubyid_stext'>stext</span> <span class='op'>=</span> <span class='id identifier rubyid_names'>names</span><span class='lbracket'>[</span><span class='id identifier rubyid_sn'>sn</span><span class='rbracket'>]</span> <span class='op'>||</span> <span class='id identifier rubyid_positional'>positional</span><span class='lbracket'>[</span><span class='id identifier rubyid_i'>i</span><span class='rbracket'>]</span> <span class='op'>||</span> <span class='const'>Spell</span><span class='lbracket'>[</span><span class='id identifier rubyid_sn'>sn</span><span class='rbracket'>]</span><span class='op'>&amp;.</span><span class='id identifier rubyid_name'>name</span> <span class='op'>||</span> <span class='id identifier rubyid_sn'>sn</span><span class='period'>.</span><span class='id identifier rubyid_to_s'>to_s</span>
         <span class='id identifier rubyid_duration'>duration</span> <span class='op'>=</span> <span class='lparen'>(</span><span class='lparen'>(</span><span class='id identifier rubyid_end_time'>end_time</span> <span class='op'>-</span> <span class='const'>Time</span><span class='period'>.</span><span class='id identifier rubyid_now'>now</span><span class='rparen'>)</span> <span class='op'>/</span> <span class='int'>60</span><span class='period'>.</span><span class='id identifier rubyid_to_f'>to_f</span><span class='rparen'>)</span>
         <span class='kw'>if</span> <span class='id identifier rubyid_duration'>duration</span> <span class='op'>&lt;</span> <span class='int'>0</span>
           <span class='kw'>next</span>
@@ -288,7 +292,7 @@ and any known spells not yet cast. Sends output to the terminal.</p>
         <span class='kw'>else</span>
           <span class='id identifier rubyid_duration'>duration</span> <span class='op'>=</span> <span class='id identifier rubyid_duration'>duration</span><span class='period'>.</span><span class='id identifier rubyid_as_time'>as_time</span>
         <span class='kw'>end</span>
-        <span class='kw'>if</span> <span class='const'>Spell</span><span class='lbracket'>[</span><span class='id identifier rubyid_sn'>sn</span><span class='rbracket'>]</span><span class='period'>.</span><span class='id identifier rubyid_circlename'>circlename</span> <span class='op'>&amp;&amp;</span> <span class='id identifier rubyid_circle'>circle</span> <span class='op'>!=</span> <span class='const'>Spell</span><span class='lbracket'>[</span><span class='id identifier rubyid_sn'>sn</span><span class='rbracket'>]</span><span class='period'>.</span><span class='id identifier rubyid_circlename'>circlename</span> <span class='op'>&amp;&amp;</span> <span class='id identifier rubyid_title'>title</span> <span class='op'>==</span> <span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_content'>Spells</span><span class='tstring_end'>&#39;</span></span>
+        <span class='kw'>if</span> <span class='const'>Spell</span><span class='lbracket'>[</span><span class='id identifier rubyid_sn'>sn</span><span class='rbracket'>]</span><span class='op'>&amp;.</span><span class='id identifier rubyid_circlename'>circlename</span> <span class='op'>&amp;&amp;</span> <span class='id identifier rubyid_circle'>circle</span> <span class='op'>!=</span> <span class='const'>Spell</span><span class='lbracket'>[</span><span class='id identifier rubyid_sn'>sn</span><span class='rbracket'>]</span><span class='period'>.</span><span class='id identifier rubyid_circlename'>circlename</span> <span class='op'>&amp;&amp;</span> <span class='id identifier rubyid_title'>title</span> <span class='op'>==</span> <span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_content'>Spells</span><span class='tstring_end'>&#39;</span></span>
           <span class='id identifier rubyid_circle'>circle</span> <span class='op'>=</span> <span class='const'>Spell</span><span class='lbracket'>[</span><span class='id identifier rubyid_sn'>sn</span><span class='rbracket'>]</span><span class='period'>.</span><span class='id identifier rubyid_circlename'>circlename</span>
         <span class='kw'>end</span>
         <span class='id identifier rubyid_effect_out'>effect_out</span><span class='period'>.</span><span class='id identifier rubyid_add_row'>add_row</span> <span class='lbracket'>[</span><span class='id identifier rubyid_sn'>sn</span><span class='comma'>,</span> <span class='id identifier rubyid_title'>title</span><span class='comma'>,</span> <span class='id identifier rubyid_stext'>stext</span><span class='comma'>,</span> <span class='id identifier rubyid_duration'>duration</span><span class='rbracket'>]</span>
@@ -312,9 +316,9 @@ and any known spells not yet cast. Sends output to the terminal.</p>
 </div>
 
       <div id="footer">
-  Generated on Wed Oct 28 05:27:11 2026 by
+  Generated on Sun Dec  6 03:45:53 2026 by
   <a href="https://yardoc.org" title="Yay! A Ruby Documentation Tool" target="_parent">yard</a>
-  0.9.45 (ruby-3.2.11).
+  0.9.46 (ruby-3.2.11).
 </div>
 
     </div>

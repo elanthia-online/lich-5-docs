@@ -114,7 +114,7 @@ Manages prompting for passwords and calls EntryStore domain logic</p>
         <li class="public ">
   <span class="summary_signature">
     
-      <a href="#change_mode-class_method" title="change_mode (class method)">.<strong>change_mode</strong>(new_mode, provided_password = nil)  &#x21d2; Integer </a>
+      <a href="#change_mode-class_method" title="change_mode (class method)">.<strong>change_mode</strong>(new_mode, provided_password = nil, password_stdin: false)  &#x21d2; Integer </a>
     
 
     
@@ -146,7 +146,7 @@ Manages prompting for passwords and calls EntryStore domain logic</p>
       <div class="method_details first">
   <h3 class="signature first" id="change_mode-class_method">
   
-    .<strong>change_mode</strong>(new_mode, provided_password = nil)  &#x21d2; <tt>Integer</tt> 
+    .<strong>change_mode</strong>(new_mode, provided_password = nil, password_stdin: false)  &#x21d2; <tt>Integer</tt> 
   
 
   
@@ -188,7 +188,25 @@ Manages prompting for passwords and calls EntryStore domain logic</p>
       
       
         &mdash;
-        <div class='inline'><p>Optional master password (for automated scripts)</p></div>
+        <div class='inline'><p>New master password for Enhanced
+mode, when the caller already has it</p></div>
+      
+    </li>
+  
+    <li>
+      
+        <span class='name'>password_stdin</span>
+      
+      
+        <span class='type'>(<tt>Boolean</tt>)</span>
+      
+      
+        <em class="default">(defaults to: <tt>false</tt>)</em>
+      
+      
+        &mdash;
+        <div class='inline'><p>true when --password-stdin was given: the
+master password this change needs is the next line of stdin</p></div>
       
     </li>
   
@@ -205,7 +223,8 @@ Manages prompting for passwords and calls EntryStore domain logic</p>
       
       
         &mdash;
-        <div class='inline'><p>Exit code (0=success, 1=error, 2=not found, 3=invalid mode, 4=cancelled)</p></div>
+        <div class='inline'><p>Exit code (0=success, 1=error, 2=not found, 3=invalid mode,
+4=cancelled, or a master-password prompt without a terminal and no --password-stdin)</p></div>
       
     </li>
   
@@ -217,27 +236,6 @@ Manages prompting for passwords and calls EntryStore domain logic</p>
       <pre class="lines">
 
 
-23
-24
-25
-26
-27
-28
-29
-30
-31
-32
-33
-34
-35
-36
-37
-38
-39
-40
-41
-42
-43
 44
 45
 46
@@ -341,12 +339,43 @@ Manages prompting for passwords and calls EntryStore domain logic</p>
 144
 145
 146
-147</pre>
+147
+148
+149
+150
+151
+152
+153
+154
+155
+156
+157
+158
+159
+160
+161
+162
+163
+164
+165
+166
+167
+168
+169
+170
+171
+172
+173
+174
+175
+176
+177
+178</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'documented/common/cli/cli_encryption_mode_change.rb', line 23</span>
+      <pre class="code"><span class="info file"># File 'documented/common/cli/cli_encryption_mode_change.rb', line 44</span>
 
-<span class='kw'>def</span> <span class='kw'>self</span><span class='period'>.</span><span class='id identifier rubyid_change_mode'>change_mode</span><span class='lparen'>(</span><span class='id identifier rubyid_new_mode'>new_mode</span><span class='comma'>,</span> <span class='id identifier rubyid_provided_password'>provided_password</span> <span class='op'>=</span> <span class='kw'>nil</span><span class='rparen'>)</span>
+<span class='kw'>def</span> <span class='kw'>self</span><span class='period'>.</span><span class='id identifier rubyid_change_mode'>change_mode</span><span class='lparen'>(</span><span class='id identifier rubyid_new_mode'>new_mode</span><span class='comma'>,</span> <span class='id identifier rubyid_provided_password'>provided_password</span> <span class='op'>=</span> <span class='kw'>nil</span><span class='comma'>,</span> <span class='label'>password_stdin:</span> <span class='kw'>false</span><span class='rparen'>)</span>
   <span class='id identifier rubyid_data_dir'>data_dir</span> <span class='op'>=</span> <span class='const'>DATA_DIR</span>
   <span class='id identifier rubyid_yaml_file'>yaml_file</span> <span class='op'>=</span> <span class='const'><span class='object_link'><a href="../../../Lich.html" title="Lich (module)">Lich</a></span></span><span class='op'>::</span><span class='const'><span class='object_link'><a href="../../Common.html" title="Lich::Common (module)">Common</a></span></span><span class='op'>::</span><span class='const'><span class='object_link'><a href="../Authentication.html" title="Lich::Common::Authentication (module)">Authentication</a></span></span><span class='op'>::</span><span class='const'><span class='object_link'><a href="../Authentication/EntryStore.html" title="Lich::Common::Authentication::EntryStore (module)">EntryStore</a></span></span><span class='period'>.</span><span class='id identifier rubyid_yaml_file_path'><span class='object_link'><a href="../Authentication/EntryStore.html#yaml_file_path-class_method" title="Lich::Common::Authentication::EntryStore.yaml_file_path (method)">yaml_file_path</a></span></span><span class='lparen'>(</span><span class='id identifier rubyid_data_dir'>data_dir</span><span class='rparen'>)</span>
 
@@ -391,15 +420,22 @@ Manages prompting for passwords and calls EntryStore domain logic</p>
   <span class='comment'># Handle password requirements based on mode transition
 </span>  <span class='id identifier rubyid_new_master_password'>new_master_password</span> <span class='op'>=</span> <span class='kw'>nil</span>
 
+  <span class='comment'># A change needs at most one master password: the current one when
+</span>  <span class='comment'># leaving Enhanced mode, the new one when entering it. With
+</span>  <span class='comment'># --password-stdin that one is read here, before anything is asked.
+</span>  <span class='id identifier rubyid_piped_password'>piped_password</span> <span class='op'>=</span> <span class='kw'>nil</span>
+  <span class='kw'>if</span> <span class='id identifier rubyid_password_stdin'>password_stdin</span> <span class='op'>&amp;&amp;</span> <span class='lbracket'>[</span><span class='id identifier rubyid_current_mode'>current_mode</span><span class='comma'>,</span> <span class='id identifier rubyid_new_mode'>new_mode</span><span class='rbracket'>]</span><span class='period'>.</span><span class='id identifier rubyid_include?'>include?</span><span class='lparen'>(</span><span class='symbol'>:enhanced</span><span class='rparen'>)</span>
+    <span class='id identifier rubyid_piped_password'>piped_password</span> <span class='op'>=</span> <span class='id identifier rubyid_read_piped_master_password'>read_piped_master_password</span><span class='lparen'>(</span><span class='id identifier rubyid_new_mode'>new_mode</span> <span class='op'>==</span> <span class='symbol'>:enhanced</span> <span class='op'>?</span> <span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_content'>Enter new master password: </span><span class='tstring_end'>&#39;</span></span> <span class='op'>:</span> <span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_content'>Enter master password: </span><span class='tstring_end'>&#39;</span></span><span class='rparen'>)</span>
+    <span class='kw'>return</span> <span class='int'>1</span> <span class='kw'>if</span> <span class='id identifier rubyid_piped_password'>piped_password</span><span class='period'>.</span><span class='id identifier rubyid_nil?'>nil?</span>
+
+    <span class='id identifier rubyid_provided_password'>provided_password</span> <span class='op'>=</span> <span class='id identifier rubyid_piped_password'>piped_password</span> <span class='kw'>if</span> <span class='id identifier rubyid_new_mode'>new_mode</span> <span class='op'>==</span> <span class='symbol'>:enhanced</span>
+  <span class='kw'>end</span>
+
   <span class='comment'># If leaving Enhanced mode, validate current password
 </span>  <span class='kw'>if</span> <span class='id identifier rubyid_current_mode'>current_mode</span> <span class='op'>==</span> <span class='symbol'>:enhanced</span>
     <span class='id identifier rubyid_puts'>puts</span> <span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>Current mode is Enhanced encryption.</span><span class='tstring_end'>&quot;</span></span>
-    <span class='id identifier rubyid_master_password'>master_password</span> <span class='op'>=</span> <span class='const'><span class='object_link'><a href="../../../Lich.html" title="Lich (module)">Lich</a></span></span><span class='op'>::</span><span class='const'><span class='object_link'><a href="../../Common.html" title="Lich::Common (module)">Common</a></span></span><span class='op'>::</span><span class='const'><span class='object_link'><a href="../Authentication.html" title="Lich::Common::Authentication (module)">Authentication</a></span></span><span class='op'>::</span><span class='const'><span class='object_link'><a href="../Authentication/CLIPassword.html" title="Lich::Common::Authentication::CLIPassword (module)">CLIPassword</a></span></span><span class='period'>.</span><span class='id identifier rubyid_prompt_for_master_password'><span class='object_link'><a href="../Authentication/CLIPassword.html#prompt_for_master_password-class_method" title="Lich::Common::Authentication::CLIPassword.prompt_for_master_password (method)">prompt_for_master_password</a></span></span>
-    <span class='kw'>if</span> <span class='id identifier rubyid_master_password'>master_password</span><span class='period'>.</span><span class='id identifier rubyid_nil?'>nil?</span>
-      <span class='id identifier rubyid_puts'>puts</span> <span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>Cancelled</span><span class='tstring_end'>&quot;</span></span>
-      <span class='const'><span class='object_link'><a href="../../../Lich.html" title="Lich (module)">Lich</a></span></span><span class='period'>.</span><span class='id identifier rubyid_log'><span class='object_link'><a href="../../../Lich.html#log-class_method" title="Lich.log (method)">log</a></span></span> <span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>info: CLI encryption mode change cancelled by user</span><span class='tstring_end'>&quot;</span></span>
-      <span class='kw'>return</span> <span class='int'>4</span>
-    <span class='kw'>end</span>
+    <span class='id identifier rubyid_master_password'>master_password</span> <span class='op'>=</span> <span class='id identifier rubyid_piped_password'>piped_password</span> <span class='op'>||</span> <span class='const'><span class='object_link'><a href="../../../Lich.html" title="Lich (module)">Lich</a></span></span><span class='op'>::</span><span class='const'><span class='object_link'><a href="../../Common.html" title="Lich::Common (module)">Common</a></span></span><span class='op'>::</span><span class='const'><span class='object_link'><a href="../Authentication.html" title="Lich::Common::Authentication (module)">Authentication</a></span></span><span class='op'>::</span><span class='const'><span class='object_link'><a href="../Authentication/CLIPassword.html" title="Lich::Common::Authentication::CLIPassword (module)">CLIPassword</a></span></span><span class='period'>.</span><span class='id identifier rubyid_prompt_for_master_password'><span class='object_link'><a href="../Authentication/CLIPassword.html#prompt_for_master_password-class_method" title="Lich::Common::Authentication::CLIPassword.prompt_for_master_password (method)">prompt_for_master_password</a></span></span>
+    <span class='kw'>return</span> <span class='id identifier rubyid_report_unread_password'>report_unread_password</span> <span class='kw'>if</span> <span class='id identifier rubyid_master_password'>master_password</span><span class='period'>.</span><span class='id identifier rubyid_nil?'>nil?</span>
 
     <span class='comment'># Validate the password
 </span>    <span class='id identifier rubyid_validation_test'>validation_test</span> <span class='op'>=</span> <span class='id identifier rubyid_yaml_data'>yaml_data</span><span class='lbracket'>[</span><span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_content'>master_password_validation_test</span><span class='tstring_end'>&#39;</span></span><span class='rbracket'>]</span>
@@ -417,17 +453,20 @@ Manages prompting for passwords and calls EntryStore domain logic</p>
 
   <span class='comment'># If entering Enhanced mode, get/create master password
 </span>  <span class='kw'>if</span> <span class='id identifier rubyid_new_mode'>new_mode</span> <span class='op'>==</span> <span class='symbol'>:enhanced</span>
+    <span class='id identifier rubyid_refusal'>refusal</span> <span class='op'>=</span> <span class='id identifier rubyid_provided_password'>provided_password</span> <span class='op'>&amp;&amp;</span> <span class='const'><span class='object_link'><a href="../../../Lich.html" title="Lich (module)">Lich</a></span></span><span class='op'>::</span><span class='const'><span class='object_link'><a href="../../Common.html" title="Lich::Common (module)">Common</a></span></span><span class='op'>::</span><span class='const'><span class='object_link'><a href="../GUI.html" title="Lich::Common::GUI (module)">GUI</a></span></span><span class='op'>::</span><span class='const'><span class='object_link'><a href="../GUI/MasterPasswordManager.html" title="Lich::Common::GUI::MasterPasswordManager (module)">MasterPasswordManager</a></span></span><span class='period'>.</span><span class='id identifier rubyid_new_password_refusal'><span class='object_link'><a href="../GUI/MasterPasswordManager.html#new_password_refusal-class_method" title="Lich::Common::GUI::MasterPasswordManager.new_password_refusal (method)">new_password_refusal</a></span></span><span class='lparen'>(</span><span class='id identifier rubyid_provided_password'>provided_password</span><span class='rparen'>)</span>
+    <span class='kw'>if</span> <span class='id identifier rubyid_refusal'>refusal</span>
+      <span class='id identifier rubyid_puts'>puts</span> <span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>error: </span><span class='embexpr_beg'>#{</span><span class='id identifier rubyid_refusal'>refusal</span><span class='embexpr_end'>}</span><span class='tstring_end'>&quot;</span></span>
+      <span class='const'><span class='object_link'><a href="../../../Lich.html" title="Lich (module)">Lich</a></span></span><span class='period'>.</span><span class='id identifier rubyid_log'><span class='object_link'><a href="../../../Lich.html#log-class_method" title="Lich.log (method)">log</a></span></span> <span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>error: CLI encryption mode change failed - </span><span class='embexpr_beg'>#{</span><span class='id identifier rubyid_refusal'>refusal</span><span class='embexpr_end'>}</span><span class='tstring_end'>&quot;</span></span>
+      <span class='kw'>return</span> <span class='int'>1</span>
+    <span class='kw'>end</span>
+
     <span class='id identifier rubyid_new_master_password'>new_master_password</span> <span class='op'>=</span> <span class='kw'>if</span> <span class='id identifier rubyid_provided_password'>provided_password</span>
                             <span class='id identifier rubyid_provided_password'>provided_password</span>
                           <span class='kw'>else</span>
                             <span class='const'><span class='object_link'><a href="../../../Lich.html" title="Lich (module)">Lich</a></span></span><span class='op'>::</span><span class='const'><span class='object_link'><a href="../../Common.html" title="Lich::Common (module)">Common</a></span></span><span class='op'>::</span><span class='const'><span class='object_link'><a href="../Authentication.html" title="Lich::Common::Authentication (module)">Authentication</a></span></span><span class='op'>::</span><span class='const'><span class='object_link'><a href="../Authentication/CLIPassword.html" title="Lich::Common::Authentication::CLIPassword (module)">CLIPassword</a></span></span><span class='period'>.</span><span class='id identifier rubyid_get_master_password_from_keychain_or_prompt'><span class='object_link'><a href="../Authentication/CLIPassword.html#get_master_password_from_keychain_or_prompt-class_method" title="Lich::Common::Authentication::CLIPassword.get_master_password_from_keychain_or_prompt (method)">get_master_password_from_keychain_or_prompt</a></span></span>
                           <span class='kw'>end</span>
 
-    <span class='kw'>if</span> <span class='id identifier rubyid_new_master_password'>new_master_password</span><span class='period'>.</span><span class='id identifier rubyid_nil?'>nil?</span>
-      <span class='id identifier rubyid_puts'>puts</span> <span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>Cancelled</span><span class='tstring_end'>&quot;</span></span>
-      <span class='const'><span class='object_link'><a href="../../../Lich.html" title="Lich (module)">Lich</a></span></span><span class='period'>.</span><span class='id identifier rubyid_log'><span class='object_link'><a href="../../../Lich.html#log-class_method" title="Lich.log (method)">log</a></span></span> <span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>info: CLI encryption mode change cancelled by user</span><span class='tstring_end'>&quot;</span></span>
-      <span class='kw'>return</span> <span class='int'>4</span>
-    <span class='kw'>end</span>
+    <span class='kw'>return</span> <span class='id identifier rubyid_report_unread_password'>report_unread_password</span> <span class='kw'>if</span> <span class='id identifier rubyid_new_master_password'>new_master_password</span><span class='period'>.</span><span class='id identifier rubyid_nil?'>nil?</span>
 
     <span class='id identifier rubyid_puts'>puts</span> <span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>ok: Master password accepted</span><span class='tstring_end'>&quot;</span></span>
     <span class='id identifier rubyid_puts'>puts</span> <span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_end'>&quot;</span></span>
@@ -481,9 +520,9 @@ Manages prompting for passwords and calls EntryStore domain logic</p>
 </div>
 
       <div id="footer">
-  Generated on Wed Oct 28 05:27:22 2026 by
+  Generated on Sun Dec  6 03:46:09 2026 by
   <a href="https://yardoc.org" title="Yay! A Ruby Documentation Tool" target="_parent">yard</a>
-  0.9.45 (ruby-3.2.11).
+  0.9.46 (ruby-3.2.11).
 </div>
 
     </div>

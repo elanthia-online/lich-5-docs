@@ -122,9 +122,11 @@ because the manifest and assets currently share a publisher.</p>
 <p class="children">
   
     
+      <strong class="modules">Modules:</strong> <span class='object_link'><a href="DependencyRecovery/WindowsProcessApi.html" title="Lich::DependencyRecovery::WindowsProcessApi (module)">WindowsProcessApi</a></span>
+    
   
     
-      <strong class="classes">Classes:</strong> <span class='object_link'><a href="DependencyRecovery/Error.html" title="Lich::DependencyRecovery::Error (class)">Error</a></span>, <span class='object_link'><a href="DependencyRecovery/Plan.html" title="Lich::DependencyRecovery::Plan (class)">Plan</a></span>, <span class='object_link'><a href="DependencyRecovery/Result.html" title="Lich::DependencyRecovery::Result (class)">Result</a></span>
+      <strong class="classes">Classes:</strong> <span class='object_link'><a href="DependencyRecovery/Error.html" title="Lich::DependencyRecovery::Error (class)">Error</a></span>, <span class='object_link'><a href="DependencyRecovery/GemHomeNotWritableError.html" title="Lich::DependencyRecovery::GemHomeNotWritableError (class)">GemHomeNotWritableError</a></span>, <span class='object_link'><a href="DependencyRecovery/IncompleteTransferError.html" title="Lich::DependencyRecovery::IncompleteTransferError (class)">IncompleteTransferError</a></span>, <span class='object_link'><a href="DependencyRecovery/Plan.html" title="Lich::DependencyRecovery::Plan (class)">Plan</a></span>, <span class='object_link'><a href="DependencyRecovery/Result.html" title="Lich::DependencyRecovery::Result (class)">Result</a></span>, <span class='object_link'><a href="DependencyRecovery/StagingTimeoutError.html" title="Lich::DependencyRecovery::StagingTimeoutError (class)">StagingTimeoutError</a></span>, <span class='object_link'><a href="DependencyRecovery/UnsupportedEncodingError.html" title="Lich::DependencyRecovery::UnsupportedEncodingError (class)">UnsupportedEncodingError</a></span>, <span class='object_link'><a href="DependencyRecovery/UnsupportedRuntimeError.html" title="Lich::DependencyRecovery::UnsupportedRuntimeError (class)">UnsupportedRuntimeError</a></span>
     
   
 </p>
@@ -140,10 +142,9 @@ because the manifest and assets currently share a publisher.</p>
         <dt id="DEFAULT_MANIFEST_URL-constant" class="">DEFAULT_MANIFEST_URL =
           <div class="docstring">
   <div class="discussion">
-    <p>Default HTTPS location of the approved gem manifest for this Lich5 release.</p>
-<p>Points to a GitHub release asset for the Ruby4Lich5 gem bundle on Windows
-(x64-mingw-ucrt platform). The manifest is a JSON document with schema version
-1, containing approved gem units keyed by Ruby ABI and platform.</p>
+    <p>Default HTTPS location of the Ruby4Lich5 gem manifest, a JSON allow-list of
+approved runtime gem units. The manifest URL can be overridden via the
+LICH_GEM_MANIFEST_URL environment variable.</p>
 
   </div>
 </div>
@@ -160,18 +161,11 @@ because the manifest and assets currently share a publisher.</p>
       
       
         &mdash;
-        <div class='inline'><p>absolute HTTPS URL</p></div>
+        <div class='inline'><p>HTTPS URL to the R4L5-gem-manifest.json release asset</p></div>
       
     </li>
   
 </ul>
-
-  <p class="tag_title">See Also:</p>
-  <ul class="see">
-    
-      <li><span class='object_link'><a href="#run_windows_replacement-class_method" title="Lich::DependencyRecovery.run_windows_replacement (method)">DependencyRecovery#load_manifest</a></span></li>
-    
-  </ul>
 
 </div>
         </dt>
@@ -193,18 +187,97 @@ because the manifest and assets currently share a publisher.</p>
         </dt>
         <dd><pre class="code"><span class='int'>60</span></pre></dd>
       
+        <dt id="MANIFEST_TIMEOUT_SECONDS-constant" class="">MANIFEST_TIMEOUT_SECONDS =
+          
+        </dt>
+        <dd><pre class="code"><span class='int'>30</span></pre></dd>
+      
+        <dt id="DOWNLOAD_TIMEOUT_SECONDS-constant" class="">DOWNLOAD_TIMEOUT_SECONDS =
+          
+        </dt>
+        <dd><pre class="code"><span class='int'>300</span></pre></dd>
+      
+        <dt id="MAX_MANIFEST_BYTES-constant" class="">MAX_MANIFEST_BYTES =
+          <div class="docstring">
+  <div class="discussion">
+    <p>Maximum allowed size of a fetched and decompressed manifest, in bytes.
+Protects against out-of-memory attacks during manifest validation.</p>
+
+  </div>
+</div>
+<div class="tags">
+  
+<p class="tag_title">Returns:</p>
+<ul class="return">
+  
+    <li>
+      
+      
+        <span class='type'>(<tt>Integer</tt>)</span>
+      
+      
+      
+        &mdash;
+        <div class='inline'><p>5242880 bytes (5 MiB)</p></div>
+      
+    </li>
+  
+</ul>
+
+</div>
+        </dt>
+        <dd><pre class="code"><span class='int'>5</span> <span class='op'>*</span> <span class='int'>1024</span> <span class='op'>*</span> <span class='int'>1024</span></pre></dd>
+      
+        <dt id="MANIFEST_FETCH_ATTEMPTS-constant" class="">MANIFEST_FETCH_ATTEMPTS =
+          <div class="docstring">
+  <div class="discussion">
+    <p>One retry gets a newly signed release-asset redirect, which clears a
+one-off CDN failure such as &quot;618 jwt:expired&quot;.</p>
+
+  </div>
+</div>
+<div class="tags">
+  
+
+</div>
+        </dt>
+        <dd><pre class="code"><span class='int'>2</span></pre></dd>
+      
+        <dt id="MANIFEST_RETRY_DELAY_SECONDS-constant" class="">MANIFEST_RETRY_DELAY_SECONDS =
+          
+        </dt>
+        <dd><pre class="code"><span class='int'>1</span></pre></dd>
+      
+        <dt id="MANIFEST_CACHE_FILENAME-constant" class="">MANIFEST_CACHE_FILENAME =
+          <div class="docstring">
+  <div class="discussion">
+    <p>Last manifest a startup accepted, kept beside Lich's data (see
+GemCheck.manifest_cache_path and #save_accepted_manifest).</p>
+
+  </div>
+</div>
+<div class="tags">
+  
+
+</div>
+        </dt>
+        <dd><pre class="code"><span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_content'>r4l5-gem-manifest.cache.json</span><span class='tstring_end'>&#39;</span></span></pre></dd>
+      
         <dt id="NATIVE_LOAD_TIMEOUT_SECONDS-constant" class="">NATIVE_LOAD_TIMEOUT_SECONDS =
           
         </dt>
         <dd><pre class="code"><span class='int'>60</span></pre></dd>
       
+        <dt id="PARENT_EXIT_TIMEOUT_SECONDS-constant" class="">PARENT_EXIT_TIMEOUT_SECONDS =
+          
+        </dt>
+        <dd><pre class="code"><span class='int'>120</span></pre></dd>
+      
         <dt id="SHA256_PATTERN-constant" class="">SHA256_PATTERN =
           <div class="docstring">
   <div class="discussion">
-    <p>Regexp that matches a validated SHA-256 digest in manifest format.</p>
-<p>Ensures the prefix <code>sha256:</code> followed by exactly 64 lowercase hexadecimal
-digits representing a 256-bit hash. Used to validate artifact and package
-digests from the manifest before any download or installation attempt.</p>
+    <p>Regexp that matches a valid SHA-256 digest in hex format with the &quot;sha256:&quot;
+prefix required by the manifest schema.</p>
 
   </div>
 </div>
@@ -214,10 +287,7 @@ digests from the manifest before any download or installation attempt.</p>
     <h4 class="tag_title">Examples:</h4>
     
       
-      <pre class="example code"><code><span class='const'>SHA256_PATTERN</span><span class='period'>.</span><span class='id identifier rubyid_match?'>match?</span><span class='lparen'>(</span><span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855</span><span class='tstring_end'>&quot;</span></span><span class='rparen'>)</span> <span class='comment'>#=&gt; true</span></code></pre>
-    
-      
-      <pre class="example code"><code><span class='const'>SHA256_PATTERN</span><span class='period'>.</span><span class='id identifier rubyid_match?'>match?</span><span class='lparen'>(</span><span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>sha256:invalid</span><span class='tstring_end'>&quot;</span></span><span class='rparen'>)</span> <span class='comment'>#=&gt; false</span></code></pre>
+      <pre class="example code"><code>&quot;sha256:abcd1234...&quot; (64 hex digits)</code></pre>
     
   </div>
 
@@ -249,11 +319,9 @@ digests from the manifest before any download or installation attempt.</p>
         <dt id="SAFE_FILENAME-constant" class="">SAFE_FILENAME =
           <div class="docstring">
   <div class="discussion">
-    <p>Regexp that matches filenames safe to extract or write within the runtime.</p>
-<p>Allows alphanumerics, hyphens, dots, and underscores, but rejects dot-only
-names (like <code>.</code> or <code>..</code>) and paths containing backslashes or forward slashes.
-Protects against manifest-controlled path traversal during ZIP extraction
-and gem installation.</p>
+    <p>Regexp that matches safe archive filenames: no slashes, backslashes, or
+dot-only names. Prevents manifest-controlled path traversal during ZIP
+extraction.</p>
 
   </div>
 </div>
@@ -263,10 +331,9 @@ and gem installation.</p>
     <h4 class="tag_title">Examples:</h4>
     
       
-      <pre class="example code"><code><span class='const'>SAFE_FILENAME</span><span class='period'>.</span><span class='id identifier rubyid_match?'>match?</span><span class='lparen'>(</span><span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>gtk3-1.5.0.gem</span><span class='tstring_end'>&quot;</span></span><span class='rparen'>)</span> <span class='comment'>#=&gt; true</span></code></pre>
-    
-      
-      <pre class="example code"><code><span class='const'>SAFE_FILENAME</span><span class='period'>.</span><span class='id identifier rubyid_match?'>match?</span><span class='lparen'>(</span><span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>..\\exploit</span><span class='tstring_end'>&quot;</span></span><span class='rparen'>)</span> <span class='comment'>#=&gt; false</span></code></pre>
+      <pre class="example code"><code>&quot;package-1.0.0.gem&quot; matches
+&quot;../etc/passwd&quot; does not match
+&quot;.&quot; does not match</code></pre>
     
   </div>
 
@@ -287,7 +354,7 @@ and gem installation.</p>
   <p class="tag_title">See Also:</p>
   <ul class="see">
     
-      <li><span class='object_link'>DependencyRecovery#unsafe_archive_entry?</span></li>
+      <li><span class='object_link'>#require_filename!</span></li>
     
   </ul>
 
@@ -298,10 +365,9 @@ and gem installation.</p>
         <dt id="SAFE_NAME-constant" class="">SAFE_NAME =
           <div class="docstring">
   <div class="discussion">
-    <p>Regexp that matches gem names and unit identifiers safe to process.</p>
-<p>Permits only ASCII alphanumerics, underscores, hyphens, and dots. Rejects
-control characters, slashes, and special characters to prevent gem names from
-being interpreted as shell metacharacters or path components during recovery.</p>
+    <p>Regexp that matches safe gem and unit names: alphanumerics, underscore,
+period, and hyphen only. Prevents shell injection in gem names parsed from
+the manifest.</p>
 
   </div>
 </div>
@@ -311,13 +377,9 @@ being interpreted as shell metacharacters or path components during recovery.</p
     <h4 class="tag_title">Examples:</h4>
     
       
-      <pre class="example code"><code><span class='const'>SAFE_NAME</span><span class='period'>.</span><span class='id identifier rubyid_match?'>match?</span><span class='lparen'>(</span><span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>gtk3</span><span class='tstring_end'>&quot;</span></span><span class='rparen'>)</span> <span class='comment'>#=&gt; true</span></code></pre>
-    
-      
-      <pre class="example code"><code><span class='const'>SAFE_NAME</span><span class='period'>.</span><span class='id identifier rubyid_match?'>match?</span><span class='lparen'>(</span><span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>ruby-gtk3</span><span class='tstring_end'>&quot;</span></span><span class='rparen'>)</span> <span class='comment'>#=&gt; true</span></code></pre>
-    
-      
-      <pre class="example code"><code><span class='const'>SAFE_NAME</span><span class='period'>.</span><span class='id identifier rubyid_match?'>match?</span><span class='lparen'>(</span><span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>gtk/3</span><span class='tstring_end'>&quot;</span></span><span class='rparen'>)</span> <span class='comment'>#=&gt; false</span></code></pre>
+      <pre class="example code"><code>&quot;nokogiri&quot; matches
+&quot;rake-13.0.1&quot; matches
+&quot;rake; rm -rf&quot; does not match</code></pre>
     
   </div>
 
@@ -338,13 +400,47 @@ being interpreted as shell metacharacters or path components during recovery.</p
   <p class="tag_title">See Also:</p>
   <ul class="see">
     
-      <li><span class='object_link'>DependencyRecovery#validate_unit! DependencyRecovery#validate_package!</span></li>
+      <li><span class='object_link'>#validate_unit!</span></li>
+    
+      <li><span class='object_link'>#validate_package!</span></li>
     
   </ul>
 
 </div>
         </dt>
         <dd><pre class="code"><span class='tstring'><span class='regexp_beg'>/</span><span class='tstring_content'>\A[a-zA-Z0-9_.-]+\z</span><span class='regexp_end'>/</span></span></pre></dd>
+      
+        <dt id="ACQUISITION_ERRORS-constant" class="">ACQUISITION_ERRORS =
+          <div class="docstring">
+  <div class="discussion">
+    <p>Network and transfer failures: the policy could not be fetched, which
+says nothing about whether it, or the installed gems, are valid. Zlib
+errors come from a damaged or cut-short compressed body.</p>
+
+  </div>
+</div>
+<div class="tags">
+  
+
+</div>
+        </dt>
+        <dd><pre class="code"><span class='lbracket'>[</span><span class='const'>OpenURI</span><span class='op'>::</span><span class='const'>HTTPError</span><span class='comma'>,</span> <span class='const'>SocketError</span><span class='comma'>,</span> <span class='const'>SystemCallError</span><span class='comma'>,</span> <span class='const'>IOError</span><span class='comma'>,</span> <span class='const'>Timeout</span><span class='op'>::</span><span class='const'>Error</span><span class='comma'>,</span> <span class='const'>OpenSSL</span><span class='op'>::</span><span class='const'>SSL</span><span class='op'>::</span><span class='const'>SSLError</span><span class='comma'>,</span>
+<span class='const'>Net</span><span class='op'>::</span><span class='const'>ProtocolError</span><span class='comma'>,</span> <span class='const'>Net</span><span class='op'>::</span><span class='const'>HTTPBadResponse</span><span class='comma'>,</span> <span class='const'>Zlib</span><span class='op'>::</span><span class='const'>Error</span><span class='rbracket'>]</span><span class='period'>.</span><span class='id identifier rubyid_freeze'>freeze</span></pre></dd>
+      
+        <dt id="GEM_HOME_WRITE_DIRS-constant" class="">GEM_HOME_WRITE_DIRS =
+          <div class="docstring">
+  <div class="discussion">
+    <p>Gem home subdirectories Gem::Installer#install writes into for a gem
+without executables (see #verify_gem_home_writable!).</p>
+
+  </div>
+</div>
+<div class="tags">
+  
+
+</div>
+        </dt>
+        <dd><pre class="code"><span class='qwords_beg'>%w[</span><span class='tstring_content'>gems</span><span class='words_sep'> </span><span class='tstring_content'>specifications</span><span class='words_sep'> </span><span class='tstring_content'>extensions</span><span class='words_sep'> </span><span class='tstring_content'>cache</span><span class='words_sep'> </span><span class='tstring_content'>build_info</span><span class='tstring_end'>]</span></span><span class='period'>.</span><span class='id identifier rubyid_freeze'>freeze</span></pre></dd>
       
     </dl>
   
@@ -420,7 +516,7 @@ being interpreted as shell metacharacters or path components during recovery.</p
         <li class="public ">
   <span class="summary_signature">
     
-      <a href="#initialize-instance_method" title="#initialize (instance method)">#<strong>initialize</strong>(manifest_url: ENV.fetch(&#39;LICH_GEM_MANIFEST_URL&#39;, DEFAULT_MANIFEST_URL), gem_home: Gem.dir, temp_dir: (TEMP_DIR) ? TEMP_DIR : Dir.tmpdir), http_get: nil, install_gem: nil, extract_zip: nil, powershell_runner: nil, helper_launcher: nil)  &#x21d2; DependencyRecovery </a>
+      <a href="#initialize-instance_method" title="#initialize (instance method)">#<strong>initialize</strong>(manifest_url: ENV.fetch(&#39;LICH_GEM_MANIFEST_URL&#39;, DEFAULT_MANIFEST_URL), gem_home: Gem.dir, temp_dir: (TEMP_DIR) ? TEMP_DIR : Dir.tmpdir), http_get: nil, install_gem: nil, extract_zip: nil, helper_launcher: nil, lich_version: (LICH_VERSION) ? LICH_VERSION : nil), windows_process_api: WindowsProcessApi, relaunch: true, manifest_cache_path: nil, sleeper: -&gt;(seconds) { sleep(seconds) })  &#x21d2; DependencyRecovery </a>
     
 
     
@@ -444,7 +540,29 @@ being interpreted as shell metacharacters or path components during recovery.</p
         <li class="public ">
   <span class="summary_signature">
     
-      <a href="#recover-instance_method" title="#recover (instance method)">#<strong>recover</strong>(gem_names, force: false, plan: nil)  &#x21d2; Result </a>
+      <a href="#policy_plan-instance_method" title="#policy_plan (instance method)">#<strong>policy_plan</strong>(gem_names)  &#x21d2; Plan </a>
+    
+
+    
+  </span>
+  
+  
+  
+  
+  
+  
+  
+
+  
+    <span class="summary_desc"><div class='inline'><p>The complete applicable target is checked before choosing required roots.</p></div></span>
+  
+</li>
+
+      
+        <li class="public ">
+  <span class="summary_signature">
+    
+      <a href="#recover-instance_method" title="#recover (instance method)">#<strong>recover</strong>(gem_names, force: false, plan: nil, restart: false, preserve_newer: false)  &#x21d2; Result </a>
     
 
     
@@ -485,6 +603,28 @@ being interpreted as shell metacharacters or path components during recovery.</p
 </li>
 
       
+        <li class="public ">
+  <span class="summary_signature">
+    
+      <a href="#save_accepted_manifest-instance_method" title="#save_accepted_manifest (instance method)">#<strong>save_accepted_manifest</strong>(plan)  &#x21d2; void </a>
+    
+
+    
+  </span>
+  
+  
+  
+  
+  
+  
+  
+
+  
+    <span class="summary_desc"><div class='inline'><p>Saves the manifest behind a live <code>plan</code> as the copy a later outage uses.</p></div></span>
+  
+</li>
+
+      
     </ul>
     
   
@@ -495,7 +635,7 @@ being interpreted as shell metacharacters or path components during recovery.</p
     <div class="method_details first">
   <h3 class="signature first" id="initialize-instance_method">
   
-    #<strong>initialize</strong>(manifest_url: ENV.fetch(&#39;LICH_GEM_MANIFEST_URL&#39;, DEFAULT_MANIFEST_URL), gem_home: Gem.dir, temp_dir: (TEMP_DIR) ? TEMP_DIR : Dir.tmpdir), http_get: nil, install_gem: nil, extract_zip: nil, powershell_runner: nil, helper_launcher: nil)  &#x21d2; <tt><span class='object_link'><a href="" title="Lich::DependencyRecovery (class)">DependencyRecovery</a></span></tt> 
+    #<strong>initialize</strong>(manifest_url: ENV.fetch(&#39;LICH_GEM_MANIFEST_URL&#39;, DEFAULT_MANIFEST_URL), gem_home: Gem.dir, temp_dir: (TEMP_DIR) ? TEMP_DIR : Dir.tmpdir), http_get: nil, install_gem: nil, extract_zip: nil, helper_launcher: nil, lich_version: (LICH_VERSION) ? LICH_VERSION : nil), windows_process_api: WindowsProcessApi, relaunch: true, manifest_cache_path: nil, sleeper: -&gt;(seconds) { sleep(seconds) })  &#x21d2; <tt><span class='object_link'><a href="" title="Lich::DependencyRecovery (class)">DependencyRecovery</a></span></tt> 
   
 
   
@@ -609,17 +749,72 @@ being interpreted as shell metacharacters or path components during recovery.</p
   
     <li>
       
-        <span class='name'>powershell_runner</span>
+        <span class='name'>windows_process_api</span>
       
       
-        <span class='type'>(<tt>#call</tt>, <tt>nil</tt>)</span>
+        <span class='type'>(<tt>#open</tt>, <tt>#wait</tt>, <tt>#close</tt>)</span>
+      
+      
+        <em class="default">(defaults to: <tt>WindowsProcessApi</tt>)</em>
+      
+      
+        &mdash;
+        <div class='inline'><p>test seam for the
+kernel32 calls that wait for Lich to exit</p></div>
+      
+    </li>
+  
+    <li>
+      
+        <span class='name'>relaunch</span>
+      
+      
+        <span class='type'>(<tt>Boolean</tt>)</span>
+      
+      
+        <em class="default">(defaults to: <tt>true</tt>)</em>
+      
+      
+        &mdash;
+        <div class='inline'><p>whether a deferred replacement relaunches Lich
+with its original arguments; GemCheck passes false for a one-shot
+command (see GemCheck.relaunch_after_repair?)</p></div>
+      
+    </li>
+  
+    <li>
+      
+        <span class='name'>manifest_cache_path</span>
+      
+      
+        <span class='type'>(<tt><span class='object_link'><a href="../String.html" title="String (class)">String</a></span></tt>, <tt>nil</tt>)</span>
       
       
         <em class="default">(defaults to: <tt>nil</tt>)</em>
       
       
         &mdash;
-        <div class='inline'><p>test seam for the Windows extractor</p></div>
+        <div class='inline'><p>where #policy_plan reads the
+saved manifest during an outage and #save_accepted_manifest writes it;
+nil (the default) disables both, so every plan uses a live fetch. Only
+GemCheck's startup check passes a path.</p></div>
+      
+    </li>
+  
+    <li>
+      
+        <span class='name'>sleeper</span>
+      
+      
+        <span class='type'>(<tt>#call</tt>)</span>
+      
+      
+        <em class="default">(defaults to: <tt>-&gt;(seconds) { sleep(seconds) }</tt>)</em>
+      
+      
+        &mdash;
+        <div class='inline'><p>called with the retry pause in seconds (Numeric)
+before the second manifest fetch; a test seam</p></div>
       
     </li>
   
@@ -632,34 +827,46 @@ being interpreted as shell metacharacters or path components during recovery.</p
       <pre class="lines">
 
 
-115
-116
-117
-118
-119
-120
-121
-122
-123
-124
-125
-126
-127</pre>
+249
+250
+251
+252
+253
+254
+255
+256
+257
+258
+259
+260
+261
+262
+263
+264
+265
+266
+267</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'documented/dependency_recovery.rb', line 115</span>
+      <pre class="code"><span class="info file"># File 'documented/dependency_recovery.rb', line 249</span>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_initialize'>initialize</span><span class='lparen'>(</span><span class='label'>manifest_url:</span> <span class='const'>ENV</span><span class='period'>.</span><span class='id identifier rubyid_fetch'>fetch</span><span class='lparen'>(</span><span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_content'>LICH_GEM_MANIFEST_URL</span><span class='tstring_end'>&#39;</span></span><span class='comma'>,</span> <span class='const'><span class='object_link'><a href="#DEFAULT_MANIFEST_URL-constant" title="Lich::DependencyRecovery::DEFAULT_MANIFEST_URL (constant)">DEFAULT_MANIFEST_URL</a></span></span><span class='rparen'>)</span><span class='comma'>,</span>
                <span class='label'>gem_home:</span> <span class='const'>Gem</span><span class='period'>.</span><span class='id identifier rubyid_dir'>dir</span><span class='comma'>,</span> <span class='label'>temp_dir:</span> <span class='lparen'>(</span><span class='kw'>defined?</span><span class='lparen'>(</span><span class='const'>TEMP_DIR</span><span class='rparen'>)</span> <span class='op'>?</span> <span class='const'>TEMP_DIR</span> <span class='op'>:</span> <span class='const'>Dir</span><span class='period'>.</span><span class='id identifier rubyid_tmpdir'>tmpdir</span><span class='rparen'>)</span><span class='comma'>,</span>
-               <span class='label'>http_get:</span> <span class='kw'>nil</span><span class='comma'>,</span> <span class='label'>install_gem:</span> <span class='kw'>nil</span><span class='comma'>,</span> <span class='label'>extract_zip:</span> <span class='kw'>nil</span><span class='comma'>,</span> <span class='label'>powershell_runner:</span> <span class='kw'>nil</span><span class='comma'>,</span>
-               <span class='label'>helper_launcher:</span> <span class='kw'>nil</span><span class='rparen'>)</span>
+               <span class='label'>http_get:</span> <span class='kw'>nil</span><span class='comma'>,</span> <span class='label'>install_gem:</span> <span class='kw'>nil</span><span class='comma'>,</span> <span class='label'>extract_zip:</span> <span class='kw'>nil</span><span class='comma'>,</span>
+               <span class='label'>helper_launcher:</span> <span class='kw'>nil</span><span class='comma'>,</span> <span class='label'>lich_version:</span> <span class='lparen'>(</span><span class='kw'>defined?</span><span class='lparen'>(</span><span class='const'><span class='object_link'><a href="../top-level-namespace.html#LICH_VERSION-constant" title="LICH_VERSION (constant)">LICH_VERSION</a></span></span><span class='rparen'>)</span> <span class='op'>?</span> <span class='const'><span class='object_link'><a href="../top-level-namespace.html#LICH_VERSION-constant" title="LICH_VERSION (constant)">LICH_VERSION</a></span></span> <span class='op'>:</span> <span class='kw'>nil</span><span class='rparen'>)</span><span class='comma'>,</span>
+               <span class='label'>windows_process_api:</span> <span class='const'><span class='object_link'><a href="DependencyRecovery/WindowsProcessApi.html" title="Lich::DependencyRecovery::WindowsProcessApi (module)">WindowsProcessApi</a></span></span><span class='comma'>,</span> <span class='label'>relaunch:</span> <span class='kw'>true</span><span class='comma'>,</span> <span class='label'>manifest_cache_path:</span> <span class='kw'>nil</span><span class='comma'>,</span>
+               <span class='label'>sleeper:</span> <span class='tlambda'>-&gt;</span><span class='lparen'>(</span><span class='id identifier rubyid_seconds'>seconds</span><span class='rparen'>)</span> <span class='tlambeg'>{</span> <span class='id identifier rubyid_sleep'>sleep</span><span class='lparen'>(</span><span class='id identifier rubyid_seconds'>seconds</span><span class='rparen'>)</span> <span class='rbrace'>}</span><span class='rparen'>)</span>
+  <span class='ivar'>@windows_process_api</span> <span class='op'>=</span> <span class='id identifier rubyid_windows_process_api'>windows_process_api</span>
+  <span class='ivar'>@manifest_cache_path</span> <span class='op'>=</span> <span class='id identifier rubyid_manifest_cache_path'>manifest_cache_path</span>
+  <span class='ivar'>@sleeper</span> <span class='op'>=</span> <span class='id identifier rubyid_sleeper'>sleeper</span>
+  <span class='ivar'>@relaunch</span> <span class='op'>=</span> <span class='id identifier rubyid_relaunch'>relaunch</span>
+  <span class='ivar'>@lich_version</span> <span class='op'>=</span> <span class='id identifier rubyid_lich_version'>lich_version</span>
   <span class='ivar'>@manifest_url</span> <span class='op'>=</span> <span class='id identifier rubyid_manifest_url'>manifest_url</span>
   <span class='ivar'>@gem_home</span> <span class='op'>=</span> <span class='id identifier rubyid_gem_home'>gem_home</span>
   <span class='ivar'>@temp_dir</span> <span class='op'>=</span> <span class='id identifier rubyid_temp_dir'>temp_dir</span>
   <span class='ivar'>@http_get</span> <span class='op'>=</span> <span class='id identifier rubyid_http_get'>http_get</span>
   <span class='ivar'>@install_gem</span> <span class='op'>=</span> <span class='id identifier rubyid_install_gem'>install_gem</span> <span class='op'>||</span> <span class='id identifier rubyid_method'>method</span><span class='lparen'>(</span><span class='symbol'>:install_gem_file</span><span class='rparen'>)</span>
   <span class='ivar'>@extract_zip</span> <span class='op'>=</span> <span class='id identifier rubyid_extract_zip'>extract_zip</span> <span class='op'>||</span> <span class='id identifier rubyid_method'>method</span><span class='lparen'>(</span><span class='symbol'>:extract_zip_file</span><span class='rparen'>)</span>
-  <span class='ivar'>@powershell_runner</span> <span class='op'>=</span> <span class='id identifier rubyid_powershell_runner'>powershell_runner</span> <span class='op'>||</span> <span class='const'>Open3</span><span class='period'>.</span><span class='id identifier rubyid_method'>method</span><span class='lparen'>(</span><span class='symbol'>:capture3</span><span class='rparen'>)</span>
   <span class='ivar'>@helper_launcher</span> <span class='op'>=</span> <span class='id identifier rubyid_helper_launcher'>helper_launcher</span> <span class='op'>||</span> <span class='id identifier rubyid_method'>method</span><span class='lparen'>(</span><span class='symbol'>:launch_windows_helper</span><span class='rparen'>)</span>
 <span class='kw'>end</span></pre>
     </td>
@@ -724,41 +931,59 @@ being interpreted as shell metacharacters or path components during recovery.</p
       <pre class="lines">
 
 
-206
-207
-208
-209
-210
-211
-212
-213
-214
-215
-216
-217
-218
-219
-220
-221
-222
-223</pre>
+396
+397
+398
+399
+400
+401
+402
+403
+404
+405
+406
+407
+408
+409
+410
+411
+412
+413
+414
+415
+416
+417
+418
+419
+420
+421
+422</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'documented/dependency_recovery.rb', line 206</span>
+      <pre class="code"><span class="info file"># File 'documented/dependency_recovery.rb', line 396</span>
 
 <span class='kw'>def</span> <span class='kw'>self</span><span class='period'>.</span><span class='id identifier rubyid_log_helper_failure'>log_helper_failure</span><span class='lparen'>(</span><span class='id identifier rubyid_payload_path'>payload_path</span><span class='comma'>,</span> <span class='id identifier rubyid_error'>error</span><span class='rparen'>)</span>
   <span class='id identifier rubyid_payload'>payload</span> <span class='op'>=</span> <span class='const'>JSON</span><span class='period'>.</span><span class='id identifier rubyid_parse'>parse</span><span class='lparen'>(</span><span class='const'>File</span><span class='period'>.</span><span class='id identifier rubyid_read'>read</span><span class='lparen'>(</span><span class='id identifier rubyid_payload_path'>payload_path</span><span class='rparen'>)</span><span class='rparen'>)</span> <span class='kw'>rescue</span> <span class='lbrace'>{</span><span class='rbrace'>}</span>
   <span class='id identifier rubyid_log_path'>log_path</span> <span class='op'>=</span> <span class='const'>File</span><span class='period'>.</span><span class='id identifier rubyid_join'>join</span><span class='lparen'>(</span><span class='id identifier rubyid_payload'>payload</span><span class='period'>.</span><span class='id identifier rubyid_fetch'>fetch</span><span class='lparen'>(</span><span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_content'>temp_dir</span><span class='tstring_end'>&#39;</span></span><span class='comma'>,</span> <span class='const'>Dir</span><span class='period'>.</span><span class='id identifier rubyid_tmpdir'>tmpdir</span><span class='rparen'>)</span><span class='comma'>,</span> <span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_content'>lich5-missing-gems.log</span><span class='tstring_end'>&#39;</span></span><span class='rparen'>)</span>
   <span class='const'>File</span><span class='period'>.</span><span class='id identifier rubyid_open'>open</span><span class='lparen'>(</span><span class='id identifier rubyid_log_path'>log_path</span><span class='comma'>,</span> <span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_content'>a</span><span class='tstring_end'>&#39;</span></span><span class='rparen'>)</span> <span class='kw'>do</span> <span class='op'>|</span><span class='id identifier rubyid_file'>file</span><span class='op'>|</span>
     <span class='id identifier rubyid_file'>file</span><span class='period'>.</span><span class='id identifier rubyid_puts'>puts</span> <span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>[</span><span class='embexpr_beg'>#{</span><span class='const'>Time</span><span class='period'>.</span><span class='id identifier rubyid_now'>now</span><span class='embexpr_end'>}</span><span class='tstring_content'>] Lich5 native gem replacement failure</span><span class='tstring_end'>&quot;</span></span>
-    <span class='id identifier rubyid_file'>file</span><span class='period'>.</span><span class='id identifier rubyid_puts'>puts</span> <span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>  </span><span class='embexpr_beg'>#{</span><span class='id identifier rubyid_error'>error</span><span class='period'>.</span><span class='id identifier rubyid_class'>class</span><span class='embexpr_end'>}</span><span class='tstring_content'>: </span><span class='embexpr_beg'>#{</span><span class='id identifier rubyid_error'>error</span><span class='period'>.</span><span class='id identifier rubyid_message'>message</span><span class='embexpr_end'>}</span><span class='tstring_end'>&quot;</span></span>
+    <span class='comment'># Indent every line, so a message line starting with &quot;[&quot; is not read
+</span>    <span class='comment'># as the start of a new entry when the log is trimmed.
+</span>    <span class='tstring'><span class='tstring_beg'>&quot;</span><span class='embexpr_beg'>#{</span><span class='id identifier rubyid_error'>error</span><span class='period'>.</span><span class='id identifier rubyid_class'>class</span><span class='embexpr_end'>}</span><span class='tstring_content'>: </span><span class='embexpr_beg'>#{</span><span class='id identifier rubyid_error'>error</span><span class='period'>.</span><span class='id identifier rubyid_message'>message</span><span class='embexpr_end'>}</span><span class='tstring_end'>&quot;</span></span><span class='period'>.</span><span class='id identifier rubyid_each_line'>each_line</span> <span class='lbrace'>{</span> <span class='op'>|</span><span class='id identifier rubyid_line'>line</span><span class='op'>|</span> <span class='id identifier rubyid_file'>file</span><span class='period'>.</span><span class='id identifier rubyid_puts'>puts</span> <span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>  </span><span class='embexpr_beg'>#{</span><span class='id identifier rubyid_line'>line</span><span class='period'>.</span><span class='id identifier rubyid_chomp'>chomp</span><span class='embexpr_end'>}</span><span class='tstring_end'>&quot;</span></span> <span class='rbrace'>}</span>
+    <span class='id identifier rubyid_file'>file</span><span class='period'>.</span><span class='id identifier rubyid_puts'>puts</span>
+    <span class='id identifier rubyid_file'>file</span><span class='period'>.</span><span class='id identifier rubyid_puts'>puts</span> <span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_content'>  Diagnostics:</span><span class='tstring_end'>&#39;</span></span>
+    <span class='id identifier rubyid_file'>file</span><span class='period'>.</span><span class='id identifier rubyid_puts'>puts</span> <span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>    Lich:            </span><span class='embexpr_beg'>#{</span><span class='id identifier rubyid_payload'>payload</span><span class='period'>.</span><span class='id identifier rubyid_fetch'>fetch</span><span class='lparen'>(</span><span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_content'>lich_version</span><span class='tstring_end'>&#39;</span></span><span class='comma'>,</span> <span class='kw'>nil</span><span class='rparen'>)</span> <span class='op'>||</span> <span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_content'>unknown</span><span class='tstring_end'>&#39;</span></span><span class='embexpr_end'>}</span><span class='tstring_end'>&quot;</span></span>
+    <span class='id identifier rubyid_file'>file</span><span class='period'>.</span><span class='id identifier rubyid_puts'>puts</span> <span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>    Ruby:            </span><span class='embexpr_beg'>#{</span><span class='const'>RUBY_DESCRIPTION</span><span class='embexpr_end'>}</span><span class='tstring_end'>&quot;</span></span>
+    <span class='id identifier rubyid_file'>file</span><span class='period'>.</span><span class='id identifier rubyid_puts'>puts</span> <span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>    Ruby path:       </span><span class='embexpr_beg'>#{</span><span class='const'>RbConfig</span><span class='period'>.</span><span class='id identifier rubyid_ruby'>ruby</span><span class='embexpr_end'>}</span><span class='tstring_end'>&quot;</span></span>
+    <span class='id identifier rubyid_file'>file</span><span class='period'>.</span><span class='id identifier rubyid_puts'>puts</span> <span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>    Gem home:        </span><span class='embexpr_beg'>#{</span><span class='id identifier rubyid_payload'>payload</span><span class='period'>.</span><span class='id identifier rubyid_fetch'>fetch</span><span class='lparen'>(</span><span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_content'>gem_home</span><span class='tstring_end'>&#39;</span></span><span class='comma'>,</span> <span class='const'>Gem</span><span class='period'>.</span><span class='id identifier rubyid_dir'>dir</span><span class='rparen'>)</span><span class='embexpr_end'>}</span><span class='tstring_end'>&quot;</span></span>
+    <span class='id identifier rubyid_file'>file</span><span class='period'>.</span><span class='id identifier rubyid_puts'>puts</span> <span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>    Working dir:     </span><span class='embexpr_beg'>#{</span><span class='id identifier rubyid_payload'>payload</span><span class='period'>.</span><span class='id identifier rubyid_dig'>dig</span><span class='lparen'>(</span><span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_content'>restart</span><span class='tstring_end'>&#39;</span></span><span class='comma'>,</span> <span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_content'>chdir</span><span class='tstring_end'>&#39;</span></span><span class='rparen'>)</span> <span class='op'>||</span> <span class='const'>Dir</span><span class='period'>.</span><span class='id identifier rubyid_pwd'>pwd</span><span class='embexpr_end'>}</span><span class='tstring_end'>&quot;</span></span>
     <span class='id identifier rubyid_file'>file</span><span class='period'>.</span><span class='id identifier rubyid_puts'>puts</span>
   <span class='kw'>end</span>
   <span class='kw'>return</span> <span class='kw'>unless</span> <span class='const'>Gem</span><span class='period'>.</span><span class='id identifier rubyid_win_platform?'>win_platform?</span>
 
-  <span class='id identifier rubyid_require'>require</span> <span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_content'>win32ole</span><span class='tstring_end'>&#39;</span></span>
+  <span class='id identifier rubyid_require'><span class='object_link'><a href="Common/ScriptScope/Gtk/RequireBoundary/Loaders.html#require-instance_method" title="Lich::Common::ScriptScope::Gtk::RequireBoundary::Loaders#require (method)">require</a></span></span> <span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_content'>win32ole</span><span class='tstring_end'>&#39;</span></span>
   <span class='const'>WIN32OLE</span><span class='period'>.</span><span class='id identifier rubyid_new'>new</span><span class='lparen'>(</span><span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_content'>WScript.Shell</span><span class='tstring_end'>&#39;</span></span><span class='rparen'>)</span><span class='period'>.</span><span class='const'>Popup</span><span class='lparen'>(</span>
-    <span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>Lich could not update the GTK runtime. See </span><span class='embexpr_beg'>#{</span><span class='id identifier rubyid_log_path'>log_path</span><span class='embexpr_end'>}</span><span class='tstring_content'> for details.</span><span class='tstring_end'>&quot;</span></span><span class='comma'>,</span>
+    <span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>Lich could not update the Ruby gem runtime. See </span><span class='embexpr_beg'>#{</span><span class='id identifier rubyid_log_path'>log_path</span><span class='embexpr_end'>}</span><span class='tstring_content'> for details.</span><span class='tstring_end'>&quot;</span></span><span class='comma'>,</span>
     <span class='int'>0</span><span class='comma'>,</span> <span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_content'>Lich5: Ruby Gem Recovery</span><span class='tstring_end'>&#39;</span></span><span class='comma'>,</span> <span class='int'>16</span>
   <span class='rparen'>)</span>
 <span class='kw'>rescue</span> <span class='const'>StandardError</span>
@@ -781,8 +1006,9 @@ being interpreted as shell metacharacters or path components during recovery.</p
 </h3><div class="docstring">
   <div class="discussion">
     <p>Runs in a detached Ruby process after the original Lich process exits.
-The payload contains only already-hash-verified package paths and the
-original Lich invocation; artifacts are re-verified before replacement.</p>
+The payload contains only already-hash-verified package paths and, for
+a session, the original Lich invocation to relaunch (nil for a one-shot
+command); artifacts are re-verified before replacement.</p>
 
   </div>
 </div>
@@ -817,7 +1043,7 @@ original Lich invocation; artifacts are re-verified before replacement.</p>
       
       
         &mdash;
-        <div class='inline'><p>whether the replacement and restart succeeded</p></div>
+        <div class='inline'><p>whether the replacement (and relaunch, if any) succeeded</p></div>
       
     </li>
   
@@ -829,18 +1055,18 @@ original Lich invocation; artifacts are re-verified before replacement.</p>
       <pre class="lines">
 
 
-193
-194
-195
-196
-197
-198
-199
-200
-201</pre>
+383
+384
+385
+386
+387
+388
+389
+390
+391</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'documented/dependency_recovery.rb', line 193</span>
+      <pre class="code"><span class="info file"># File 'documented/dependency_recovery.rb', line 383</span>
 
 <span class='kw'>def</span> <span class='kw'>self</span><span class='period'>.</span><span class='id identifier rubyid_run_windows_replacement'>run_windows_replacement</span><span class='lparen'>(</span><span class='id identifier rubyid_payload_path'>payload_path</span><span class='rparen'>)</span>
   <span class='id identifier rubyid_payload'>payload</span> <span class='op'>=</span> <span class='const'>JSON</span><span class='period'>.</span><span class='id identifier rubyid_parse'>parse</span><span class='lparen'>(</span><span class='const'>File</span><span class='period'>.</span><span class='id identifier rubyid_read'>read</span><span class='lparen'>(</span><span class='id identifier rubyid_payload_path'>payload_path</span><span class='rparen'>)</span><span class='rparen'>)</span>
@@ -863,9 +1089,106 @@ original Lich invocation; artifacts are re-verified before replacement.</p>
 
     
       <div class="method_details first">
-  <h3 class="signature first" id="recover-instance_method">
+  <h3 class="signature first" id="policy_plan-instance_method">
   
-    #<strong>recover</strong>(gem_names, force: false, plan: nil)  &#x21d2; <tt><span class='object_link'><a href="DependencyRecovery/Result.html" title="Lich::DependencyRecovery::Result (class)">Result</a></span></tt> 
+    #<strong>policy_plan</strong>(gem_names)  &#x21d2; <tt><span class='object_link'><a href="DependencyRecovery/Plan.html" title="Lich::DependencyRecovery::Plan (class)">Plan</a></span></tt> 
+  
+
+  
+
+  
+</h3><div class="docstring">
+  <div class="discussion">
+    <p>The complete applicable target is checked before choosing required roots.
+RubyInstaller-provided roots need no artifact, and are checked separately.</p>
+<p>With a <code>manifest_cache_path</code>, when the fetch fails for network reasons
+only, the plan is built from the saved copy instead (Plan#cached?), with
+the same validation. A missing, corrupt or mismatched copy (another
+manifest URL or Lich version) leaves the acquisition error. Invalid
+policy never falls back. Nothing is saved here: the caller saves a live
+plan's manifest with #save_accepted_manifest once startup accepts it.</p>
+
+  </div>
+</div>
+<div class="tags">
+  <p class="tag_title">Parameters:</p>
+<ul class="param">
+  
+    <li>
+      
+        <span class='name'>gem_names</span>
+      
+      
+        <span class='type'>(<tt>Array&lt;<span class='object_link'><a href="../String.html" title="String (class)">String</a></span>&gt;</tt>)</span>
+      
+      
+      
+        &mdash;
+        <div class='inline'><p>required startup gem names</p></div>
+      
+    </li>
+  
+</ul>
+
+<p class="tag_title">Returns:</p>
+<ul class="return">
+  
+    <li>
+      
+      
+        <span class='type'>(<tt><span class='object_link'><a href="DependencyRecovery/Plan.html" title="Lich::DependencyRecovery::Plan (class)">Plan</a></span></tt>)</span>
+      
+      
+      
+    </li>
+  
+</ul>
+
+</div><table class="source_code">
+  <tr>
+    <td>
+      <pre class="lines">
+
+
+297
+298
+299
+300
+301
+302
+303
+304
+305
+306
+307
+308
+309</pre>
+    </td>
+    <td>
+      <pre class="code"><span class="info file"># File 'documented/dependency_recovery.rb', line 297</span>
+
+<span class='kw'>def</span> <span class='id identifier rubyid_policy_plan'>policy_plan</span><span class='lparen'>(</span><span class='id identifier rubyid_gem_names'>gem_names</span><span class='rparen'>)</span>
+  <span class='id identifier rubyid_manifest'>manifest</span><span class='comma'>,</span> <span class='id identifier rubyid_bytes'>bytes</span> <span class='op'>=</span> <span class='id identifier rubyid_fetch_manifest_document'>fetch_manifest_document</span>
+  <span class='id identifier rubyid_plan'>plan</span> <span class='op'>=</span> <span class='id identifier rubyid_plan_for'>plan_for</span><span class='lparen'>(</span><span class='id identifier rubyid_manifest'>manifest</span><span class='comma'>,</span> <span class='id identifier rubyid_gem_names'>gem_names</span><span class='rparen'>)</span>
+  <span class='id identifier rubyid_plan'>plan</span><span class='period'>.</span><span class='id identifier rubyid_manifest_bytes'>manifest_bytes</span> <span class='op'>=</span> <span class='id identifier rubyid_bytes'>bytes</span>
+  <span class='id identifier rubyid_plan'>plan</span>
+<span class='kw'>rescue</span> <span class='op'>*</span><span class='const'><span class='object_link'><a href="#ACQUISITION_ERRORS-constant" title="Lich::DependencyRecovery::ACQUISITION_ERRORS (constant)">ACQUISITION_ERRORS</a></span></span> <span class='op'>=&gt;</span> <span class='id identifier rubyid_e'><span class='object_link'><a href="../top-level-namespace.html#e-instance_method" title="#e (method)">e</a></span></span>
+  <span class='id identifier rubyid_acquisition_error'>acquisition_error</span> <span class='op'>=</span> <span class='tstring'><span class='tstring_beg'>&quot;</span><span class='embexpr_beg'>#{</span><span class='id identifier rubyid_e'><span class='object_link'><a href="../top-level-namespace.html#e-instance_method" title="#e (method)">e</a></span></span><span class='period'>.</span><span class='id identifier rubyid_class'>class</span><span class='embexpr_end'>}</span><span class='tstring_content'>: </span><span class='embexpr_beg'>#{</span><span class='id identifier rubyid_e'><span class='object_link'><a href="../top-level-namespace.html#e-instance_method" title="#e (method)">e</a></span></span><span class='period'>.</span><span class='id identifier rubyid_message'>message</span><span class='embexpr_end'>}</span><span class='tstring_end'>&quot;</span></span>
+  <span class='id identifier rubyid_cached_policy_plan'>cached_policy_plan</span><span class='lparen'>(</span><span class='id identifier rubyid_gem_names'>gem_names</span><span class='comma'>,</span> <span class='id identifier rubyid_acquisition_error'>acquisition_error</span><span class='rparen'>)</span> <span class='op'>||</span> <span class='const'><span class='object_link'><a href="DependencyRecovery/Plan.html" title="Lich::DependencyRecovery::Plan (class)">Plan</a></span></span><span class='period'>.</span><span class='id identifier rubyid_new'><span class='object_link'><a href="#initialize-instance_method" title="Lich::DependencyRecovery#initialize (method)">new</a></span></span><span class='lparen'>(</span><span class='label'>units:</span> <span class='lbracket'>[</span><span class='rbracket'>]</span><span class='comma'>,</span> <span class='label'>error:</span> <span class='id identifier rubyid_acquisition_error'>acquisition_error</span><span class='comma'>,</span> <span class='label'>error_kind:</span> <span class='symbol'>:acquisition</span><span class='rparen'>)</span>
+<span class='kw'>rescue</span> <span class='const'><span class='object_link'><a href="DependencyRecovery/UnsupportedRuntimeError.html" title="Lich::DependencyRecovery::UnsupportedRuntimeError (class)">UnsupportedRuntimeError</a></span></span> <span class='op'>=&gt;</span> <span class='id identifier rubyid_e'><span class='object_link'><a href="../top-level-namespace.html#e-instance_method" title="#e (method)">e</a></span></span>
+  <span class='const'><span class='object_link'><a href="DependencyRecovery/Plan.html" title="Lich::DependencyRecovery::Plan (class)">Plan</a></span></span><span class='period'>.</span><span class='id identifier rubyid_new'><span class='object_link'><a href="#initialize-instance_method" title="Lich::DependencyRecovery#initialize (method)">new</a></span></span><span class='lparen'>(</span><span class='label'>units:</span> <span class='lbracket'>[</span><span class='rbracket'>]</span><span class='comma'>,</span> <span class='label'>error:</span> <span class='tstring'><span class='tstring_beg'>&quot;</span><span class='embexpr_beg'>#{</span><span class='id identifier rubyid_e'><span class='object_link'><a href="../top-level-namespace.html#e-instance_method" title="#e (method)">e</a></span></span><span class='period'>.</span><span class='id identifier rubyid_class'>class</span><span class='embexpr_end'>}</span><span class='tstring_content'>: </span><span class='embexpr_beg'>#{</span><span class='id identifier rubyid_e'><span class='object_link'><a href="../top-level-namespace.html#e-instance_method" title="#e (method)">e</a></span></span><span class='period'>.</span><span class='id identifier rubyid_message'>message</span><span class='embexpr_end'>}</span><span class='tstring_end'>&quot;</span></span><span class='comma'>,</span> <span class='label'>error_kind:</span> <span class='symbol'>:unsupported_runtime</span><span class='rparen'>)</span>
+<span class='kw'>rescue</span> <span class='const'>StandardError</span> <span class='op'>=&gt;</span> <span class='id identifier rubyid_e'><span class='object_link'><a href="../top-level-namespace.html#e-instance_method" title="#e (method)">e</a></span></span>
+  <span class='const'><span class='object_link'><a href="DependencyRecovery/Plan.html" title="Lich::DependencyRecovery::Plan (class)">Plan</a></span></span><span class='period'>.</span><span class='id identifier rubyid_new'><span class='object_link'><a href="#initialize-instance_method" title="Lich::DependencyRecovery#initialize (method)">new</a></span></span><span class='lparen'>(</span><span class='label'>units:</span> <span class='lbracket'>[</span><span class='rbracket'>]</span><span class='comma'>,</span> <span class='label'>error:</span> <span class='tstring'><span class='tstring_beg'>&quot;</span><span class='embexpr_beg'>#{</span><span class='id identifier rubyid_e'><span class='object_link'><a href="../top-level-namespace.html#e-instance_method" title="#e (method)">e</a></span></span><span class='period'>.</span><span class='id identifier rubyid_class'>class</span><span class='embexpr_end'>}</span><span class='tstring_content'>: </span><span class='embexpr_beg'>#{</span><span class='id identifier rubyid_e'><span class='object_link'><a href="../top-level-namespace.html#e-instance_method" title="#e (method)">e</a></span></span><span class='period'>.</span><span class='id identifier rubyid_message'>message</span><span class='embexpr_end'>}</span><span class='tstring_end'>&quot;</span></span><span class='comma'>,</span> <span class='label'>error_kind:</span> <span class='symbol'>:invalid</span><span class='rparen'>)</span>
+<span class='kw'>end</span></pre>
+    </td>
+  </tr>
+</table>
+</div>
+    
+      <div class="method_details ">
+  <h3 class="signature " id="recover-instance_method">
+  
+    #<strong>recover</strong>(gem_names, force: false, plan: nil, restart: false, preserve_newer: false)  &#x21d2; <tt><span class='object_link'><a href="DependencyRecovery/Result.html" title="Lich::DependencyRecovery::Result (class)">Result</a></span></tt> 
   
 
   
@@ -929,6 +1252,38 @@ never a user-controlled GEM_HOME.</p>
       
     </li>
   
+    <li>
+      
+        <span class='name'>restart</span>
+      
+      
+        <span class='type'>(<tt>Boolean</tt>)</span>
+      
+      
+        <em class="default">(defaults to: <tt>false</tt>)</em>
+      
+      
+        &mdash;
+        <div class='inline'><p>defer all replacements until this process exits</p></div>
+      
+    </li>
+  
+    <li>
+      
+        <span class='name'>preserve_newer</span>
+      
+      
+        <span class='type'>(<tt>Boolean</tt>)</span>
+      
+      
+        <em class="default">(defaults to: <tt>false</tt>)</em>
+      
+      
+        &mdash;
+        <div class='inline'><p>retain installed versions above the policy floor</p></div>
+      
+    </li>
+  
 </ul>
 
 <p class="tag_title">Returns:</p>
@@ -951,44 +1306,51 @@ never a user-controlled GEM_HOME.</p>
       <pre class="lines">
 
 
-153
-154
-155
-156
-157
-158
-159
-160
-161
-162
-163
-164
-165
-166
-167
-168
-169
-170
-171
-172
-173
-174
-175
-176
-177
-178
-179
-180
-181
-182
-183
-184
-185</pre>
+335
+336
+337
+338
+339
+340
+341
+342
+343
+344
+345
+346
+347
+348
+349
+350
+351
+352
+353
+354
+355
+356
+357
+358
+359
+360
+361
+362
+363
+364
+365
+366
+367
+368
+369
+370
+371
+372
+373
+374</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'documented/dependency_recovery.rb', line 153</span>
+      <pre class="code"><span class="info file"># File 'documented/dependency_recovery.rb', line 335</span>
 
-<span class='kw'>def</span> <span class='id identifier rubyid_recover'>recover</span><span class='lparen'>(</span><span class='id identifier rubyid_gem_names'>gem_names</span><span class='comma'>,</span> <span class='label'>force:</span> <span class='kw'>false</span><span class='comma'>,</span> <span class='label'>plan:</span> <span class='kw'>nil</span><span class='rparen'>)</span>
+<span class='kw'>def</span> <span class='id identifier rubyid_recover'>recover</span><span class='lparen'>(</span><span class='id identifier rubyid_gem_names'>gem_names</span><span class='comma'>,</span> <span class='label'>force:</span> <span class='kw'>false</span><span class='comma'>,</span> <span class='label'>plan:</span> <span class='kw'>nil</span><span class='comma'>,</span> <span class='label'>restart:</span> <span class='kw'>false</span><span class='comma'>,</span> <span class='label'>preserve_newer:</span> <span class='kw'>false</span><span class='rparen'>)</span>
   <span class='id identifier rubyid_planned'>planned</span> <span class='op'>=</span> <span class='id identifier rubyid_plan'>plan</span> <span class='op'>||</span> <span class='id identifier rubyid_recovery_plan'>recovery_plan</span><span class='lparen'>(</span><span class='id identifier rubyid_gem_names'>gem_names</span><span class='rparen'>)</span>
   <span class='kw'>return</span> <span class='const'><span class='object_link'><a href="DependencyRecovery/Result.html" title="Lich::DependencyRecovery::Result (class)">Result</a></span></span><span class='period'>.</span><span class='id identifier rubyid_new'><span class='object_link'><a href="#initialize-instance_method" title="Lich::DependencyRecovery#initialize (method)">new</a></span></span><span class='lparen'>(</span><span class='label'>installed_gems:</span> <span class='lbracket'>[</span><span class='rbracket'>]</span><span class='comma'>,</span> <span class='label'>error:</span> <span class='id identifier rubyid_planned'>planned</span><span class='period'>.</span><span class='id identifier rubyid_error'>error</span><span class='rparen'>)</span> <span class='kw'>unless</span> <span class='id identifier rubyid_planned'>planned</span><span class='period'>.</span><span class='id identifier rubyid_success?'>success?</span>
 
@@ -997,23 +1359,30 @@ never a user-controlled GEM_HOME.</p>
     <span class='comment'># No runtime lock or Gem.dir write occurs until every requested unit is
 </span>    <span class='comment'># downloaded, extracted, and hash-verified. An unreachable release
 </span>    <span class='comment'># endpoint therefore fails closed without changing the runtime.
-</span>    <span class='id identifier rubyid_staged_units'>staged_units</span> <span class='op'>=</span> <span class='id identifier rubyid_planned'>planned</span><span class='period'>.</span><span class='id identifier rubyid_units'>units</span><span class='period'>.</span><span class='id identifier rubyid_map'>map</span> <span class='lbrace'>{</span> <span class='op'>|</span><span class='id identifier rubyid_unit'>unit</span><span class='op'>|</span> <span class='id identifier rubyid_stage_unit'>stage_unit</span><span class='lparen'>(</span><span class='id identifier rubyid_unit'>unit</span><span class='comma'>,</span> <span class='id identifier rubyid_work_dir'>work_dir</span><span class='comma'>,</span> <span class='id identifier rubyid_artifact_cache'>artifact_cache</span><span class='rparen'>)</span> <span class='rbrace'>}</span>
+</span>    <span class='id identifier rubyid_staged_units'>staged_units</span> <span class='op'>=</span> <span class='const'>Timeout</span><span class='period'>.</span><span class='id identifier rubyid_timeout'>timeout</span><span class='lparen'>(</span><span class='const'><span class='object_link'><a href="#DOWNLOAD_TIMEOUT_SECONDS-constant" title="Lich::DependencyRecovery::DOWNLOAD_TIMEOUT_SECONDS (constant)">DOWNLOAD_TIMEOUT_SECONDS</a></span></span><span class='comma'>,</span> <span class='const'><span class='object_link'><a href="DependencyRecovery/StagingTimeoutError.html" title="Lich::DependencyRecovery::StagingTimeoutError (class)">StagingTimeoutError</a></span></span><span class='rparen'>)</span> <span class='lbrace'>{</span> <span class='id identifier rubyid_planned'>planned</span><span class='period'>.</span><span class='id identifier rubyid_units'>units</span><span class='period'>.</span><span class='id identifier rubyid_map'>map</span> <span class='lbrace'>{</span> <span class='op'>|</span><span class='id identifier rubyid_unit'>unit</span><span class='op'>|</span> <span class='id identifier rubyid_stage_unit'>stage_unit</span><span class='lparen'>(</span><span class='id identifier rubyid_unit'>unit</span><span class='comma'>,</span> <span class='id identifier rubyid_work_dir'>work_dir</span><span class='comma'>,</span> <span class='id identifier rubyid_artifact_cache'>artifact_cache</span><span class='rparen'>)</span> <span class='rbrace'>}</span> <span class='rbrace'>}</span>
     <span class='id identifier rubyid_with_install_lock'>with_install_lock</span> <span class='kw'>do</span>
-      <span class='id identifier rubyid_replacement'>replacement</span><span class='comma'>,</span> <span class='id identifier rubyid_direct'>direct</span> <span class='op'>=</span> <span class='id identifier rubyid_staged_units'>staged_units</span><span class='period'>.</span><span class='id identifier rubyid_partition'>partition</span> <span class='lbrace'>{</span> <span class='op'>|</span><span class='id identifier rubyid_staged'>staged</span><span class='op'>|</span> <span class='id identifier rubyid_native_runtime_unit?'>native_runtime_unit?</span><span class='lparen'>(</span><span class='id identifier rubyid_staged'>staged</span><span class='period'>.</span><span class='id identifier rubyid_fetch'>fetch</span><span class='lparen'>(</span><span class='symbol'>:unit</span><span class='rparen'>)</span><span class='rparen'>)</span> <span class='rbrace'>}</span>
-      <span class='id identifier rubyid_installed'>installed</span> <span class='op'>=</span> <span class='id identifier rubyid_direct'>direct</span><span class='period'>.</span><span class='id identifier rubyid_flat_map'>flat_map</span> <span class='lbrace'>{</span> <span class='op'>|</span><span class='id identifier rubyid_staged'>staged</span><span class='op'>|</span> <span class='id identifier rubyid_install_staged_unit'>install_staged_unit</span><span class='lparen'>(</span><span class='id identifier rubyid_staged'>staged</span><span class='comma'>,</span> <span class='label'>force:</span> <span class='id identifier rubyid_force'>force</span><span class='rparen'>)</span> <span class='rbrace'>}</span>
-
-      <span class='kw'>if</span> <span class='id identifier rubyid_replacement'>replacement</span><span class='period'>.</span><span class='id identifier rubyid_empty?'>empty?</span>
-        <span class='const'><span class='object_link'><a href="DependencyRecovery/Result.html" title="Lich::DependencyRecovery::Result (class)">Result</a></span></span><span class='period'>.</span><span class='id identifier rubyid_new'><span class='object_link'><a href="#initialize-instance_method" title="Lich::DependencyRecovery#initialize (method)">new</a></span></span><span class='lparen'>(</span><span class='label'>installed_gems:</span> <span class='id identifier rubyid_installed'>installed</span><span class='rparen'>)</span>
-      <span class='kw'>elsif</span> <span class='id identifier rubyid_replacement'>replacement</span><span class='period'>.</span><span class='id identifier rubyid_length'>length</span> <span class='op'>==</span> <span class='int'>1</span>
-        <span class='id identifier rubyid_schedule_runtime_replacement'>schedule_runtime_replacement</span><span class='lparen'>(</span><span class='id identifier rubyid_replacement'>replacement</span><span class='period'>.</span><span class='id identifier rubyid_first'>first</span><span class='comma'>,</span> <span class='id identifier rubyid_work_dir'>work_dir</span><span class='rparen'>)</span>
-        <span class='const'><span class='object_link'><a href="DependencyRecovery/Result.html" title="Lich::DependencyRecovery::Result (class)">Result</a></span></span><span class='period'>.</span><span class='id identifier rubyid_new'><span class='object_link'><a href="#initialize-instance_method" title="Lich::DependencyRecovery#initialize (method)">new</a></span></span><span class='lparen'>(</span><span class='label'>installed_gems:</span> <span class='id identifier rubyid_installed'>installed</span><span class='comma'>,</span> <span class='label'>restart_required:</span> <span class='kw'>true</span><span class='rparen'>)</span>
+      <span class='comment'># Fail here, while Lich is still running and nothing has changed,
+</span>      <span class='comment'># rather than in the detached helper after Lich has exited, where
+</span>      <span class='comment'># the player only sees a popup and the next start asks again.
+</span>      <span class='id identifier rubyid_replace_after_exit'>replace_after_exit</span> <span class='op'>=</span> <span class='id identifier rubyid_restart'>restart</span> <span class='op'>||</span> <span class='id identifier rubyid_staged_units'>staged_units</span><span class='period'>.</span><span class='id identifier rubyid_any?'>any?</span> <span class='lbrace'>{</span> <span class='op'>|</span><span class='id identifier rubyid_staged'>staged</span><span class='op'>|</span> <span class='id identifier rubyid_native_runtime_unit?'>native_runtime_unit?</span><span class='lparen'>(</span><span class='id identifier rubyid_staged'>staged</span><span class='period'>.</span><span class='id identifier rubyid_fetch'>fetch</span><span class='lparen'>(</span><span class='symbol'>:unit</span><span class='rparen'>)</span><span class='rparen'>)</span> <span class='rbrace'>}</span>
+      <span class='comment'># The helper moves installed versions aside first, except newer
+</span>      <span class='comment'># ones under preserve_newer; an in-process install leaves them.
+</span>      <span class='id identifier rubyid_verify_gem_home_writable!'>verify_gem_home_writable!</span><span class='lparen'>(</span><span class='id identifier rubyid_staged_units'>staged_units</span><span class='comma'>,</span> <span class='label'>keeps_installed_newer:</span> <span class='op'>!</span><span class='id identifier rubyid_replace_after_exit'>replace_after_exit</span> <span class='op'>||</span> <span class='id identifier rubyid_preserve_newer'>preserve_newer</span><span class='rparen'>)</span>
+      <span class='kw'>if</span> <span class='id identifier rubyid_replace_after_exit'>replace_after_exit</span>
+        <span class='id identifier rubyid_schedule_runtime_replacement'>schedule_runtime_replacement</span><span class='lparen'>(</span><span class='id identifier rubyid_staged_units'>staged_units</span><span class='comma'>,</span> <span class='id identifier rubyid_work_dir'>work_dir</span><span class='comma'>,</span> <span class='label'>preserve_newer:</span> <span class='id identifier rubyid_preserve_newer'>preserve_newer</span><span class='rparen'>)</span>
+        <span class='const'><span class='object_link'><a href="DependencyRecovery/Result.html" title="Lich::DependencyRecovery::Result (class)">Result</a></span></span><span class='period'>.</span><span class='id identifier rubyid_new'><span class='object_link'><a href="#initialize-instance_method" title="Lich::DependencyRecovery#initialize (method)">new</a></span></span><span class='lparen'>(</span><span class='label'>installed_gems:</span> <span class='lbracket'>[</span><span class='rbracket'>]</span><span class='comma'>,</span> <span class='label'>restart_required:</span> <span class='kw'>true</span><span class='rparen'>)</span>
       <span class='kw'>else</span>
-        <span class='id identifier rubyid_raise'>raise</span> <span class='const'><span class='object_link'><a href="DependencyRecovery/Error.html" title="Lich::DependencyRecovery::Error (class)">Error</a></span></span><span class='comma'>,</span> <span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_content'>multiple native runtime replacement units are not supported in one recovery</span><span class='tstring_end'>&#39;</span></span>
+        <span class='id identifier rubyid_installed'>installed</span> <span class='op'>=</span> <span class='id identifier rubyid_staged_units'>staged_units</span><span class='period'>.</span><span class='id identifier rubyid_flat_map'>flat_map</span> <span class='lbrace'>{</span> <span class='op'>|</span><span class='id identifier rubyid_staged'>staged</span><span class='op'>|</span> <span class='id identifier rubyid_install_staged_unit'>install_staged_unit</span><span class='lparen'>(</span><span class='id identifier rubyid_staged'>staged</span><span class='comma'>,</span> <span class='label'>force:</span> <span class='id identifier rubyid_force'>force</span><span class='rparen'>)</span> <span class='rbrace'>}</span>
+        <span class='const'><span class='object_link'><a href="DependencyRecovery/Result.html" title="Lich::DependencyRecovery::Result (class)">Result</a></span></span><span class='period'>.</span><span class='id identifier rubyid_new'><span class='object_link'><a href="#initialize-instance_method" title="Lich::DependencyRecovery#initialize (method)">new</a></span></span><span class='lparen'>(</span><span class='label'>installed_gems:</span> <span class='id identifier rubyid_installed'>installed</span><span class='rparen'>)</span>
       <span class='kw'>end</span>
     <span class='kw'>end</span>
   <span class='kw'>end</span>
   <span class='id identifier rubyid_refresh_rubygems!'>refresh_rubygems!</span> <span class='kw'>unless</span> <span class='id identifier rubyid_result'>result</span><span class='period'>.</span><span class='id identifier rubyid_restart_required'>restart_required</span>
   <span class='id identifier rubyid_result'>result</span>
+<span class='kw'>rescue</span> <span class='const'><span class='object_link'><a href="DependencyRecovery/StagingTimeoutError.html" title="Lich::DependencyRecovery::StagingTimeoutError (class)">StagingTimeoutError</a></span></span> <span class='op'>=&gt;</span> <span class='id identifier rubyid_e'><span class='object_link'><a href="../top-level-namespace.html#e-instance_method" title="#e (method)">e</a></span></span>
+  <span class='const'><span class='object_link'><a href="DependencyRecovery/Result.html" title="Lich::DependencyRecovery::Result (class)">Result</a></span></span><span class='period'>.</span><span class='id identifier rubyid_new'><span class='object_link'><a href="#initialize-instance_method" title="Lich::DependencyRecovery#initialize (method)">new</a></span></span><span class='lparen'>(</span><span class='label'>installed_gems:</span> <span class='lbracket'>[</span><span class='rbracket'>]</span><span class='comma'>,</span> <span class='label'>error:</span> <span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>Recovery staging timed out: </span><span class='embexpr_beg'>#{</span><span class='id identifier rubyid_e'><span class='object_link'><a href="../top-level-namespace.html#e-instance_method" title="#e (method)">e</a></span></span><span class='period'>.</span><span class='id identifier rubyid_message'>message</span><span class='embexpr_end'>}</span><span class='tstring_end'>&quot;</span></span><span class='comma'>,</span> <span class='label'>error_kind:</span> <span class='symbol'>:timeout</span><span class='rparen'>)</span>
+<span class='kw'>rescue</span> <span class='const'><span class='object_link'><a href="DependencyRecovery/GemHomeNotWritableError.html" title="Lich::DependencyRecovery::GemHomeNotWritableError (class)">GemHomeNotWritableError</a></span></span> <span class='op'>=&gt;</span> <span class='id identifier rubyid_e'><span class='object_link'><a href="../top-level-namespace.html#e-instance_method" title="#e (method)">e</a></span></span>
+  <span class='const'><span class='object_link'><a href="DependencyRecovery/Result.html" title="Lich::DependencyRecovery::Result (class)">Result</a></span></span><span class='period'>.</span><span class='id identifier rubyid_new'><span class='object_link'><a href="#initialize-instance_method" title="Lich::DependencyRecovery#initialize (method)">new</a></span></span><span class='lparen'>(</span><span class='label'>installed_gems:</span> <span class='lbracket'>[</span><span class='rbracket'>]</span><span class='comma'>,</span> <span class='label'>error:</span> <span class='id identifier rubyid_e'><span class='object_link'><a href="../top-level-namespace.html#e-instance_method" title="#e (method)">e</a></span></span><span class='period'>.</span><span class='id identifier rubyid_message'>message</span><span class='comma'>,</span> <span class='label'>error_kind:</span> <span class='symbol'>:gem_home_not_writable</span><span class='rparen'>)</span>
 <span class='kw'>rescue</span> <span class='const'><span class='object_link'><a href="DependencyRecovery/Error.html" title="Lich::DependencyRecovery::Error (class)">Error</a></span></span><span class='comma'>,</span> <span class='const'>JSON</span><span class='op'>::</span><span class='const'>ParserError</span><span class='comma'>,</span> <span class='const'>OpenURI</span><span class='op'>::</span><span class='const'>HTTPError</span><span class='comma'>,</span> <span class='const'>SocketError</span><span class='comma'>,</span> <span class='const'>SystemCallError</span> <span class='op'>=&gt;</span> <span class='id identifier rubyid_e'><span class='object_link'><a href="../top-level-namespace.html#e-instance_method" title="#e (method)">e</a></span></span>
   <span class='const'><span class='object_link'><a href="DependencyRecovery/Result.html" title="Lich::DependencyRecovery::Result (class)">Result</a></span></span><span class='period'>.</span><span class='id identifier rubyid_new'><span class='object_link'><a href="#initialize-instance_method" title="Lich::DependencyRecovery#initialize (method)">new</a></span></span><span class='lparen'>(</span><span class='label'>installed_gems:</span> <span class='lbracket'>[</span><span class='rbracket'>]</span><span class='comma'>,</span> <span class='label'>error:</span> <span class='id identifier rubyid_e'><span class='object_link'><a href="../top-level-namespace.html#e-instance_method" title="#e (method)">e</a></span></span><span class='period'>.</span><span class='id identifier rubyid_message'>message</span><span class='rparen'>)</span>
 <span class='kw'>rescue</span> <span class='const'>StandardError</span> <span class='op'>=&gt;</span> <span class='id identifier rubyid_e'><span class='object_link'><a href="../top-level-namespace.html#e-instance_method" title="#e (method)">e</a></span></span>
@@ -1082,19 +1451,19 @@ downloading gem artifacts. Callers use this to request consent first.</p>
       <pre class="lines">
 
 
-134
-135
-136
-137
-138
-139
-140
-141
-142
-143</pre>
+274
+275
+276
+277
+278
+279
+280
+281
+282
+283</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'documented/dependency_recovery.rb', line 134</span>
+      <pre class="code"><span class="info file"># File 'documented/dependency_recovery.rb', line 274</span>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_recovery_plan'>recovery_plan</span><span class='lparen'>(</span><span class='id identifier rubyid_gem_names'>gem_names</span><span class='rparen'>)</span>
   <span class='id identifier rubyid_requested'>requested</span> <span class='op'>=</span> <span class='const'>Array</span><span class='lparen'>(</span><span class='id identifier rubyid_gem_names'>gem_names</span><span class='rparen'>)</span><span class='period'>.</span><span class='id identifier rubyid_map'>map</span><span class='lparen'>(</span><span class='op'>&amp;</span><span class='symbol'>:to_s</span><span class='rparen'>)</span><span class='period'>.</span><span class='id identifier rubyid_reject'>reject</span><span class='lparen'>(</span><span class='op'>&amp;</span><span class='symbol'>:empty?</span><span class='rparen'>)</span><span class='period'>.</span><span class='id identifier rubyid_uniq'>uniq</span>
@@ -1111,14 +1480,79 @@ downloading gem artifacts. Callers use this to request consent first.</p>
 </table>
 </div>
     
+      <div class="method_details ">
+  <h3 class="signature " id="save_accepted_manifest-instance_method">
+  
+    #<strong>save_accepted_manifest</strong>(plan)  &#x21d2; <tt>void</tt> 
+  
+
+  
+
+  
+</h3><div class="docstring">
+  <div class="discussion">
+    <p class="note returns_void">This method returns an undefined value.</p><p>Saves the manifest behind a live <code>plan</code> as the copy a later outage
+uses. Call it only after startup accepted the plan (the policy check
+passed and the selected gems activated), so a manifest startup rejects
+never replaces a working copy. Does nothing without a cache path, for
+a cached plan, or when the write fails.</p>
+
+  </div>
+</div>
+<div class="tags">
+  <p class="tag_title">Parameters:</p>
+<ul class="param">
+  
+    <li>
+      
+        <span class='name'>plan</span>
+      
+      
+        <span class='type'>(<tt><span class='object_link'><a href="DependencyRecovery/Plan.html" title="Lich::DependencyRecovery::Plan (class)">Plan</a></span></tt>)</span>
+      
+      
+      
+        &mdash;
+        <div class='inline'><p>a plan returned by #policy_plan</p></div>
+      
+    </li>
+  
+</ul>
+
+
+</div><table class="source_code">
+  <tr>
+    <td>
+      <pre class="lines">
+
+
+319
+320
+321
+322
+323</pre>
+    </td>
+    <td>
+      <pre class="code"><span class="info file"># File 'documented/dependency_recovery.rb', line 319</span>
+
+<span class='kw'>def</span> <span class='id identifier rubyid_save_accepted_manifest'>save_accepted_manifest</span><span class='lparen'>(</span><span class='id identifier rubyid_plan'>plan</span><span class='rparen'>)</span>
+  <span class='kw'>return</span> <span class='kw'>unless</span> <span class='id identifier rubyid_plan'>plan</span><span class='period'>.</span><span class='id identifier rubyid_respond_to?'>respond_to?</span><span class='lparen'>(</span><span class='symbol'>:source</span><span class='rparen'>)</span> <span class='op'>&amp;&amp;</span> <span class='id identifier rubyid_plan'>plan</span><span class='period'>.</span><span class='id identifier rubyid_source'>source</span> <span class='op'>==</span> <span class='symbol'>:live</span> <span class='op'>&amp;&amp;</span> <span class='id identifier rubyid_plan'>plan</span><span class='period'>.</span><span class='id identifier rubyid_manifest_bytes'>manifest_bytes</span>
+
+  <span class='id identifier rubyid_write_manifest_cache'>write_manifest_cache</span><span class='lparen'>(</span><span class='id identifier rubyid_plan'>plan</span><span class='period'>.</span><span class='id identifier rubyid_manifest_bytes'>manifest_bytes</span><span class='rparen'>)</span>
+<span class='kw'>end</span></pre>
+    </td>
+  </tr>
+</table>
+</div>
+    
   </div>
 
 </div>
 
       <div id="footer">
-  Generated on Wed Oct 28 05:27:26 2026 by
+  Generated on Sun Dec  6 03:46:17 2026 by
   <a href="https://yardoc.org" title="Yay! A Ruby Documentation Tool" target="_parent">yard</a>
-  0.9.45 (ruby-3.2.11).
+  0.9.46 (ruby-3.2.11).
 </div>
 
     </div>

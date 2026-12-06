@@ -88,12 +88,9 @@
 
 <h2>Overview</h2><div class="docstring">
   <div class="discussion">
-    <p>Namespace for sequence pattern definitions and parsing.</p>
-<p>Sequences bracket multi-part combat actions: a start line announces it,
-per-target attack events unfold inside, and an end line closes it. Used to
-attribute spawned casts (e.g., a Blink flare firing an embedded Nature's Fury
-produces a full AoE sequence whose per-target events are children of the flare,
-not independent casts) and to bound multi-target attacks like mstrike and volley.</p>
+    <p>Combat sequence pattern definitions and parsing.</p>
+<p>A sequence brackets a multi-part combat action: the start line announces it, per-target attack events unfold inside it, and the end line closes it.
+Used to attribute spawned casts and to bound multi-target attacks like mstrike and volley.</p>
 
   </div>
 </div>
@@ -122,9 +119,9 @@ not independent casts) and to bound multi-target attacks like mstrike and volley
         <dt id="SEQUENCE_DEFS-constant" class="">SEQUENCE_DEFS =
           <div class="docstring">
   <div class="discussion">
-    <p>Array of sequence pattern definitions.</p>
-<p>Each SequenceDef contains a sequence name and the regex patterns that mark
-its start and end lines. Patterns use named captures to extract the target.</p>
+    <p>Combat sequence definitions.</p>
+<p>Each entry defines a named sequence type with its opening and closing line patterns.
+Sequences bracket multi-part combat actions such as area-of-effect spells, multi-target attacks, and channeled abilities.</p>
 
   </div>
 </div>
@@ -140,9 +137,21 @@ its start and end lines. Patterns use named captures to extract the target.</p>
       
       
       
+        &mdash;
+        <div class='inline'><p>frozen array of sequence definitions</p></div>
+      
     </li>
   
 </ul>
+
+  <p class="tag_title">See Also:</p>
+  <ul class="see">
+    
+      <li>#parse_start</li>
+    
+      <li>#parse_end</li>
+    
+  </ul>
 
 </div>
         </dt>
@@ -153,6 +162,19 @@ its start and end lines. Patterns use named captures to extract the target.</p>
     <span class='tstring'><span class='regexp_beg'>/</span><span class='tstring_content'>The ground beneath (?&lt;target&gt;.+?) boils with renewed vigor!</span><span class='regexp_end'>/</span></span><span class='comma'>,</span>
     <span class='tstring'><span class='regexp_beg'>/</span><span class='tstring_content'>The ground beneath (?&lt;target&gt;.+?) rumbles with renewed vigor!</span><span class='regexp_end'>/</span></span>
   <span class='rbracket'>]</span><span class='period'>.</span><span class='id identifier rubyid_freeze'>freeze</span><span class='comma'>,</span> <span class='lbracket'>[</span><span class='tstring'><span class='regexp_beg'>/</span><span class='tstring_content'>The ground beneath (?&lt;target&gt;.+?) suddenly calms\.</span><span class='regexp_end'>/</span></span><span class='rbracket'>]</span><span class='period'>.</span><span class='id identifier rubyid_freeze'>freeze</span><span class='rparen'>)</span><span class='comma'>,</span>
+  <span class='comment'># Sandstorm (914): the opening engulfs the whole room, then each
+</span>  <span class='comment'># creature gets its own round (see :sandstorm in spells.rb), again
+</span>  <span class='comment'># at each surge, until the storm blows itself out. Only the
+</span>  <span class='comment'># caster&#39;s own form is known (GS4 logs 2026-11, ~87k casts).
+</span>  <span class='const'><span class='object_link'><a href="Sequences/SequenceDef.html" title="Lich::Gemstone::Combat::Definitions::Sequences::SequenceDef (class)">SequenceDef</a></span></span><span class='period'>.</span><span class='id identifier rubyid_new'>new</span><span class='lparen'>(</span><span class='symbol'>:sandstorm</span><span class='comma'>,</span> <span class='lbracket'>[</span>
+    <span class='tstring'><span class='regexp_beg'>/</span><span class='tstring_content'>Sand bursts from the ground at your feet, spiraling up on a rising wind as it builds into a shrieking cyclone that engulfs the area!</span><span class='regexp_end'>/</span></span>
+  <span class='rbracket'>]</span><span class='period'>.</span><span class='id identifier rubyid_freeze'>freeze</span><span class='comma'>,</span> <span class='lbracket'>[</span><span class='tstring'><span class='regexp_beg'>/</span><span class='tstring_content'>The sandstorm blows itself out, and the last of the windblown sand settles to the ground\.</span><span class='regexp_end'>/</span></span><span class='rbracket'>]</span><span class='period'>.</span><span class='id identifier rubyid_freeze'>freeze</span><span class='rparen'>)</span><span class='comma'>,</span>
+  <span class='comment'># Meteor Swarm (525): the caster&#39;s own opening, then meteor cycles
+</span>  <span class='comment'># every 3 seconds, each hitting some creatures (see :meteor_swarm
+</span>  <span class='comment'># in spells.rb), until the meteors cease (GS4 logs 2026-11-28).
+</span>  <span class='const'><span class='object_link'><a href="Sequences/SequenceDef.html" title="Lich::Gemstone::Combat::Definitions::Sequences::SequenceDef (class)">SequenceDef</a></span></span><span class='period'>.</span><span class='id identifier rubyid_new'>new</span><span class='lparen'>(</span><span class='symbol'>:meteor_swarm</span><span class='comma'>,</span> <span class='lbracket'>[</span>
+    <span class='tstring'><span class='regexp_beg'>/</span><span class='tstring_content'>Celestial sigils scintillate in the air around you as you gesture heavenward, reaching into the blackness beyond the skies\.</span><span class='regexp_end'>/</span></span>
+  <span class='rbracket'>]</span><span class='period'>.</span><span class='id identifier rubyid_freeze'>freeze</span><span class='comma'>,</span> <span class='lbracket'>[</span><span class='tstring'><span class='regexp_beg'>/</span><span class='tstring_content'>Terrible silence blankets the area as the meteors cease to fall\.</span><span class='regexp_end'>/</span></span><span class='rbracket'>]</span><span class='period'>.</span><span class='id identifier rubyid_freeze'>freeze</span><span class='rparen'>)</span><span class='comma'>,</span>
   <span class='const'><span class='object_link'><a href="Sequences/SequenceDef.html" title="Lich::Gemstone::Combat::Definitions::Sequences::SequenceDef (class)">SequenceDef</a></span></span><span class='period'>.</span><span class='id identifier rubyid_new'>new</span><span class='lparen'>(</span><span class='symbol'>:mstrike</span><span class='comma'>,</span> <span class='lbracket'>[</span>
     <span class='tstring'><span class='regexp_beg'>/</span><span class='tstring_content'>With great haste, you let loose a volley of shots!</span><span class='regexp_end'>/</span></span><span class='comma'>,</span>
     <span class='tstring'><span class='regexp_beg'>/</span><span class='tstring_content'>With instinctive motions, you weave to and fro striking with deliberate and unrelenting fury!</span><span class='regexp_end'>/</span></span><span class='comma'>,</span>
@@ -177,7 +199,7 @@ its start and end lines. Patterns use named captures to extract the target.</p>
           <div class="docstring">
   <div class="discussion">
     <p>Lookup table mapping sequence start patterns to sequence names.</p>
-<p>Built from SEQUENCE_DEFS for fast O(n) pattern matching of sequence starts.</p>
+<p>Built from <span class='object_link'><a href="#SEQUENCE_DEFS-constant" title="Lich::Gemstone::Combat::Definitions::Sequences::SEQUENCE_DEFS (constant)">SEQUENCE_DEFS</a></span> as a flat array of [Regexp, Symbol] pairs for fast pattern matching.</p>
 
   </div>
 </div>
@@ -193,9 +215,21 @@ its start and end lines. Patterns use named captures to extract the target.</p>
       
       
       
+        &mdash;
+        <div class='inline'><p>frozen lookup table of start patterns and their corresponding sequence names</p></div>
+      
     </li>
   
 </ul>
+
+  <p class="tag_title">See Also:</p>
+  <ul class="see">
+    
+      <li>#parse_start</li>
+    
+      <li><span class='object_link'><a href="#END_LOOKUP-constant" title="Lich::Gemstone::Combat::Definitions::Sequences::END_LOOKUP (constant)">END_LOOKUP</a></span></li>
+    
+  </ul>
 
 </div>
         </dt>
@@ -205,7 +239,7 @@ its start and end lines. Patterns use named captures to extract the target.</p>
           <div class="docstring">
   <div class="discussion">
     <p>Lookup table mapping sequence end patterns to sequence names.</p>
-<p>Built from SEQUENCE_DEFS for fast O(n) pattern matching of sequence ends.</p>
+<p>Built from <span class='object_link'><a href="#SEQUENCE_DEFS-constant" title="Lich::Gemstone::Combat::Definitions::Sequences::SEQUENCE_DEFS (constant)">SEQUENCE_DEFS</a></span> as a flat array of [Regexp, Symbol] pairs for fast pattern matching.</p>
 
   </div>
 </div>
@@ -221,9 +255,21 @@ its start and end lines. Patterns use named captures to extract the target.</p>
       
       
       
+        &mdash;
+        <div class='inline'><p>frozen lookup table of end patterns and their corresponding sequence names</p></div>
+      
     </li>
   
 </ul>
+
+  <p class="tag_title">See Also:</p>
+  <ul class="see">
+    
+      <li>#parse_end</li>
+    
+      <li><span class='object_link'><a href="#START_LOOKUP-constant" title="Lich::Gemstone::Combat::Definitions::Sequences::START_LOOKUP (constant)">START_LOOKUP</a></span></li>
+    
+  </ul>
 
 </div>
         </dt>
@@ -340,15 +386,15 @@ its start and end lines. Patterns use named captures to extract the target.</p>
       <pre class="lines">
 
 
-94
-95
-96
-97
-98
-99</pre>
+110
+111
+112
+113
+114
+115</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'documented/gemstone/combat/defs/sequences.rb', line 94</span>
+      <pre class="code"><span class="info file"># File 'documented/gemstone/combat/defs/sequences.rb', line 110</span>
 
 <span class='kw'>def</span> <span class='kw'>self</span><span class='period'>.</span><span class='id identifier rubyid_parse_end'>parse_end</span><span class='lparen'>(</span><span class='id identifier rubyid_line'>line</span><span class='rparen'>)</span>
   <span class='kw'>return</span> <span class='kw'>nil</span> <span class='kw'>unless</span> <span class='const'>END_GATE</span><span class='period'>.</span><span class='id identifier rubyid_match?'>match?</span><span class='lparen'>(</span><span class='id identifier rubyid_line'>line</span><span class='rparen'>)</span> <span class='op'>||</span> <span class='const'>END_ALWAYS</span><span class='period'>.</span><span class='id identifier rubyid_any?'>any?</span> <span class='lbrace'>{</span> <span class='op'>|</span><span class='id identifier rubyid_rx'>rx</span><span class='op'>|</span> <span class='id identifier rubyid_rx'>rx</span><span class='period'>.</span><span class='id identifier rubyid_match?'>match?</span><span class='lparen'>(</span><span class='id identifier rubyid_line'>line</span><span class='rparen'>)</span> <span class='rbrace'>}</span>
@@ -401,15 +447,15 @@ its start and end lines. Patterns use named captures to extract the target.</p>
       <pre class="lines">
 
 
-86
-87
-88
-89
-90
-91</pre>
+102
+103
+104
+105
+106
+107</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'documented/gemstone/combat/defs/sequences.rb', line 86</span>
+      <pre class="code"><span class="info file"># File 'documented/gemstone/combat/defs/sequences.rb', line 102</span>
 
 <span class='kw'>def</span> <span class='kw'>self</span><span class='period'>.</span><span class='id identifier rubyid_parse_start'>parse_start</span><span class='lparen'>(</span><span class='id identifier rubyid_line'>line</span><span class='rparen'>)</span>
   <span class='kw'>return</span> <span class='kw'>nil</span> <span class='kw'>unless</span> <span class='const'>START_GATE</span><span class='period'>.</span><span class='id identifier rubyid_match?'>match?</span><span class='lparen'>(</span><span class='id identifier rubyid_line'>line</span><span class='rparen'>)</span> <span class='op'>||</span> <span class='const'>START_ALWAYS</span><span class='period'>.</span><span class='id identifier rubyid_any?'>any?</span> <span class='lbrace'>{</span> <span class='op'>|</span><span class='id identifier rubyid_rx'>rx</span><span class='op'>|</span> <span class='id identifier rubyid_rx'>rx</span><span class='period'>.</span><span class='id identifier rubyid_match?'>match?</span><span class='lparen'>(</span><span class='id identifier rubyid_line'>line</span><span class='rparen'>)</span> <span class='rbrace'>}</span>
@@ -427,9 +473,9 @@ its start and end lines. Patterns use named captures to extract the target.</p>
 </div>
 
       <div id="footer">
-  Generated on Wed Oct 28 05:27:18 2026 by
+  Generated on Sun Dec  6 03:46:03 2026 by
   <a href="https://yardoc.org" title="Yay! A Ruby Documentation Tool" target="_parent">yard</a>
-  0.9.45 (ruby-3.2.11).
+  0.9.46 (ruby-3.2.11).
 </div>
 
     </div>

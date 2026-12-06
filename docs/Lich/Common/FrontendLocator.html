@@ -296,7 +296,7 @@ It has no GTK dependency and is safe for GUI, CLI, and --no-gtk startup.</p>
   
 
   
-    <span class="summary_desc"><div class='inline'><p>Returns resolutions for all frontends with installed executables.</p></div></span>
+    <span class="summary_desc"><div class='inline'><p>Returns resolutions for installed catalog entries, optionally filtered by GUI platform support.</p></div></span>
   
 </li>
 
@@ -304,7 +304,7 @@ It has no GTK dependency and is safe for GUI, CLI, and --no-gtk startup.</p>
         <li class="public ">
   <span class="summary_signature">
     
-      <a href="#initialize-instance_method" title="#initialize (instance method)">#<strong>initialize</strong>(platform_key: Frontend.platform_key, environment: ENV, logger: nil, application_roots: [&#39;/Applications&#39;, &#39;~/Applications&#39;], wine: (Wine) ? Wine : nil))  &#x21d2; FrontendLocator </a>
+      <a href="#initialize-instance_method" title="#initialize (instance method)">#<strong>initialize</strong>(platform_key: Frontend.platform_key, environment: ENV, logger: nil, application_roots: [&#39;/Applications&#39;, &#39;~/Applications&#39;], wine: (Wine) ? Wine : nil), spotlight: nil)  &#x21d2; FrontendLocator </a>
     
 
     
@@ -342,7 +342,7 @@ It has no GTK dependency and is safe for GUI, CLI, and --no-gtk startup.</p>
   
 
   
-    <span class="summary_desc"><div class='inline'><p>Returns true when a frontend has native launcher support on this platform and its executable is installed.</p></div></span>
+    <span class="summary_desc"><div class='inline'><p>Returns whether a frontend has a native launcher on this platform and its required executable is installed.</p></div></span>
   
 </li>
 
@@ -364,7 +364,7 @@ It has no GTK dependency and is safe for GUI, CLI, and --no-gtk startup.</p>
   
 
   
-    <span class="summary_desc"><div class='inline'><p>Clears the process-local discovery cache.</p></div></span>
+    <span class="summary_desc"><div class='inline'><p>Clears the process-local discovery results cache.</p></div></span>
   
 </li>
 
@@ -408,7 +408,7 @@ It has no GTK dependency and is safe for GUI, CLI, and --no-gtk startup.</p>
   
 
   
-    <span class="summary_desc"><div class='inline'><p>Returns true when a frontend is both installed and marked for graphical launcher presentation on this platform.</p></div></span>
+    <span class="summary_desc"><div class='inline'><p>Returns whether a frontend is both installed and supported by the graphical launcher on this platform.</p></div></span>
   
 </li>
 
@@ -423,7 +423,7 @@ It has no GTK dependency and is safe for GUI, CLI, and --no-gtk startup.</p>
     <div class="method_details first">
   <h3 class="signature first" id="initialize-instance_method">
   
-    #<strong>initialize</strong>(platform_key: Frontend.platform_key, environment: ENV, logger: nil, application_roots: [&#39;/Applications&#39;, &#39;~/Applications&#39;], wine: (Wine) ? Wine : nil))  &#x21d2; <tt><span class='object_link'><a href="" title="Lich::Common::FrontendLocator (class)">FrontendLocator</a></span></tt> 
+    #<strong>initialize</strong>(platform_key: Frontend.platform_key, environment: ENV, logger: nil, application_roots: [&#39;/Applications&#39;, &#39;~/Applications&#39;], wine: (Wine) ? Wine : nil), spotlight: nil)  &#x21d2; <tt><span class='object_link'><a href="" title="Lich::Common::FrontendLocator (class)">FrontendLocator</a></span></tt> 
   
 
   
@@ -519,6 +519,23 @@ It has no GTK dependency and is safe for GUI, CLI, and --no-gtk startup.</p>
       
     </li>
   
+    <li>
+      
+        <span class='name'>spotlight</span>
+      
+      
+        <span class='type'>(<tt>#call</tt>, <tt>nil</tt>)</span>
+      
+      
+        <em class="default">(defaults to: <tt>nil</tt>)</em>
+      
+      
+        &mdash;
+        <div class='inline'><p>macOS bundle-id search returning bundle
+paths; nil uses mdfind</p></div>
+      
+    </li>
+  
 </ul>
 
 
@@ -528,9 +545,6 @@ It has no GTK dependency and is safe for GUI, CLI, and --no-gtk startup.</p>
       <pre class="lines">
 
 
-95
-96
-97
 98
 99
 100
@@ -546,23 +560,30 @@ It has no GTK dependency and is safe for GUI, CLI, and --no-gtk startup.</p>
 110
 111
 112
-113</pre>
+113
+114
+115
+116
+117
+118</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'documented/common/frontend_locator.rb', line 95</span>
+      <pre class="code"><span class="info file"># File 'documented/common/frontend_locator.rb', line 98</span>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_initialize'>initialize</span><span class='lparen'>(</span>
   <span class='label'>platform_key:</span> <span class='const'><span class='object_link'><a href="Frontend.html" title="Lich::Common::Frontend (module)">Frontend</a></span></span><span class='period'>.</span><span class='id identifier rubyid_platform_key'><span class='object_link'><a href="Frontend.html#platform_key-class_method" title="Lich::Common::Frontend.platform_key (method)">platform_key</a></span></span><span class='comma'>,</span>
   <span class='label'>environment:</span> <span class='const'>ENV</span><span class='comma'>,</span>
   <span class='label'>logger:</span> <span class='kw'>nil</span><span class='comma'>,</span>
   <span class='label'>application_roots:</span> <span class='lbracket'>[</span><span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_content'>/Applications</span><span class='tstring_end'>&#39;</span></span><span class='comma'>,</span> <span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_content'>~/Applications</span><span class='tstring_end'>&#39;</span></span><span class='rbracket'>]</span><span class='comma'>,</span>
-  <span class='label'>wine:</span> <span class='lparen'>(</span><span class='kw'>defined?</span><span class='lparen'>(</span><span class='const'><span class='object_link'><a href="../../Wine.html" title="Wine (module)">Wine</a></span></span><span class='rparen'>)</span> <span class='op'>?</span> <span class='const'><span class='object_link'><a href="../../Wine.html" title="Wine (module)">Wine</a></span></span> <span class='op'>:</span> <span class='kw'>nil</span><span class='rparen'>)</span>
+  <span class='label'>wine:</span> <span class='lparen'>(</span><span class='kw'>defined?</span><span class='lparen'>(</span><span class='const'><span class='object_link'><a href="../../Wine.html" title="Wine (module)">Wine</a></span></span><span class='rparen'>)</span> <span class='op'>?</span> <span class='const'><span class='object_link'><a href="../../Wine.html" title="Wine (module)">Wine</a></span></span> <span class='op'>:</span> <span class='kw'>nil</span><span class='rparen'>)</span><span class='comma'>,</span>
+  <span class='label'>spotlight:</span> <span class='kw'>nil</span>
 <span class='rparen'>)</span>
   <span class='ivar'>@platform_key</span> <span class='op'>=</span> <span class='const'><span class='object_link'><a href="Frontend.html" title="Lich::Common::Frontend (module)">Frontend</a></span></span><span class='period'>.</span><span class='id identifier rubyid_validate_platform_key!'><span class='object_link'><a href="Frontend.html#validate_platform_key!-class_method" title="Lich::Common::Frontend.validate_platform_key! (method)">validate_platform_key!</a></span></span><span class='lparen'>(</span><span class='id identifier rubyid_platform_key'>platform_key</span><span class='rparen'>)</span>
   <span class='ivar'>@environment</span> <span class='op'>=</span> <span class='id identifier rubyid_environment'>environment</span>
   <span class='ivar'>@logger</span> <span class='op'>=</span> <span class='id identifier rubyid_logger'>logger</span> <span class='op'>||</span> <span class='id identifier rubyid_method'>method</span><span class='lparen'>(</span><span class='symbol'>:default_log</span><span class='rparen'>)</span>
   <span class='ivar'>@application_roots</span> <span class='op'>=</span> <span class='id identifier rubyid_application_roots'>application_roots</span>
   <span class='ivar'>@wine</span> <span class='op'>=</span> <span class='id identifier rubyid_wine'>wine</span>
+  <span class='ivar'>@spotlight</span> <span class='op'>=</span> <span class='id identifier rubyid_spotlight'>spotlight</span> <span class='op'>||</span> <span class='id identifier rubyid_method'>method</span><span class='lparen'>(</span><span class='symbol'>:spotlight_search</span><span class='rparen'>)</span>
   <span class='ivar'>@cache</span> <span class='op'>=</span> <span class='lbrace'>{</span><span class='rbrace'>}</span>
   <span class='comment'># Always acquire the cache mutex before the application-index mutex
 </span>  <span class='comment'># when both are needed. resolve(refresh: true) relies on this order.
@@ -655,12 +676,12 @@ It has no GTK dependency and is safe for GUI, CLI, and --no-gtk startup.</p>
       <pre class="lines">
 
 
-42
 43
-44</pre>
+44
+45</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'documented/common/frontend_locator.rb', line 42</span>
+      <pre class="code"><span class="info file"># File 'documented/common/frontend_locator.rb', line 43</span>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_available'>available</span><span class='lparen'>(</span><span class='label'>gui_selectable:</span> <span class='kw'>nil</span><span class='comma'>,</span> <span class='label'>refresh:</span> <span class='kw'>false</span><span class='rparen'>)</span>
   <span class='id identifier rubyid_default'>default</span><span class='period'>.</span><span class='id identifier rubyid_available'>available</span><span class='lparen'>(</span><span class='label'>gui_selectable:</span> <span class='id identifier rubyid_gui_selectable'>gui_selectable</span><span class='comma'>,</span> <span class='label'>refresh:</span> <span class='id identifier rubyid_refresh'>refresh</span><span class='rparen'>)</span>
@@ -722,15 +743,15 @@ It has no GTK dependency and is safe for GUI, CLI, and --no-gtk startup.</p>
       <pre class="lines">
 
 
-76
 77
 78
 79
 80
-81</pre>
+81
+82</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'documented/common/frontend_locator.rb', line 76</span>
+      <pre class="code"><span class="info file"># File 'documented/common/frontend_locator.rb', line 77</span>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_compatibility_location'>compatibility_location</span><span class='lparen'>(</span><span class='id identifier rubyid_frontend_id'>frontend_id</span><span class='rparen'>)</span>
   <span class='id identifier rubyid_resolution'>resolution</span> <span class='op'>=</span> <span class='id identifier rubyid_resolve'>resolve</span><span class='lparen'>(</span><span class='id identifier rubyid_frontend_id'>frontend_id</span><span class='rparen'>)</span>
@@ -816,12 +837,12 @@ not apply graphical presentation metadata.</p>
       <pre class="lines">
 
 
-63
 64
-65</pre>
+65
+66</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'documented/common/frontend_locator.rb', line 63</span>
+      <pre class="code"><span class="info file"># File 'documented/common/frontend_locator.rb', line 64</span>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_launchable?'>launchable?</span><span class='lparen'>(</span><span class='id identifier rubyid_frontend_id'>frontend_id</span><span class='comma'>,</span> <span class='label'>refresh:</span> <span class='kw'>false</span><span class='rparen'>)</span>
   <span class='id identifier rubyid_default'>default</span><span class='period'>.</span><span class='id identifier rubyid_launchable?'>launchable?</span><span class='lparen'>(</span><span class='id identifier rubyid_frontend_id'>frontend_id</span><span class='comma'>,</span> <span class='label'>refresh:</span> <span class='id identifier rubyid_refresh'>refresh</span><span class='rparen'>)</span>
@@ -855,12 +876,12 @@ not apply graphical presentation metadata.</p>
       <pre class="lines">
 
 
-69
 70
-71</pre>
+71
+72</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'documented/common/frontend_locator.rb', line 69</span>
+      <pre class="code"><span class="info file"># File 'documented/common/frontend_locator.rb', line 70</span>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_refresh!'>refresh!</span>
   <span class='id identifier rubyid_default'>default</span><span class='period'>.</span><span class='id identifier rubyid_refresh!'>refresh!</span>
@@ -976,12 +997,12 @@ not apply graphical presentation metadata.</p>
       <pre class="lines">
 
 
-33
 34
-35</pre>
+35
+36</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'documented/common/frontend_locator.rb', line 33</span>
+      <pre class="code"><span class="info file"># File 'documented/common/frontend_locator.rb', line 34</span>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_resolve'>resolve</span><span class='lparen'>(</span><span class='id identifier rubyid_frontend_id'>frontend_id</span><span class='comma'>,</span> <span class='label'>override:</span> <span class='kw'>nil</span><span class='comma'>,</span> <span class='label'>refresh:</span> <span class='kw'>false</span><span class='rparen'>)</span>
   <span class='id identifier rubyid_default'>default</span><span class='period'>.</span><span class='id identifier rubyid_resolve'>resolve</span><span class='lparen'>(</span><span class='id identifier rubyid_frontend_id'>frontend_id</span><span class='comma'>,</span> <span class='label'>override:</span> <span class='id identifier rubyid_override'>override</span><span class='comma'>,</span> <span class='label'>refresh:</span> <span class='id identifier rubyid_refresh'>refresh</span><span class='rparen'>)</span>
@@ -1063,12 +1084,12 @@ graphical launcher on this platform.</p>
       <pre class="lines">
 
 
-52
 53
-54</pre>
+54
+55</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'documented/common/frontend_locator.rb', line 52</span>
+      <pre class="code"><span class="info file"># File 'documented/common/frontend_locator.rb', line 53</span>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_selectable?'>selectable?</span><span class='lparen'>(</span><span class='id identifier rubyid_frontend_id'>frontend_id</span><span class='comma'>,</span> <span class='label'>refresh:</span> <span class='kw'>false</span><span class='rparen'>)</span>
   <span class='id identifier rubyid_default'>default</span><span class='period'>.</span><span class='id identifier rubyid_selectable?'>selectable?</span><span class='lparen'>(</span><span class='id identifier rubyid_frontend_id'>frontend_id</span><span class='comma'>,</span> <span class='label'>refresh:</span> <span class='id identifier rubyid_refresh'>refresh</span><span class='rparen'>)</span>
@@ -1095,24 +1116,13 @@ graphical launcher on this platform.</p>
   
 </h3><div class="docstring">
   <div class="discussion">
-    <p>Returns resolutions for all frontends with installed executables.</p>
+    <p>Returns resolutions for installed catalog entries, optionally filtered by GUI
+platform support.</p>
 
   </div>
 </div>
 <div class="tags">
-  
-  <div class="examples">
-    <h4 class="tag_title">Examples:</h4>
-    
-      
-      <pre class="example code"><code><span class='const'><span class='object_link'><a href="" title="Lich::Common::FrontendLocator (class)">FrontendLocator</a></span></span><span class='period'>.</span><span class='id identifier rubyid_available'><span class='object_link'><a href="#available-class_method" title="Lich::Common::FrontendLocator.available (method)">available</a></span></span>
-<span class='comment'># =&gt; [
-</span><span class='comment'>#      #&lt;struct Resolution frontend_id=:storm, executable_path=&quot;/usr/bin/StormFront&quot;, source=:path&gt;,
-</span><span class='comment'>#      #&lt;struct Resolution frontend_id=:avalon, executable_path=&quot;/Applications/Avalon.app/Contents/MacOS/Avalon&quot;, source=:application&gt;
-</span><span class='comment'>#    ]</span></code></pre>
-    
-  </div>
-<p class="tag_title">Parameters:</p>
+  <p class="tag_title">Parameters:</p>
 <ul class="param">
   
     <li>
@@ -1127,7 +1137,9 @@ graphical launcher on this platform.</p>
       
       
         &mdash;
-        <div class='inline'><p>when true, filters to frontends marked gui_selectable and supported on this platform; when nil or false, returns all installed frontends</p></div>
+        <div class='inline'><p>when true, includes only frontends marked as
+selectable in the GUI and supported on this platform; when nil or false, returns
+all installed frontends</p></div>
       
     </li>
   
@@ -1143,7 +1155,8 @@ graphical launcher on this platform.</p>
       
       
         &mdash;
-        <div class='inline'><p>clears the process-local discovery cache before scanning</p></div>
+        <div class='inline'><p>clears the process-local discovery cache before returning
+results</p></div>
       
     </li>
   
@@ -1160,7 +1173,8 @@ graphical launcher on this platform.</p>
       
       
         &mdash;
-        <div class='inline'><p>array of frontend resolutions, possibly empty</p></div>
+        <div class='inline'><p>empty array if no frontends are installed or match
+the filter</p></div>
       
     </li>
   
@@ -1172,17 +1186,17 @@ graphical launcher on this platform.</p>
       <pre class="lines">
 
 
-155
-156
-157
-158
 159
 160
 161
-162</pre>
+162
+163
+164
+165
+166</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'documented/common/frontend_locator.rb', line 155</span>
+      <pre class="code"><span class="info file"># File 'documented/common/frontend_locator.rb', line 159</span>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_available'>available</span><span class='lparen'>(</span><span class='label'>gui_selectable:</span> <span class='kw'>nil</span><span class='comma'>,</span> <span class='label'>refresh:</span> <span class='kw'>false</span><span class='rparen'>)</span>
   <span class='id identifier rubyid_refresh!'>refresh!</span> <span class='kw'>if</span> <span class='id identifier rubyid_refresh'>refresh</span>
@@ -1208,21 +1222,16 @@ graphical launcher on this platform.</p>
   
 </h3><div class="docstring">
   <div class="discussion">
-    <p>Returns true when a frontend has native launcher support on this platform and its executable is installed.</p>
-<p>Differs from #selectable? by not applying graphical presentation filters—a frontend may be launchable but not selectable in the GUI.</p>
+    <p>Returns whether a frontend has a native launcher on this platform and its
+required executable is installed.</p>
+<p>Unlike selectable?, this method does not apply graphical presentation metadata.
+A frontend is launchable if the catalog names a launcher adapter for this platform
+and the executable is discovered (or the adapter is :embedded and always available).</p>
 
   </div>
 </div>
 <div class="tags">
-  
-  <div class="examples">
-    <h4 class="tag_title">Examples:</h4>
-    
-      
-      <pre class="example code"><code><span class='const'><span class='object_link'><a href="" title="Lich::Common::FrontendLocator (class)">FrontendLocator</a></span></span><span class='period'>.</span><span class='id identifier rubyid_launchable?'><span class='object_link'><a href="#launchable%3F-class_method" title="Lich::Common::FrontendLocator.launchable? (method)">launchable?</a></span></span><span class='lparen'>(</span><span class='symbol'>:storm</span><span class='rparen'>)</span> <span class='comment'>#=&gt; true</span></code></pre>
-    
-  </div>
-<p class="tag_title">Parameters:</p>
+  <p class="tag_title">Parameters:</p>
 <ul class="param">
   
     <li>
@@ -1267,6 +1276,25 @@ graphical launcher on this platform.</p>
       
       
       
+        &mdash;
+        <div class='inline'><p>true if a native launcher exists and the executable is installed</p></div>
+      
+    </li>
+  
+</ul>
+<p class="tag_title">Raises:</p>
+<ul class="raise">
+  
+    <li>
+      
+      
+        <span class='type'>(<tt>ArgumentError</tt>)</span>
+      
+      
+      
+        &mdash;
+        <div class='inline'><p>for blank or unknown identifiers</p></div>
+      
     </li>
   
 </ul>
@@ -1277,16 +1305,16 @@ graphical launcher on this platform.</p>
       <pre class="lines">
 
 
-189
-190
-191
-192
-193
-194
-195</pre>
+197
+198
+199
+200
+201
+202
+203</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'documented/common/frontend_locator.rb', line 189</span>
+      <pre class="code"><span class="info file"># File 'documented/common/frontend_locator.rb', line 197</span>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_launchable?'>launchable?</span><span class='lparen'>(</span><span class='id identifier rubyid_frontend_id'>frontend_id</span><span class='comma'>,</span> <span class='label'>refresh:</span> <span class='kw'>false</span><span class='rparen'>)</span>
   <span class='id identifier rubyid_definition'>definition</span> <span class='op'>=</span> <span class='const'><span class='object_link'><a href="Frontend.html" title="Lich::Common::Frontend (module)">Frontend</a></span></span><span class='period'>.</span><span class='id identifier rubyid_definition_for'><span class='object_link'><a href="Frontend.html#definition_for-class_method" title="Lich::Common::Frontend.definition_for (method)">definition_for</a></span></span><span class='lparen'>(</span><span class='id identifier rubyid_frontend_id'>frontend_id</span><span class='rparen'>)</span>
@@ -1311,7 +1339,9 @@ graphical launcher on this platform.</p>
   
 </h3><div class="docstring">
   <div class="discussion">
-    <p class="note returns_void">This method returns an undefined value.</p><p>Clears the process-local discovery cache. No settings are persisted.</p>
+    <p class="note returns_void">This method returns an undefined value.</p><p>Clears the process-local discovery results cache.</p>
+<p>No settings or configuration are persisted; this only affects the in-memory
+cache used to avoid repeated filesystem scans within a single process.</p>
 
   </div>
 </div>
@@ -1324,14 +1354,14 @@ graphical launcher on this platform.</p>
       <pre class="lines">
 
 
-200
-201
-202
-203
-204</pre>
+211
+212
+213
+214
+215</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'documented/common/frontend_locator.rb', line 200</span>
+      <pre class="code"><span class="info file"># File 'documented/common/frontend_locator.rb', line 211</span>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_refresh!'>refresh!</span>
   <span class='ivar'>@cache_mutex</span><span class='period'>.</span><span class='id identifier rubyid_synchronize'>synchronize</span> <span class='lbrace'>{</span> <span class='ivar'>@cache</span><span class='period'>.</span><span class='id identifier rubyid_clear'><span class='object_link'><a href="../../top-level-namespace.html#clear-instance_method" title="#clear (method)">clear</a></span></span> <span class='rbrace'>}</span>
@@ -1449,11 +1479,6 @@ graphical launcher on this platform.</p>
       <pre class="lines">
 
 
-122
-123
-124
-125
-126
 127
 128
 129
@@ -1469,10 +1494,15 @@ graphical launcher on this platform.</p>
 139
 140
 141
-142</pre>
+142
+143
+144
+145
+146
+147</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'documented/common/frontend_locator.rb', line 122</span>
+      <pre class="code"><span class="info file"># File 'documented/common/frontend_locator.rb', line 127</span>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_resolve'>resolve</span><span class='lparen'>(</span><span class='id identifier rubyid_frontend_id'>frontend_id</span><span class='comma'>,</span> <span class='label'>override:</span> <span class='kw'>nil</span><span class='comma'>,</span> <span class='label'>refresh:</span> <span class='kw'>false</span><span class='rparen'>)</span>
   <span class='id identifier rubyid_definition'>definition</span> <span class='op'>=</span> <span class='const'><span class='object_link'><a href="Frontend.html" title="Lich::Common::Frontend (module)">Frontend</a></span></span><span class='period'>.</span><span class='id identifier rubyid_definition_for'><span class='object_link'><a href="Frontend.html#definition_for-class_method" title="Lich::Common::Frontend.definition_for (method)">definition_for</a></span></span><span class='lparen'>(</span><span class='id identifier rubyid_frontend_id'>frontend_id</span><span class='rparen'>)</span>
@@ -1511,21 +1541,15 @@ graphical launcher on this platform.</p>
   
 </h3><div class="docstring">
   <div class="discussion">
-    <p>Returns true when a frontend is both installed and marked for graphical launcher presentation on this platform.</p>
+    <p>Returns whether a frontend is both installed and supported by the graphical
+launcher on this platform.</p>
+<p>A frontend is selectable only if the catalog marks it with gui_selectable: true,
+the platform is in its gui_platforms list, and an executable is discovered.</p>
 
   </div>
 </div>
 <div class="tags">
-  
-  <div class="examples">
-    <h4 class="tag_title">Examples:</h4>
-    
-      
-      <pre class="example code"><code><span class='const'><span class='object_link'><a href="" title="Lich::Common::FrontendLocator (class)">FrontendLocator</a></span></span><span class='period'>.</span><span class='id identifier rubyid_selectable?'><span class='object_link'><a href="#selectable%3F-class_method" title="Lich::Common::FrontendLocator.selectable? (method)">selectable?</a></span></span><span class='lparen'>(</span><span class='symbol'>:storm</span><span class='rparen'>)</span> <span class='comment'>#=&gt; true
-</span><span class='const'><span class='object_link'><a href="" title="Lich::Common::FrontendLocator (class)">FrontendLocator</a></span></span><span class='period'>.</span><span class='id identifier rubyid_selectable?'><span class='object_link'><a href="#selectable%3F-class_method" title="Lich::Common::FrontendLocator.selectable? (method)">selectable?</a></span></span><span class='lparen'>(</span><span class='symbol'>:nonexistent</span><span class='rparen'>)</span> <span class='comment'>#=&gt; false</span></code></pre>
-    
-  </div>
-<p class="tag_title">Parameters:</p>
+  <p class="tag_title">Parameters:</p>
 <ul class="param">
   
     <li>
@@ -1570,6 +1594,25 @@ graphical launcher on this platform.</p>
       
       
       
+        &mdash;
+        <div class='inline'><p>true if installed and GUI-selectable on this platform</p></div>
+      
+    </li>
+  
+</ul>
+<p class="tag_title">Raises:</p>
+<ul class="raise">
+  
+    <li>
+      
+      
+        <span class='type'>(<tt>ArgumentError</tt>)</span>
+      
+      
+      
+        &mdash;
+        <div class='inline'><p>for blank or unknown identifiers</p></div>
+      
     </li>
   
 </ul>
@@ -1580,16 +1623,16 @@ graphical launcher on this platform.</p>
       <pre class="lines">
 
 
-172
-173
-174
-175
-176
-177
-178</pre>
+178
+179
+180
+181
+182
+183
+184</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'documented/common/frontend_locator.rb', line 172</span>
+      <pre class="code"><span class="info file"># File 'documented/common/frontend_locator.rb', line 178</span>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_selectable?'>selectable?</span><span class='lparen'>(</span><span class='id identifier rubyid_frontend_id'>frontend_id</span><span class='comma'>,</span> <span class='label'>refresh:</span> <span class='kw'>false</span><span class='rparen'>)</span>
   <span class='id identifier rubyid_definition'>definition</span> <span class='op'>=</span> <span class='const'><span class='object_link'><a href="Frontend.html" title="Lich::Common::Frontend (module)">Frontend</a></span></span><span class='period'>.</span><span class='id identifier rubyid_definition_for'><span class='object_link'><a href="Frontend.html#definition_for-class_method" title="Lich::Common::Frontend.definition_for (method)">definition_for</a></span></span><span class='lparen'>(</span><span class='id identifier rubyid_frontend_id'>frontend_id</span><span class='rparen'>)</span>
@@ -1608,9 +1651,9 @@ graphical launcher on this platform.</p>
 </div>
 
       <div id="footer">
-  Generated on Wed Oct 28 05:27:27 2026 by
+  Generated on Sun Dec  6 03:46:19 2026 by
   <a href="https://yardoc.org" title="Yay! A Ruby Documentation Tool" target="_parent">yard</a>
-  0.9.45 (ruby-3.2.11).
+  0.9.46 (ruby-3.2.11).
 </div>
 
     </div>

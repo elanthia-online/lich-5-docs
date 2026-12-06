@@ -88,13 +88,13 @@
 
 <h2>Overview</h2><div class="docstring">
   <div class="discussion">
-    <p>Parser for DragonRealms server output.</p>
-<p>Processes each line of server output to extract and update game state: character stats (DRStats),
-skills and experience (DRSkill), inventory (GameObj), room contents (DRRoom), known spells/abilities
-(DRSpells), and special events like scheduled maintenance shutdowns.</p>
-<p>Patterns are matched against normalized lines (<span class='object_link'><a href="#match_line-class_method" title="Lich::DragonRealms::DRParser.match_line (method)">DRParser.match_line</a></span>) where object links are removed and
-doubled bold tags are collapsed to the legacy stream format that all scripts expect. The inline
-experience formatter (<span class='object_link'><a href="DRExpMonitor.html" title="Lich::DragonRealms::DRExpMonitor (module)">DRExpMonitor</a></span>) is the only consumer that rewrites server_line itself.</p>
+    <p>Parser for DragonRealms server output, extracting and updating game state
+(DRStats, DRSkill, DRRoom, GameObj, etc.) from lines of text and XML.</p>
+<p>Main entry point is <span class='object_link'><a href="#parse-class_method" title="Lich::DragonRealms::DRParser.parse (method)">DRParser.parse</a></span>, which normalizes Saga markup, matches server strings
+against game state patterns, and routes updates to the appropriate data models.
+State flags control multi-line parsing contexts (inventory scrapes, spell lists,
+ability dumps). The parser also handles scheduled maintenance shutdown announcements
+and room object list repair for game-cut components.</p>
 
   </div>
 </div>
@@ -106,15 +106,7 @@ experience formatter (<span class='object_link'><a href="DRExpMonitor.html" titl
     
       <li><span class='object_link'><a href="#parse-class_method" title="Lich::DragonRealms::DRParser.parse (method)">DRParser.parse</a></span></li>
     
-      <li><span class='object_link'><a href="DRStats.html" title="Lich::DragonRealms::DRStats (module)">DRStats</a></span></li>
-    
-      <li><span class='object_link'><a href="DRSkill.html" title="Lich::DragonRealms::DRSkill (class)">DRSkill</a></span></li>
-    
-      <li>GameObj</li>
-    
-      <li><span class='object_link'><a href="DRRoom.html" title="Lich::DragonRealms::DRRoom (class)">DRRoom</a></span></li>
-    
-      <li><span class='object_link'><a href="DRSpells.html" title="Lich::DragonRealms::DRSpells (module)">DRSpells</a></span></li>
+      <li><span class='object_link'><a href="#match_line-class_method" title="Lich::DragonRealms::DRParser.match_line (method)">DRParser.match_line</a></span></li>
     
   </ul>
 
@@ -162,9 +154,10 @@ and every script Flag was written against link-free, single-bold text.
         <dt id="PUSH_BOLD_RUN-constant" class="">PUSH_BOLD_RUN =
           <div class="docstring">
   <div class="discussion">
-    <p>Matches two or more consecutive <pushBold/> tags.</p>
-<p>The Saga-identity stream sometimes doubles bold markup around linked creatures and room features.
-This pattern detects and normalizes them back to a single tag for consistency with the legacy stream.</p>
+    <p>Regex matching two or more consecutive <code>&lt;pushBold/&gt;</code> tags, which the Saga-identity
+stream emits around certain creatures but the legacy stream does not.</p>
+<p>Used by <span class='object_link'><a href="#match_line-class_method" title="Lich::DragonRealms::DRParser.match_line (method)">match_line</a></span> to collapse doubled bold markup into single tags, normalizing
+both streams to the legacy pattern before matching against game state patterns and Flags.</p>
 
   </div>
 </div>
@@ -174,7 +167,8 @@ This pattern detects and normalizes them back to a single tag for consistency wi
     <h4 class="tag_title">Examples:</h4>
     
       
-      <pre class="example code"><code><span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>&lt;pushBold/&gt;&lt;pushBold/&gt;text&lt;popBold/&gt;&lt;popBold/&gt;</span><span class='tstring_end'>&quot;</span></span><span class='period'>.</span><span class='id identifier rubyid_gsub'>gsub</span><span class='lparen'>(</span><span class='const'>PUSH_BOLD_RUN</span><span class='comma'>,</span> <span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_content'>&lt;pushBold/&gt;</span><span class='tstring_end'>&#39;</span></span><span class='rparen'>)</span> <span class='comment'>#=&gt; &quot;&lt;pushBold/&gt;text&lt;popBold/&gt;&lt;popBold/&gt;&quot;</span></code></pre>
+      <pre class="example code"><code><span class='id identifier rubyid_line'>line</span> <span class='op'>=</span> <span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>&lt;pushBold/&gt;&lt;pushBold/&gt;a leopard&lt;popBold/&gt;&lt;popBold/&gt;</span><span class='tstring_end'>&quot;</span></span>
+<span class='id identifier rubyid_line'>line</span><span class='period'>.</span><span class='id identifier rubyid_gsub'>gsub</span><span class='lparen'>(</span><span class='const'>PUSH_BOLD_RUN</span><span class='comma'>,</span> <span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_content'>&lt;pushBold/&gt;</span><span class='tstring_end'>&#39;</span></span><span class='rparen'>)</span> <span class='comment'>#=&gt; &quot;&lt;pushBold/&gt;a leopard&lt;popBold/&gt;&lt;popBold/&gt;&quot;</span></code></pre>
     
   </div>
 
@@ -208,9 +202,10 @@ This pattern detects and normalizes them back to a single tag for consistency wi
         <dt id="POP_BOLD_RUN-constant" class="">POP_BOLD_RUN =
           <div class="docstring">
   <div class="discussion">
-    <p>Matches two or more consecutive <popBold/> tags.</p>
-<p>The Saga-identity stream sometimes doubles bold markup around linked creatures and room features.
-This pattern detects and normalizes them back to a single tag for consistency with the legacy stream.</p>
+    <p>Regex matching two or more consecutive <code>&lt;popBold/&gt;</code> tags, which the Saga-identity
+stream emits around certain creatures but the legacy stream does not.</p>
+<p>Used by <span class='object_link'><a href="#match_line-class_method" title="Lich::DragonRealms::DRParser.match_line (method)">match_line</a></span> to collapse doubled bold markup into single tags, normalizing
+both streams to the legacy pattern before matching against game state patterns and Flags.</p>
 
   </div>
 </div>
@@ -220,7 +215,8 @@ This pattern detects and normalizes them back to a single tag for consistency wi
     <h4 class="tag_title">Examples:</h4>
     
       
-      <pre class="example code"><code><span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>&lt;pushBold/&gt;&lt;pushBold/&gt;text&lt;popBold/&gt;&lt;popBold/&gt;</span><span class='tstring_end'>&quot;</span></span><span class='period'>.</span><span class='id identifier rubyid_gsub'>gsub</span><span class='lparen'>(</span><span class='const'>POP_BOLD_RUN</span><span class='comma'>,</span> <span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_content'>&lt;popBold/&gt;</span><span class='tstring_end'>&#39;</span></span><span class='rparen'>)</span> <span class='comment'>#=&gt; &quot;&lt;pushBold/&gt;text&lt;popBold/&gt;&quot;</span></code></pre>
+      <pre class="example code"><code><span class='id identifier rubyid_line'>line</span> <span class='op'>=</span> <span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>&lt;pushBold/&gt;&lt;pushBold/&gt;a leopard&lt;popBold/&gt;&lt;popBold/&gt;</span><span class='tstring_end'>&quot;</span></span>
+<span class='id identifier rubyid_line'>line</span><span class='period'>.</span><span class='id identifier rubyid_gsub'>gsub</span><span class='lparen'>(</span><span class='const'>POP_BOLD_RUN</span><span class='comma'>,</span> <span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_content'>&lt;popBold/&gt;</span><span class='tstring_end'>&#39;</span></span><span class='rparen'>)</span> <span class='comment'>#=&gt; &quot;&lt;pushBold/&gt;&lt;pushBold/&gt;a leopard&lt;popBold/&gt;&quot;</span></code></pre>
     
   </div>
 
@@ -285,11 +281,43 @@ This pattern detects and normalizes them back to a single tag for consistency wi
         </dt>
         <dd><pre class="code"><span class='kw'>false</span></pre></dd>
       
+        <dt id="inventory_writes_worn-classvariable" class="">@@inventory_writes_worn =
+          <div class="docstring">
+  <div class="discussion">
+    <p>true while the active scrape also writes worn (top-level) items: only on
+the legacy stream, whose worn list is plain text. Set when the scrape
+opens (see .worn_stream_linked?).</p>
+
+  </div>
+</div>
+<div class="tags">
+  
+
+</div>
+        </dt>
+        <dd><pre class="code"><span class='kw'>false</span></pre></dd>
+      
         <dt id="shutdown_at-classvariable" class="">@@shutdown_at =
           <div class="docstring">
   <div class="discussion">
     <p>Wall-clock time the game is expected to go down for maintenance, set
 from a shutdown announcement. nil when no shutdown is pending.</p>
+
+  </div>
+</div>
+<div class="tags">
+  
+
+</div>
+        </dt>
+        <dd><pre class="code"><span class='kw'>nil</span></pre></dd>
+      
+        <dt id="room_objs_cut-classvariable" class="">@@room_objs_cut =
+          <div class="docstring">
+  <div class="discussion">
+    <p>Text of the last room objs component when the game cut it short, minus
+the &quot;and some other stuff.&quot; marker (&quot;You also see a, b, c&quot;); nil when
+that component was complete. See <span class='object_link'><a href="#full_room_listing-class_method" title="Lich::DragonRealms::DRParser.full_room_listing (method)">full_room_listing</a></span>.</p>
 
   </div>
 </div>
@@ -316,6 +344,28 @@ from a shutdown announcement. nil when no shutdown is pending.</p>
     </h2>
 
     <ul class="summary">
+      
+        <li class="public ">
+  <span class="summary_signature">
+    
+      <a href="#apply_room_objs-class_method" title="apply_room_objs (class method)">.<strong>apply_room_objs</strong>(objs)  &#x21d2; void </a>
+    
+
+    
+  </span>
+  
+  
+  
+  
+  
+  
+  
+
+  
+    <span class="summary_desc"><div class='inline'><p>Applies a room objs component and records whether it was cut short.</p></div></span>
+  
+</li>
+
       
         <li class="public ">
   <span class="summary_signature">
@@ -452,6 +502,50 @@ from a shutdown announcement. nil when no shutdown is pending.</p>
         <li class="public ">
   <span class="summary_signature">
     
+      <a href="#full_room_listing-class_method" title="full_room_listing (class method)">.<strong>full_room_listing</strong>(line)  &#x21d2; String<sup>?</sup> </a>
+    
+
+    
+  </span>
+  
+  
+  
+  
+  
+  
+  
+
+  
+    <span class="summary_desc"><div class='inline'><p>The full room object list from a main-stream room view, when the last room objs component was cut short and <code>line</code> is that same room's view.</p></div></span>
+  
+</li>
+
+      
+        <li class="public ">
+  <span class="summary_signature">
+    
+      <a href="#linked_room_pcs-class_method" title="linked_room_pcs (class method)">.<strong>linked_room_pcs</strong>(line, server_line)  &#x21d2; Array&lt;GameObj&gt;<sup>?</sup> </a>
+    
+
+    
+  </span>
+  
+  
+  
+  
+  
+  
+  
+
+  
+    <span class="summary_desc"><div class='inline'><p>The linked players of a Saga-identity room players component, as XMLParser registered them in GameObj.pcs.</p></div></span>
+  
+</li>
+
+      
+        <li class="public ">
+  <span class="summary_signature">
+    
       <a href="#match_line-class_method" title="match_line (class method)">.<strong>match_line</strong>(line)  &#x21d2; String </a>
     
 
@@ -581,6 +675,72 @@ from a shutdown announcement. nil when no shutdown is pending.</p>
 </li>
 
       
+        <li class="public ">
+  <span class="summary_signature">
+    
+      <a href="#update_room_objs-class_method" title="update_room_objs (class method)">.<strong>update_room_objs</strong>(objs)  &#x21d2; void </a>
+    
+
+    
+  </span>
+  
+  
+  
+  
+  
+  
+  
+
+  
+    <span class="summary_desc"><div class='inline'><p>Sets DRRoom.npcs, DRRoom.dead_npcs, DRRoom.room_objs and UserVars.npcs from a room object list (&quot;You also see ...&quot;).</p></div></span>
+  
+</li>
+
+      
+        <li class="public ">
+  <span class="summary_signature">
+    
+      <a href="#without_room_obj_status-class_method" title="without_room_obj_status (class method)">.<strong>without_room_obj_status</strong>(list)  &#x21d2; String </a>
+    
+
+    
+  </span>
+  
+  
+  
+  
+  
+  
+  
+
+  
+    <span class="summary_desc"><div class='inline'><p><code>list</code> with every creature status removed, for comparing lists.</p></div></span>
+  
+</li>
+
+      
+        <li class="public ">
+  <span class="summary_signature">
+    
+      <a href="#worn_stream_linked%3F-class_method" title="worn_stream_linked? (class method)">.<strong>worn_stream_linked?</strong>  &#x21d2; Boolean </a>
+    
+
+    
+  </span>
+  
+  
+  
+  
+  
+  
+  
+
+  
+    <span class="summary_desc"><div class='inline'><p>Whether this session's worn list comes from the linked worn-items stream: the parser has seen a linked item (<a exist=...>).</p></div></span>
+  
+</li>
+
+      
     </ul>
     
   
@@ -592,7 +752,87 @@ from a shutdown announcement. nil when no shutdown is pending.</p>
 
     
       <div class="method_details first">
-  <h3 class="signature first" id="check_events-class_method">
+  <h3 class="signature first" id="apply_room_objs-class_method">
+  
+    .<strong>apply_room_objs</strong>(objs)  &#x21d2; <tt>void</tt> 
+  
+
+  
+
+  
+</h3><div class="docstring">
+  <div class="discussion">
+    <p class="note returns_void">This method returns an undefined value.</p><p>Applies a room objs component and records whether it was cut short.</p>
+<p>When a room holds too much, the game ends the room objs component with
+&quot;and some other stuff.&quot; and leaves out everything after that. The full
+list is still sent in the main stream, in the room view that follows the
+roomName line on entry and on LOOK:</p>
+<pre class="code ruby"><code class="ruby">&lt;style id=&quot;&quot;/&gt;  You also see a, b, c, d and e.
+</code></pre>
+<p>(with LOOK under room descriptions, the description comes first in a
+roomDesc preset on the same line). The component's text before the
+marker is therefore kept so <span class='object_link'><a href="#full_room_listing-class_method" title="Lich::DragonRealms::DRParser.full_room_listing (method)">full_room_listing</a></span> can recognise that
+view and rebuild the room from it.</p>
+<p>The game also resends the component, still cut, whenever something in
+the room changes, and no room view follows. Such a refresh is applied
+as sent, so an object listed after the cut drops out of DRRoom until
+the next room view (a LOOK or the next move). It is not merged with the
+room's last full list: the change that caused the refresh may be after
+the cut (a creature leaving, a ship pulling out), and a merge would keep
+listing what has gone, with nothing to show the list is stale. What a
+cut component lists is real, and its trailing &quot;other stuff&quot; entry tells
+a script the list is incomplete.</p>
+<p>A complete or empty component clears the cut record, so a complete room
+never reparses main-stream text.</p>
+
+  </div>
+</div>
+<div class="tags">
+  <p class="tag_title">Parameters:</p>
+<ul class="param">
+  
+    <li>
+      
+        <span class='name'>objs</span>
+      
+      
+        <span class='type'>(<tt><span class='object_link'><a href="../../String.html" title="String (class)">String</a></span></tt>)</span>
+      
+      
+      
+        &mdash;
+        <div class='inline'><p>the component's text, as <span class='object_link'><a href="#match_line-class_method" title="Lich::DragonRealms::DRParser.match_line (method)">match_line</a></span> leaves it</p></div>
+      
+    </li>
+  
+</ul>
+
+
+</div><table class="source_code">
+  <tr>
+    <td>
+      <pre class="lines">
+
+
+796
+797
+798
+799</pre>
+    </td>
+    <td>
+      <pre class="code"><span class="info file"># File 'documented/dragonrealms/drinfomon/drparser.rb', line 796</span>
+
+<span class='kw'>def</span> <span class='kw'>self</span><span class='period'>.</span><span class='id identifier rubyid_apply_room_objs'>apply_room_objs</span><span class='lparen'>(</span><span class='id identifier rubyid_objs'>objs</span><span class='rparen'>)</span>
+  <span class='id identifier rubyid_update_room_objs'>update_room_objs</span><span class='lparen'>(</span><span class='id identifier rubyid_objs'>objs</span><span class='rparen'>)</span>
+  <span class='cvar'>@@room_objs_cut</span> <span class='op'>=</span> <span class='const'><span class='object_link'><a href="DRParser/Pattern.html" title="Lich::DragonRealms::DRParser::Pattern (module)">Pattern</a></span></span><span class='op'>::</span><span class='const'><span class='object_link'><a href="DRParser/Pattern.html#RoomObjsCut-constant" title="Lich::DragonRealms::DRParser::Pattern::RoomObjsCut (constant)">RoomObjsCut</a></span></span><span class='period'>.</span><span class='id identifier rubyid_match?'>match?</span><span class='lparen'>(</span><span class='id identifier rubyid_objs'>objs</span><span class='rparen'>)</span> <span class='op'>?</span> <span class='id identifier rubyid_objs'>objs</span><span class='period'>.</span><span class='id identifier rubyid_sub'>sub</span><span class='lparen'>(</span><span class='const'><span class='object_link'><a href="DRParser/Pattern.html" title="Lich::DragonRealms::DRParser::Pattern (module)">Pattern</a></span></span><span class='op'>::</span><span class='const'><span class='object_link'><a href="DRParser/Pattern.html#RoomObjsCut-constant" title="Lich::DragonRealms::DRParser::Pattern::RoomObjsCut (constant)">RoomObjsCut</a></span></span><span class='comma'>,</span> <span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_end'>&#39;</span></span><span class='rparen'>)</span> <span class='op'>:</span> <span class='kw'>nil</span>
+<span class='kw'>end</span></pre>
+    </td>
+  </tr>
+</table>
+</div>
+    
+      <div class="method_details ">
+  <h3 class="signature " id="check_events-class_method">
   
     .<strong>check_events</strong>(server_string)  &#x21d2; <tt><span class='object_link'><a href="../../String.html" title="String (class)">String</a></span></tt> 
   
@@ -650,20 +890,20 @@ Updates Flags.flags hash when a pattern matches.</p>
       <pre class="lines">
 
 
-188
-189
-190
-191
-192
-193
-194
-195
-196
-197
-198</pre>
+254
+255
+256
+257
+258
+259
+260
+261
+262
+263
+264</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'documented/dragonrealms/drinfomon/drparser.rb', line 188</span>
+      <pre class="code"><span class="info file"># File 'documented/dragonrealms/drinfomon/drparser.rb', line 254</span>
 
 <span class='kw'>def</span> <span class='kw'>self</span><span class='period'>.</span><span class='id identifier rubyid_check_events'>check_events</span><span class='lparen'>(</span><span class='id identifier rubyid_server_string'>server_string</span><span class='rparen'>)</span>
   <span class='const'><span class='object_link'><a href="Flags.html" title="Lich::DragonRealms::Flags (class)">Flags</a></span></span><span class='period'>.</span><span class='id identifier rubyid_matchers'><span class='object_link'><a href="Flags.html#matchers-class_method" title="Lich::DragonRealms::Flags.matchers (method)">matchers</a></span></span><span class='period'>.</span><span class='id identifier rubyid_each'>each</span> <span class='kw'>do</span> <span class='op'>|</span><span class='id identifier rubyid_key'>key</span><span class='comma'>,</span> <span class='id identifier rubyid_regexes'>regexes</span><span class='op'>|</span>
@@ -740,53 +980,53 @@ Called for each line when @@parsing_exp_mods_output is true.</p>
       <pre class="lines">
 
 
-431
-432
-433
-434
-435
-436
-437
-438
-439
-440
-441
-442
-443
-444
-445
-446
-447
-448
-449
-450
-451
-452
-453
-454
-455
-456
-457
-458
-459
-460
-461
-462
-463
-464
-465
-466
-467
-468
-469
-470
-471
-472
-473
-474</pre>
+527
+528
+529
+530
+531
+532
+533
+534
+535
+536
+537
+538
+539
+540
+541
+542
+543
+544
+545
+546
+547
+548
+549
+550
+551
+552
+553
+554
+555
+556
+557
+558
+559
+560
+561
+562
+563
+564
+565
+566
+567
+568
+569
+570</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'documented/dragonrealms/drinfomon/drparser.rb', line 431</span>
+      <pre class="code"><span class="info file"># File 'documented/dragonrealms/drinfomon/drparser.rb', line 527</span>
 
 <span class='kw'>def</span> <span class='kw'>self</span><span class='period'>.</span><span class='id identifier rubyid_check_exp_mods'>check_exp_mods</span><span class='lparen'>(</span><span class='id identifier rubyid_server_string'>server_string</span><span class='rparen'>)</span>
   <span class='comment'># This method parses the output from `exp mods` command
@@ -884,15 +1124,15 @@ no number) means shutdown is now.</p>
       <pre class="lines">
 
 
-208
-209
-210
-211
-212
-213</pre>
+274
+275
+276
+277
+278
+279</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'documented/dragonrealms/drinfomon/drparser.rb', line 208</span>
+      <pre class="code"><span class="info file"># File 'documented/dragonrealms/drinfomon/drparser.rb', line 274</span>
 
 <span class='kw'>def</span> <span class='kw'>self</span><span class='period'>.</span><span class='id identifier rubyid_check_game_shutdown'>check_game_shutdown</span><span class='lparen'>(</span><span class='id identifier rubyid_line'>line</span><span class='rparen'>)</span>
   <span class='kw'>return</span> <span class='kw'>unless</span> <span class='lparen'>(</span><span class='id identifier rubyid_match'><span class='object_link'><a href="../../top-level-namespace.html#match-instance_method" title="#match (method)">match</a></span></span> <span class='op'>=</span> <span class='id identifier rubyid_line'>line</span><span class='period'>.</span><span class='id identifier rubyid_match'>match</span><span class='lparen'>(</span><span class='const'><span class='object_link'><a href="DRParser/Pattern.html" title="Lich::DragonRealms::DRParser::Pattern (module)">Pattern</a></span></span><span class='op'>::</span><span class='const'><span class='object_link'><a href="DRParser/Pattern.html#GameShutdown-constant" title="Lich::DragonRealms::DRParser::Pattern::GameShutdown (constant)">GameShutdown</a></span></span><span class='rparen'>)</span><span class='rparen'>)</span>
@@ -964,50 +1204,50 @@ Populates DRSpells.known_spells (abilities) and DRSpells.known_feats (masteries)
       <pre class="lines">
 
 
-583
-584
-585
-586
-587
-588
-589
-590
-591
-592
-593
-594
-595
-596
-597
-598
-599
-600
-601
-602
-603
-604
-605
-606
-607
-608
-609
-610
-611
-612
-613
-614
-615
-616
-617
-618
-619
-620
-621
-622
-623</pre>
+679
+680
+681
+682
+683
+684
+685
+686
+687
+688
+689
+690
+691
+692
+693
+694
+695
+696
+697
+698
+699
+700
+701
+702
+703
+704
+705
+706
+707
+708
+709
+710
+711
+712
+713
+714
+715
+716
+717
+718
+719</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'documented/dragonrealms/drinfomon/drparser.rb', line 583</span>
+      <pre class="code"><span class="info file"># File 'documented/dragonrealms/drinfomon/drparser.rb', line 679</span>
 
 <span class='kw'>def</span> <span class='kw'>self</span><span class='period'>.</span><span class='id identifier rubyid_check_known_barbarian_abilities'>check_known_barbarian_abilities</span><span class='lparen'>(</span><span class='id identifier rubyid_server_string'>server_string</span><span class='rparen'>)</span>
   <span class='comment'># This method parses the output from `ability` command for Barbarians
@@ -1115,106 +1355,106 @@ Handles both column-formatted and non-column output formats.</p>
       <pre class="lines">
 
 
-481
-482
-483
-484
-485
-486
-487
-488
-489
-490
-491
-492
-493
-494
-495
-496
-497
-498
-499
-500
-501
-502
-503
-504
-505
-506
-507
-508
-509
-510
-511
-512
-513
-514
-515
-516
-517
-518
-519
-520
-521
-522
-523
-524
-525
-526
-527
-528
-529
-530
-531
-532
-533
-534
-535
-536
-537
-538
-539
-540
-541
-542
-543
-544
-545
-546
-547
-548
-549
-550
-551
-552
-553
-554
-555
-556
-557
-558
-559
-560
-561
-562
-563
-564
-565
-566
-567
-568
-569
-570
-571
-572
-573
-574
-575
-576
-577</pre>
+577
+578
+579
+580
+581
+582
+583
+584
+585
+586
+587
+588
+589
+590
+591
+592
+593
+594
+595
+596
+597
+598
+599
+600
+601
+602
+603
+604
+605
+606
+607
+608
+609
+610
+611
+612
+613
+614
+615
+616
+617
+618
+619
+620
+621
+622
+623
+624
+625
+626
+627
+628
+629
+630
+631
+632
+633
+634
+635
+636
+637
+638
+639
+640
+641
+642
+643
+644
+645
+646
+647
+648
+649
+650
+651
+652
+653
+654
+655
+656
+657
+658
+659
+660
+661
+662
+663
+664
+665
+666
+667
+668
+669
+670
+671
+672
+673</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'documented/dragonrealms/drinfomon/drparser.rb', line 481</span>
+      <pre class="code"><span class="info file"># File 'documented/dragonrealms/drinfomon/drparser.rb', line 577</span>
 
 <span class='kw'>def</span> <span class='kw'>self</span><span class='period'>.</span><span class='id identifier rubyid_check_known_spells'>check_known_spells</span><span class='lparen'>(</span><span class='id identifier rubyid_server_string'>server_string</span><span class='rparen'>)</span>
   <span class='comment'># This method parses the output from `spells` command for magic users
@@ -1377,37 +1617,37 @@ Populates DRSpells.known_spells with known khri abilities.</p>
       <pre class="lines">
 
 
-629
-630
-631
-632
-633
-634
-635
-636
-637
-638
-639
-640
-641
-642
-643
-644
-645
-646
-647
-648
-649
-650
-651
-652
-653
-654
-655
-656</pre>
+725
+726
+727
+728
+729
+730
+731
+732
+733
+734
+735
+736
+737
+738
+739
+740
+741
+742
+743
+744
+745
+746
+747
+748
+749
+750
+751
+752</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'documented/dragonrealms/drinfomon/drparser.rb', line 629</span>
+      <pre class="code"><span class="info file"># File 'documented/dragonrealms/drinfomon/drparser.rb', line 725</span>
 
 <span class='kw'>def</span> <span class='kw'>self</span><span class='period'>.</span><span class='id identifier rubyid_check_known_thief_khri'>check_known_thief_khri</span><span class='lparen'>(</span><span class='id identifier rubyid_server_string'>server_string</span><span class='rparen'>)</span>
   <span class='comment'># This method parses the output from `ability` command for Thieves
@@ -1436,6 +1676,223 @@ Populates DRSpells.known_spells with known khri abilities.</p>
     <span class='const'><span class='object_link'><a href="DRSpells.html" title="Lich::DragonRealms::DRSpells (module)">DRSpells</a></span></span><span class='period'>.</span><span class='id identifier rubyid_grabbing_known_khri'><span class='object_link'><a href="DRSpells.html#grabbing_known_khri-class_method" title="Lich::DragonRealms::DRSpells.grabbing_known_khri (method)">grabbing_known_khri</a></span></span> <span class='op'>=</span> <span class='kw'>false</span>
   <span class='kw'>end</span>
   <span class='id identifier rubyid_server_string'>server_string</span>
+<span class='kw'>end</span></pre>
+    </td>
+  </tr>
+</table>
+</div>
+    
+      <div class="method_details ">
+  <h3 class="signature " id="full_room_listing-class_method">
+  
+    .<strong>full_room_listing</strong>(line)  &#x21d2; <tt><span class='object_link'><a href="../../String.html" title="String (class)">String</a></span></tt><sup>?</sup> 
+  
+
+  
+
+  
+</h3><div class="docstring">
+  <div class="discussion">
+    <p>The full room object list from a main-stream room view, when the last
+room objs component was cut short and <code>line</code> is that same room's view.</p>
+<p>A line is the same room's view only if a &quot;You also see&quot; list in it
+starts with the cut component's whole text (every object up to the cut,
+in order) followed by another object. Creature statuses are ignored in
+the comparison: the view may word them differently (&quot;(dead)&quot; for
+&quot;which appears dead&quot;). Another room's view, a container listing or an
+unrelated &quot;You also see&quot; line does not match, so it can never overwrite
+DRRoom. The record is cleared only by the next complete room objs
+component (or a <nav>), not at the prompt, so a later LOOK in the same
+room still repairs the list.</p>
+
+  </div>
+</div>
+<div class="tags">
+  <p class="tag_title">Parameters:</p>
+<ul class="param">
+  
+    <li>
+      
+        <span class='name'>line</span>
+      
+      
+        <span class='type'>(<tt><span class='object_link'><a href="../../String.html" title="String (class)">String</a></span></tt>)</span>
+      
+      
+      
+        &mdash;
+        <div class='inline'><p>a server line, as <span class='object_link'><a href="#match_line-class_method" title="Lich::DragonRealms::DRParser.match_line (method)">match_line</a></span> leaves it</p></div>
+      
+    </li>
+  
+</ul>
+
+<p class="tag_title">Returns:</p>
+<ul class="return">
+  
+    <li>
+      
+      
+        <span class='type'>(<tt><span class='object_link'><a href="../../String.html" title="String (class)">String</a></span></tt>, <tt>nil</tt>)</span>
+      
+      
+      
+        &mdash;
+        <div class='inline'><p>&quot;You also see ...&quot; through the end of the line, or
+nil when there is no cut component or <code>line</code> is not its room view</p></div>
+      
+    </li>
+  
+</ul>
+
+</div><table class="source_code">
+  <tr>
+    <td>
+      <pre class="lines">
+
+
+824
+825
+826
+827
+828
+829
+830
+831
+832
+833
+834
+835
+836</pre>
+    </td>
+    <td>
+      <pre class="code"><span class="info file"># File 'documented/dragonrealms/drinfomon/drparser.rb', line 824</span>
+
+<span class='kw'>def</span> <span class='kw'>self</span><span class='period'>.</span><span class='id identifier rubyid_full_room_listing'>full_room_listing</span><span class='lparen'>(</span><span class='id identifier rubyid_line'>line</span><span class='rparen'>)</span>
+  <span class='id identifier rubyid_cut'>cut</span> <span class='op'>=</span> <span class='cvar'>@@room_objs_cut</span>
+  <span class='kw'>return</span> <span class='kw'>nil</span> <span class='kw'>unless</span> <span class='id identifier rubyid_cut'>cut</span>
+
+  <span class='id identifier rubyid_cut'>cut</span> <span class='op'>=</span> <span class='id identifier rubyid_without_room_obj_status'>without_room_obj_status</span><span class='lparen'>(</span><span class='id identifier rubyid_cut'>cut</span><span class='period'>.</span><span class='id identifier rubyid_lstrip'>lstrip</span><span class='rparen'>)</span>
+  <span class='id identifier rubyid_start'>start</span> <span class='op'>=</span> <span class='op'>-</span><span class='int'>1</span>
+  <span class='kw'>while</span> <span class='lparen'>(</span><span class='id identifier rubyid_start'>start</span> <span class='op'>=</span> <span class='id identifier rubyid_line'>line</span><span class='period'>.</span><span class='id identifier rubyid_index'>index</span><span class='lparen'>(</span><span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_content'>You also see </span><span class='tstring_end'>&#39;</span></span><span class='comma'>,</span> <span class='id identifier rubyid_start'>start</span> <span class='op'>+</span> <span class='int'>1</span><span class='rparen'>)</span><span class='rparen'>)</span>
+    <span class='id identifier rubyid_listing'>listing</span> <span class='op'>=</span> <span class='id identifier rubyid_line'>line</span><span class='lbracket'>[</span><span class='id identifier rubyid_start'>start</span><span class='op'>..</span><span class='rbracket'>]</span><span class='period'>.</span><span class='id identifier rubyid_rstrip'>rstrip</span>
+    <span class='id identifier rubyid_text'>text</span> <span class='op'>=</span> <span class='id identifier rubyid_without_room_obj_status'>without_room_obj_status</span><span class='lparen'>(</span><span class='id identifier rubyid_listing'>listing</span><span class='rparen'>)</span>
+    <span class='kw'>return</span> <span class='id identifier rubyid_listing'>listing</span> <span class='kw'>if</span> <span class='id identifier rubyid_text'>text</span><span class='period'>.</span><span class='id identifier rubyid_start_with?'>start_with?</span><span class='lparen'>(</span><span class='id identifier rubyid_cut'>cut</span><span class='rparen'>)</span> <span class='op'>&amp;&amp;</span> <span class='const'><span class='object_link'><a href="DRParser/Pattern.html" title="Lich::DragonRealms::DRParser::Pattern (module)">Pattern</a></span></span><span class='op'>::</span><span class='const'><span class='object_link'><a href="DRParser/Pattern.html#RoomObjsContinued-constant" title="Lich::DragonRealms::DRParser::Pattern::RoomObjsContinued (constant)">RoomObjsContinued</a></span></span><span class='period'>.</span><span class='id identifier rubyid_match?'>match?</span><span class='lparen'>(</span><span class='id identifier rubyid_text'>text</span><span class='lbracket'>[</span><span class='id identifier rubyid_cut'>cut</span><span class='period'>.</span><span class='id identifier rubyid_length'>length</span><span class='op'>..</span><span class='rbracket'>]</span><span class='rparen'>)</span>
+  <span class='kw'>end</span>
+  <span class='kw'>nil</span>
+<span class='kw'>end</span></pre>
+    </td>
+  </tr>
+</table>
+</div>
+    
+      <div class="method_details ">
+  <h3 class="signature " id="linked_room_pcs-class_method">
+  
+    .<strong>linked_room_pcs</strong>(line, server_line)  &#x21d2; <tt>Array&lt;GameObj&gt;</tt><sup>?</sup> 
+  
+
+  
+
+  
+</h3><div class="docstring">
+  <div class="discussion">
+    <p>The linked players of a Saga-identity room players component, as
+XMLParser registered them in GameObj.pcs.</p>
+<p>Games#process_xml_data runs Ox.sax_parse(XMLData, ...) on the server
+string before DRParser.parse, and XMLParser commits the room players
+list when the component closes, so GameObj.pcs already holds this list,
+with each noun read from its link. Post strings are free text (&quot;whose
+form wavers within a roiling cloud of grey smoke&quot;, &quot;who is coated in soot
+and wrapped in ash&quot;), so the text split cannot find a name or a boundary
+reliably; the links can.</p>
+<p>GameObj.pcs is used only when it is this list: the line carried links,
+every pc has a player id, and their count equals the player links on
+the server line. Otherwise this returns nil and the caller splits the
+text as before (the legacy stream, or a list XMLParser did not take whole).</p>
+
+  </div>
+</div>
+<div class="tags">
+  <p class="tag_title">Parameters:</p>
+<ul class="param">
+  
+    <li>
+      
+        <span class='name'>line</span>
+      
+      
+        <span class='type'>(<tt><span class='object_link'><a href="../../String.html" title="String (class)">String</a></span></tt>)</span>
+      
+      
+      
+        &mdash;
+        <div class='inline'><p>the line from <span class='object_link'><a href="#match_line-class_method" title="Lich::DragonRealms::DRParser.match_line (method)">match_line</a></span></p></div>
+      
+    </li>
+  
+    <li>
+      
+        <span class='name'>server_line</span>
+      
+      
+        <span class='type'>(<tt><span class='object_link'><a href="../../String.html" title="String (class)">String</a></span></tt>)</span>
+      
+      
+      
+        &mdash;
+        <div class='inline'><p>the server string it came from</p></div>
+      
+    </li>
+  
+</ul>
+
+<p class="tag_title">Returns:</p>
+<ul class="return">
+  
+    <li>
+      
+      
+        <span class='type'>(<tt>Array&lt;GameObj&gt;</tt>, <tt>nil</tt>)</span>
+      
+      
+      
+        &mdash;
+        <div class='inline'><p>the players in list order, or nil</p></div>
+      
+    </li>
+  
+</ul>
+
+</div><table class="source_code">
+  <tr>
+    <td>
+      <pre class="lines">
+
+
+239
+240
+241
+242
+243
+244
+245
+246
+247
+248</pre>
+    </td>
+    <td>
+      <pre class="code"><span class="info file"># File 'documented/dragonrealms/drinfomon/drparser.rb', line 239</span>
+
+<span class='kw'>def</span> <span class='kw'>self</span><span class='period'>.</span><span class='id identifier rubyid_linked_room_pcs'>linked_room_pcs</span><span class='lparen'>(</span><span class='id identifier rubyid_line'>line</span><span class='comma'>,</span> <span class='id identifier rubyid_server_line'>server_line</span><span class='rparen'>)</span>
+  <span class='kw'>return</span> <span class='kw'>nil</span> <span class='kw'>if</span> <span class='id identifier rubyid_line'>line</span><span class='period'>.</span><span class='id identifier rubyid_equal?'>equal?</span><span class='lparen'>(</span><span class='id identifier rubyid_server_line'>server_line</span><span class='rparen'>)</span>
+
+  <span class='id identifier rubyid_pcs'>pcs</span> <span class='op'>=</span> <span class='const'>GameObj</span><span class='period'>.</span><span class='id identifier rubyid_pcs'>pcs</span>
+  <span class='kw'>return</span> <span class='kw'>nil</span> <span class='kw'>if</span> <span class='id identifier rubyid_pcs'>pcs</span><span class='period'>.</span><span class='id identifier rubyid_nil?'>nil?</span> <span class='op'>||</span> <span class='id identifier rubyid_pcs'>pcs</span><span class='period'>.</span><span class='id identifier rubyid_empty?'>empty?</span>
+  <span class='kw'>return</span> <span class='kw'>nil</span> <span class='kw'>unless</span> <span class='id identifier rubyid_pcs'>pcs</span><span class='period'>.</span><span class='id identifier rubyid_all?'>all?</span> <span class='lbrace'>{</span> <span class='op'>|</span><span class='id identifier rubyid_pc'>pc</span><span class='op'>|</span> <span class='id identifier rubyid_pc'>pc</span><span class='period'>.</span><span class='id identifier rubyid_id'>id</span><span class='period'>.</span><span class='id identifier rubyid_to_s'>to_s</span><span class='period'>.</span><span class='id identifier rubyid_start_with?'>start_with?</span><span class='lparen'>(</span><span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_content'>-</span><span class='tstring_end'>&#39;</span></span><span class='rparen'>)</span> <span class='rbrace'>}</span>
+  <span class='kw'>return</span> <span class='kw'>nil</span> <span class='kw'>unless</span> <span class='id identifier rubyid_server_line'>server_line</span><span class='period'>.</span><span class='id identifier rubyid_scan'>scan</span><span class='lparen'>(</span><span class='const'><span class='object_link'><a href="DRParser/Pattern.html" title="Lich::DragonRealms::DRParser::Pattern (module)">Pattern</a></span></span><span class='op'>::</span><span class='const'><span class='object_link'><a href="DRParser/Pattern.html#PlayerLinkOpen-constant" title="Lich::DragonRealms::DRParser::Pattern::PlayerLinkOpen (constant)">PlayerLinkOpen</a></span></span><span class='rparen'>)</span><span class='period'>.</span><span class='id identifier rubyid_size'>size</span> <span class='op'>==</span> <span class='id identifier rubyid_pcs'>pcs</span><span class='period'>.</span><span class='id identifier rubyid_size'>size</span>
+
+  <span class='id identifier rubyid_pcs'>pcs</span>
 <span class='kw'>end</span></pre>
     </td>
   </tr>
@@ -1500,14 +1957,14 @@ object.</p>
       <pre class="lines">
 
 
-178
-179
-180
-181
-182</pre>
+214
+215
+216
+217
+218</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'documented/dragonrealms/drinfomon/drparser.rb', line 178</span>
+      <pre class="code"><span class="info file"># File 'documented/dragonrealms/drinfomon/drparser.rb', line 214</span>
 
 <span class='kw'>def</span> <span class='kw'>self</span><span class='period'>.</span><span class='id identifier rubyid_match_line'>match_line</span><span class='lparen'>(</span><span class='id identifier rubyid_line'>line</span><span class='rparen'>)</span>
   <span class='kw'>return</span> <span class='id identifier rubyid_line'>line</span> <span class='kw'>unless</span> <span class='id identifier rubyid_line'>line</span><span class='period'>.</span><span class='id identifier rubyid_include?'>include?</span><span class='lparen'>(</span><span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_content'>&lt;/a&gt;</span><span class='tstring_end'>&#39;</span></span><span class='rparen'>)</span> <span class='op'>||</span> <span class='id identifier rubyid_line'>line</span><span class='period'>.</span><span class='id identifier rubyid_include?'>include?</span><span class='lparen'>(</span><span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_content'>&lt;pushBold/&gt;&lt;pushBold/&gt;</span><span class='tstring_end'>&#39;</span></span><span class='rparen'>)</span>
@@ -1564,186 +2021,6 @@ exp display rewrites <code>server_line</code> itself (it is what reaches the cli
       <pre class="lines">
 
 
-664
-665
-666
-667
-668
-669
-670
-671
-672
-673
-674
-675
-676
-677
-678
-679
-680
-681
-682
-683
-684
-685
-686
-687
-688
-689
-690
-691
-692
-693
-694
-695
-696
-697
-698
-699
-700
-701
-702
-703
-704
-705
-706
-707
-708
-709
-710
-711
-712
-713
-714
-715
-716
-717
-718
-719
-720
-721
-722
-723
-724
-725
-726
-727
-728
-729
-730
-731
-732
-733
-734
-735
-736
-737
-738
-739
-740
-741
-742
-743
-744
-745
-746
-747
-748
-749
-750
-751
-752
-753
-754
-755
-756
-757
-758
-759
-760
-761
-762
-763
-764
-765
-766
-767
-768
-769
-770
-771
-772
-773
-774
-775
-776
-777
-778
-779
-780
-781
-782
-783
-784
-785
-786
-787
-788
-789
-790
-791
-792
-793
-794
-795
-796
-797
-798
-799
-800
-801
-802
-803
-804
-805
-806
-807
-808
-809
-810
-811
-812
-813
-814
-815
-816
-817
-818
-819
-820
-821
-822
-823
-824
-825
-826
-827
-828
-829
-830
-831
-832
-833
-834
-835
-836
-837
-838
-839
-840
-841
-842
-843
 844
 845
 846
@@ -1753,22 +2030,221 @@ exp display rewrites <code>server_line</code> itself (it is what reaches the cli
 850
 851
 852
-853</pre>
+853
+854
+855
+856
+857
+858
+859
+860
+861
+862
+863
+864
+865
+866
+867
+868
+869
+870
+871
+872
+873
+874
+875
+876
+877
+878
+879
+880
+881
+882
+883
+884
+885
+886
+887
+888
+889
+890
+891
+892
+893
+894
+895
+896
+897
+898
+899
+900
+901
+902
+903
+904
+905
+906
+907
+908
+909
+910
+911
+912
+913
+914
+915
+916
+917
+918
+919
+920
+921
+922
+923
+924
+925
+926
+927
+928
+929
+930
+931
+932
+933
+934
+935
+936
+937
+938
+939
+940
+941
+942
+943
+944
+945
+946
+947
+948
+949
+950
+951
+952
+953
+954
+955
+956
+957
+958
+959
+960
+961
+962
+963
+964
+965
+966
+967
+968
+969
+970
+971
+972
+973
+974
+975
+976
+977
+978
+979
+980
+981
+982
+983
+984
+985
+986
+987
+988
+989
+990
+991
+992
+993
+994
+995
+996
+997
+998
+999
+1000
+1001
+1002
+1003
+1004
+1005
+1006
+1007
+1008
+1009
+1010
+1011
+1012
+1013
+1014
+1015
+1016
+1017
+1018
+1019
+1020
+1021
+1022
+1023
+1024
+1025
+1026
+1027
+1028
+1029
+1030
+1031
+1032
+1033
+1034
+1035
+1036
+1037
+1038
+1039
+1040
+1041
+1042
+1043
+1044
+1045
+1046
+1047</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'documented/dragonrealms/drinfomon/drparser.rb', line 664</span>
+      <pre class="code"><span class="info file"># File 'documented/dragonrealms/drinfomon/drparser.rb', line 844</span>
 
 <span class='kw'>def</span> <span class='kw'>self</span><span class='period'>.</span><span class='id identifier rubyid_parse'>parse</span><span class='lparen'>(</span><span class='id identifier rubyid_server_line'>server_line</span><span class='rparen'>)</span>
   <span class='id identifier rubyid_line'>line</span> <span class='op'>=</span> <span class='id identifier rubyid_match_line'>match_line</span><span class='lparen'>(</span><span class='id identifier rubyid_server_line'>server_line</span><span class='rparen'>)</span>
   <span class='id identifier rubyid_check_events'>check_events</span><span class='lparen'>(</span><span class='id identifier rubyid_line'>line</span><span class='rparen'>)</span>
   <span class='kw'>begin</span>
     <span class='id identifier rubyid_check_game_shutdown'>check_game_shutdown</span><span class='lparen'>(</span><span class='id identifier rubyid_line'>line</span><span class='rparen'>)</span>
+    <span class='comment'># A move starts a new room; its own room objs component follows.
+</span>    <span class='cvar'>@@room_objs_cut</span> <span class='op'>=</span> <span class='kw'>nil</span> <span class='kw'>if</span> <span class='cvar'>@@room_objs_cut</span> <span class='op'>&amp;&amp;</span> <span class='const'><span class='object_link'><a href="DRParser/Pattern.html" title="Lich::DragonRealms::DRParser::Pattern (module)">Pattern</a></span></span><span class='op'>::</span><span class='const'><span class='object_link'><a href="DRParser/Pattern.html#Nav-constant" title="Lich::DragonRealms::DRParser::Pattern::Nav (constant)">Nav</a></span></span><span class='period'>.</span><span class='id identifier rubyid_match?'>match?</span><span class='lparen'>(</span><span class='id identifier rubyid_line'>line</span><span class='rparen'>)</span>
     <span class='kw'>if</span> <span class='const'><span class='object_link'><a href="DRParser/Pattern.html" title="Lich::DragonRealms::DRParser::Pattern (module)">Pattern</a></span></span><span class='op'>::</span><span class='const'><span class='object_link'><a href="DRParser/Pattern.html#InventoryListStart-constant" title="Lich::DragonRealms::DRParser::Pattern::InventoryListStart (constant)">InventoryListStart</a></span></span><span class='period'>.</span><span class='id identifier rubyid_match?'>match?</span><span class='lparen'>(</span><span class='id identifier rubyid_line'>line</span><span class='rparen'>)</span>
-      <span class='comment'># COMPLETE inventory (INV LIST): stage a full replacement and publish
-</span>      <span class='comment'># it only on the clean terminator (see populate_inventory_get). The
-</span>      <span class='comment'># live model stays visible until then, so an interrupted listing keeps
-</span>      <span class='comment'># the previous inventory instead of wiping it.
-</span>      <span class='const'>GameObj</span><span class='period'>.</span><span class='id identifier rubyid_begin_inv'>begin_inv</span>
+      <span class='comment'># COMPLETE inventory (INV LIST): stage a full replacement of the
+</span>      <span class='comment'># container contents and publish it only on the clean terminator (see
+</span>      <span class='comment'># populate_inventory_get). The live model stays visible until then, so
+</span>      <span class='comment'># an interrupted listing keeps the previous contents instead of wiping
+</span>      <span class='comment'># them. The worn list is staged too only on the legacy stream; the
+</span>      <span class='comment'># linked worn-items stream owns it otherwise.
+</span>      <span class='cvar'>@@inventory_writes_worn</span> <span class='op'>=</span> <span class='op'>!</span><span class='id identifier rubyid_worn_stream_linked?'>worn_stream_linked?</span>
+      <span class='const'>GameObj</span><span class='period'>.</span><span class='id identifier rubyid_begin_inv'>begin_inv</span> <span class='kw'>if</span> <span class='cvar'>@@inventory_writes_worn</span>
       <span class='const'>GameObj</span><span class='period'>.</span><span class='id identifier rubyid_begin_all_containers'>begin_all_containers</span>
       <span class='cvar'>@@parsing_inventory_get</span> <span class='op'>=</span> <span class='kw'>true</span>
       <span class='cvar'>@@inventory_partial</span> <span class='op'>=</span> <span class='kw'>false</span>
@@ -1776,7 +2252,8 @@ exp display rewrites <code>server_line</code> itself (it is what reaches the cli
       <span class='comment'># PARTIAL inventory (INV SEARCH &lt;word&gt; / INV &lt;category&gt; full): only
 </span>      <span class='comment'># matching items are listed, so upsert them and leave the rest of the
 </span>      <span class='comment'># GameObj model intact -- no clear.
-</span>      <span class='cvar'>@@parsing_inventory_get</span> <span class='op'>=</span> <span class='kw'>true</span>
+</span>      <span class='cvar'>@@inventory_writes_worn</span> <span class='op'>=</span> <span class='op'>!</span><span class='id identifier rubyid_worn_stream_linked?'>worn_stream_linked?</span>
+      <span class='cvar'>@@parsing_inventory_get</span> <span class='op'>=</span> <span class='kw'>true</span>
       <span class='cvar'>@@inventory_partial</span> <span class='op'>=</span> <span class='kw'>true</span>
     <span class='kw'>elsif</span> <span class='lparen'>(</span><span class='id identifier rubyid_match'><span class='object_link'><a href="../../top-level-namespace.html#match-instance_method" title="#match (method)">match</a></span></span> <span class='op'>=</span> <span class='id identifier rubyid_line'>line</span><span class='period'>.</span><span class='id identifier rubyid_match'>match</span><span class='lparen'>(</span><span class='const'><span class='object_link'><a href="DRParser/Pattern.html" title="Lich::DragonRealms::DRParser::Pattern (module)">Pattern</a></span></span><span class='op'>::</span><span class='const'><span class='object_link'><a href="DRParser/Pattern.html#GenderAgeCircle-constant" title="Lich::DragonRealms::DRParser::Pattern::GenderAgeCircle (constant)">GenderAgeCircle</a></span></span><span class='rparen'>)</span><span class='rparen'>)</span>
       <span class='const'><span class='object_link'><a href="DRStats.html" title="Lich::DragonRealms::DRStats (module)">DRStats</a></span></span><span class='period'>.</span><span class='id identifier rubyid_gender'><span class='object_link'><a href="DRStats.html#gender-class_method" title="Lich::DragonRealms::DRStats.gender (method)">gender</a></span></span> <span class='op'>=</span> <span class='id identifier rubyid_match'><span class='object_link'><a href="../../top-level-namespace.html#match-instance_method" title="#match (method)">match</a></span></span><span class='lbracket'>[</span><span class='symbol'>:gender</span><span class='rbracket'>]</span>
@@ -1802,21 +2279,28 @@ exp display rewrites <code>server_line</code> itself (it is what reaches the cli
       <span class='kw'>end</span>
     <span class='kw'>elsif</span> <span class='const'><span class='object_link'><a href="DRParser/Pattern.html" title="Lich::DragonRealms::DRParser::Pattern (module)">Pattern</a></span></span><span class='op'>::</span><span class='const'><span class='object_link'><a href="DRParser/Pattern.html#RoomPlayersEmpty-constant" title="Lich::DragonRealms::DRParser::Pattern::RoomPlayersEmpty (constant)">RoomPlayersEmpty</a></span></span><span class='period'>.</span><span class='id identifier rubyid_match?'>match?</span><span class='lparen'>(</span><span class='id identifier rubyid_line'>line</span><span class='rparen'>)</span>
       <span class='const'><span class='object_link'><a href="DRRoom.html" title="Lich::DragonRealms::DRRoom (class)">DRRoom</a></span></span><span class='period'>.</span><span class='id identifier rubyid_pcs'><span class='object_link'><a href="DRRoom.html#pcs-class_method" title="Lich::DragonRealms::DRRoom.pcs (method)">pcs</a></span></span> <span class='op'>=</span> <span class='lbracket'>[</span><span class='rbracket'>]</span>
+      <span class='const'><span class='object_link'><a href="DRRoom.html" title="Lich::DragonRealms::DRRoom (class)">DRRoom</a></span></span><span class='period'>.</span><span class='id identifier rubyid_pcs_prone'><span class='object_link'><a href="DRRoom.html#pcs_prone-class_method" title="Lich::DragonRealms::DRRoom.pcs_prone (method)">pcs_prone</a></span></span> <span class='op'>=</span> <span class='lbracket'>[</span><span class='rbracket'>]</span>
+      <span class='const'><span class='object_link'><a href="DRRoom.html" title="Lich::DragonRealms::DRRoom (class)">DRRoom</a></span></span><span class='period'>.</span><span class='id identifier rubyid_pcs_sitting'><span class='object_link'><a href="DRRoom.html#pcs_sitting-class_method" title="Lich::DragonRealms::DRRoom.pcs_sitting (method)">pcs_sitting</a></span></span> <span class='op'>=</span> <span class='lbracket'>[</span><span class='rbracket'>]</span>
     <span class='kw'>elsif</span> <span class='lparen'>(</span><span class='id identifier rubyid_match'><span class='object_link'><a href="../../top-level-namespace.html#match-instance_method" title="#match (method)">match</a></span></span> <span class='op'>=</span> <span class='id identifier rubyid_line'>line</span><span class='period'>.</span><span class='id identifier rubyid_match'>match</span><span class='lparen'>(</span><span class='const'><span class='object_link'><a href="DRParser/Pattern.html" title="Lich::DragonRealms::DRParser::Pattern (module)">Pattern</a></span></span><span class='op'>::</span><span class='const'><span class='object_link'><a href="DRParser/Pattern.html#RoomPlayers-constant" title="Lich::DragonRealms::DRParser::Pattern::RoomPlayers (constant)">RoomPlayers</a></span></span><span class='rparen'>)</span><span class='rparen'>)</span>
-      <span class='id identifier rubyid_players'>players</span> <span class='op'>=</span> <span class='id identifier rubyid_match'><span class='object_link'><a href="../../top-level-namespace.html#match-instance_method" title="#match (method)">match</a></span></span><span class='lbracket'>[</span><span class='symbol'>:players</span><span class='rbracket'>]</span><span class='op'>&amp;.</span><span class='id identifier rubyid_dup'>dup</span> <span class='op'>||</span> <span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_end'>&#39;</span></span>
-      <span class='const'><span class='object_link'><a href="DRRoom.html" title="Lich::DragonRealms::DRRoom (class)">DRRoom</a></span></span><span class='period'>.</span><span class='id identifier rubyid_pcs'><span class='object_link'><a href="DRRoom.html#pcs-class_method" title="Lich::DragonRealms::DRRoom.pcs (method)">pcs</a></span></span> <span class='op'>=</span> <span class='id identifier rubyid_find_pcs'>find_pcs</span><span class='lparen'>(</span><span class='id identifier rubyid_players'>players</span><span class='rparen'>)</span>
-      <span class='const'><span class='object_link'><a href="DRRoom.html" title="Lich::DragonRealms::DRRoom (class)">DRRoom</a></span></span><span class='period'>.</span><span class='id identifier rubyid_pcs_prone'><span class='object_link'><a href="DRRoom.html#pcs_prone-class_method" title="Lich::DragonRealms::DRRoom.pcs_prone (method)">pcs_prone</a></span></span> <span class='op'>=</span> <span class='id identifier rubyid_find_pcs_prone'>find_pcs_prone</span><span class='lparen'>(</span><span class='id identifier rubyid_players'>players</span><span class='rparen'>)</span>
-      <span class='const'><span class='object_link'><a href="DRRoom.html" title="Lich::DragonRealms::DRRoom (class)">DRRoom</a></span></span><span class='period'>.</span><span class='id identifier rubyid_pcs_sitting'><span class='object_link'><a href="DRRoom.html#pcs_sitting-class_method" title="Lich::DragonRealms::DRRoom.pcs_sitting (method)">pcs_sitting</a></span></span> <span class='op'>=</span> <span class='id identifier rubyid_find_pcs_sitting'>find_pcs_sitting</span><span class='lparen'>(</span><span class='id identifier rubyid_players'>players</span><span class='rparen'>)</span>
+      <span class='kw'>if</span> <span class='lparen'>(</span><span class='id identifier rubyid_linked'>linked</span> <span class='op'>=</span> <span class='id identifier rubyid_linked_room_pcs'>linked_room_pcs</span><span class='lparen'>(</span><span class='id identifier rubyid_line'>line</span><span class='comma'>,</span> <span class='id identifier rubyid_server_line'>server_line</span><span class='rparen'>)</span><span class='rparen'>)</span>
+        <span class='const'><span class='object_link'><a href="DRRoom.html" title="Lich::DragonRealms::DRRoom (class)">DRRoom</a></span></span><span class='period'>.</span><span class='id identifier rubyid_pcs'><span class='object_link'><a href="DRRoom.html#pcs-class_method" title="Lich::DragonRealms::DRRoom.pcs (method)">pcs</a></span></span> <span class='op'>=</span> <span class='id identifier rubyid_linked'>linked</span><span class='period'>.</span><span class='id identifier rubyid_map'>map</span><span class='lparen'>(</span><span class='op'>&amp;</span><span class='symbol'>:noun</span><span class='rparen'>)</span>
+        <span class='const'><span class='object_link'><a href="DRRoom.html" title="Lich::DragonRealms::DRRoom (class)">DRRoom</a></span></span><span class='period'>.</span><span class='id identifier rubyid_pcs_prone'><span class='object_link'><a href="DRRoom.html#pcs_prone-class_method" title="Lich::DragonRealms::DRRoom.pcs_prone (method)">pcs_prone</a></span></span> <span class='op'>=</span> <span class='id identifier rubyid_linked'>linked</span><span class='period'>.</span><span class='id identifier rubyid_select'>select</span> <span class='lbrace'>{</span> <span class='op'>|</span><span class='id identifier rubyid_pc'>pc</span><span class='op'>|</span> <span class='const'><span class='object_link'><a href="DRParser/Pattern.html" title="Lich::DragonRealms::DRParser::Pattern (module)">Pattern</a></span></span><span class='op'>::</span><span class='const'><span class='object_link'><a href="DRParser/Pattern.html#PcProne-constant" title="Lich::DragonRealms::DRParser::Pattern::PcProne (constant)">PcProne</a></span></span><span class='period'>.</span><span class='id identifier rubyid_match?'>match?</span><span class='lparen'>(</span><span class='id identifier rubyid_pc'>pc</span><span class='period'>.</span><span class='id identifier rubyid_status'>status</span><span class='period'>.</span><span class='id identifier rubyid_to_s'>to_s</span><span class='rparen'>)</span> <span class='rbrace'>}</span><span class='period'>.</span><span class='id identifier rubyid_map'>map</span><span class='lparen'>(</span><span class='op'>&amp;</span><span class='symbol'>:noun</span><span class='rparen'>)</span>
+        <span class='const'><span class='object_link'><a href="DRRoom.html" title="Lich::DragonRealms::DRRoom (class)">DRRoom</a></span></span><span class='period'>.</span><span class='id identifier rubyid_pcs_sitting'><span class='object_link'><a href="DRRoom.html#pcs_sitting-class_method" title="Lich::DragonRealms::DRRoom.pcs_sitting (method)">pcs_sitting</a></span></span> <span class='op'>=</span> <span class='id identifier rubyid_linked'>linked</span><span class='period'>.</span><span class='id identifier rubyid_select'>select</span> <span class='lbrace'>{</span> <span class='op'>|</span><span class='id identifier rubyid_pc'>pc</span><span class='op'>|</span> <span class='const'><span class='object_link'><a href="DRParser/Pattern.html" title="Lich::DragonRealms::DRParser::Pattern (module)">Pattern</a></span></span><span class='op'>::</span><span class='const'><span class='object_link'><a href="DRParser/Pattern.html#PcSitting-constant" title="Lich::DragonRealms::DRParser::Pattern::PcSitting (constant)">PcSitting</a></span></span><span class='period'>.</span><span class='id identifier rubyid_match?'>match?</span><span class='lparen'>(</span><span class='id identifier rubyid_pc'>pc</span><span class='period'>.</span><span class='id identifier rubyid_status'>status</span><span class='period'>.</span><span class='id identifier rubyid_to_s'>to_s</span><span class='rparen'>)</span> <span class='rbrace'>}</span><span class='period'>.</span><span class='id identifier rubyid_map'>map</span><span class='lparen'>(</span><span class='op'>&amp;</span><span class='symbol'>:noun</span><span class='rparen'>)</span>
+      <span class='kw'>else</span>
+        <span class='id identifier rubyid_players'>players</span> <span class='op'>=</span> <span class='id identifier rubyid_match'><span class='object_link'><a href="../../top-level-namespace.html#match-instance_method" title="#match (method)">match</a></span></span><span class='lbracket'>[</span><span class='symbol'>:players</span><span class='rbracket'>]</span><span class='op'>&amp;.</span><span class='id identifier rubyid_dup'>dup</span> <span class='op'>||</span> <span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_end'>&#39;</span></span>
+        <span class='const'><span class='object_link'><a href="DRRoom.html" title="Lich::DragonRealms::DRRoom (class)">DRRoom</a></span></span><span class='period'>.</span><span class='id identifier rubyid_pcs'><span class='object_link'><a href="DRRoom.html#pcs-class_method" title="Lich::DragonRealms::DRRoom.pcs (method)">pcs</a></span></span> <span class='op'>=</span> <span class='id identifier rubyid_find_pcs'>find_pcs</span><span class='lparen'>(</span><span class='id identifier rubyid_players'>players</span><span class='rparen'>)</span>
+        <span class='const'><span class='object_link'><a href="DRRoom.html" title="Lich::DragonRealms::DRRoom (class)">DRRoom</a></span></span><span class='period'>.</span><span class='id identifier rubyid_pcs_prone'><span class='object_link'><a href="DRRoom.html#pcs_prone-class_method" title="Lich::DragonRealms::DRRoom.pcs_prone (method)">pcs_prone</a></span></span> <span class='op'>=</span> <span class='id identifier rubyid_find_pcs_prone'>find_pcs_prone</span><span class='lparen'>(</span><span class='id identifier rubyid_players'>players</span><span class='rparen'>)</span>
+        <span class='const'><span class='object_link'><a href="DRRoom.html" title="Lich::DragonRealms::DRRoom (class)">DRRoom</a></span></span><span class='period'>.</span><span class='id identifier rubyid_pcs_sitting'><span class='object_link'><a href="DRRoom.html#pcs_sitting-class_method" title="Lich::DragonRealms::DRRoom.pcs_sitting (method)">pcs_sitting</a></span></span> <span class='op'>=</span> <span class='id identifier rubyid_find_pcs_sitting'>find_pcs_sitting</span><span class='lparen'>(</span><span class='id identifier rubyid_players'>players</span><span class='rparen'>)</span>
+      <span class='kw'>end</span>
     <span class='kw'>elsif</span> <span class='lparen'>(</span><span class='id identifier rubyid_match'><span class='object_link'><a href="../../top-level-namespace.html#match-instance_method" title="#match (method)">match</a></span></span> <span class='op'>=</span> <span class='id identifier rubyid_line'>line</span><span class='period'>.</span><span class='id identifier rubyid_match'>match</span><span class='lparen'>(</span><span class='const'><span class='object_link'><a href="DRParser/Pattern.html" title="Lich::DragonRealms::DRParser::Pattern (module)">Pattern</a></span></span><span class='op'>::</span><span class='const'><span class='object_link'><a href="DRParser/Pattern.html#RoomObjs-constant" title="Lich::DragonRealms::DRParser::Pattern::RoomObjs (constant)">RoomObjs</a></span></span><span class='rparen'>)</span><span class='rparen'>)</span>
-      <span class='id identifier rubyid_objs'>objs</span> <span class='op'>=</span> <span class='id identifier rubyid_match'><span class='object_link'><a href="../../top-level-namespace.html#match-instance_method" title="#match (method)">match</a></span></span><span class='lbracket'>[</span><span class='symbol'>:objs</span><span class='rbracket'>]</span><span class='op'>&amp;.</span><span class='id identifier rubyid_dup'>dup</span> <span class='op'>||</span> <span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_end'>&#39;</span></span>
-      <span class='const'><span class='object_link'><a href="DRRoom.html" title="Lich::DragonRealms::DRRoom (class)">DRRoom</a></span></span><span class='period'>.</span><span class='id identifier rubyid_npcs'><span class='object_link'><a href="DRRoom.html#npcs-class_method" title="Lich::DragonRealms::DRRoom.npcs (method)">npcs</a></span></span> <span class='op'>=</span> <span class='id identifier rubyid_find_npcs'>find_npcs</span><span class='lparen'>(</span><span class='id identifier rubyid_objs'>objs</span><span class='rparen'>)</span>
-      <span class='const'>UserVars</span><span class='period'>.</span><span class='id identifier rubyid_npcs'>npcs</span> <span class='op'>=</span> <span class='const'><span class='object_link'><a href="DRRoom.html" title="Lich::DragonRealms::DRRoom (class)">DRRoom</a></span></span><span class='period'>.</span><span class='id identifier rubyid_npcs'><span class='object_link'><a href="DRRoom.html#npcs-class_method" title="Lich::DragonRealms::DRRoom.npcs (method)">npcs</a></span></span>
-      <span class='const'><span class='object_link'><a href="DRRoom.html" title="Lich::DragonRealms::DRRoom (class)">DRRoom</a></span></span><span class='period'>.</span><span class='id identifier rubyid_dead_npcs'><span class='object_link'><a href="DRRoom.html#dead_npcs-class_method" title="Lich::DragonRealms::DRRoom.dead_npcs (method)">dead_npcs</a></span></span> <span class='op'>=</span> <span class='id identifier rubyid_find_dead_npcs'>find_dead_npcs</span><span class='lparen'>(</span><span class='id identifier rubyid_objs'>objs</span><span class='rparen'>)</span>
-      <span class='const'><span class='object_link'><a href="DRRoom.html" title="Lich::DragonRealms::DRRoom (class)">DRRoom</a></span></span><span class='period'>.</span><span class='id identifier rubyid_room_objs'><span class='object_link'><a href="DRRoom.html#room_objs-class_method" title="Lich::DragonRealms::DRRoom.room_objs (method)">room_objs</a></span></span> <span class='op'>=</span> <span class='id identifier rubyid_find_objects'>find_objects</span><span class='lparen'>(</span><span class='id identifier rubyid_objs'>objs</span><span class='rparen'>)</span>
+      <span class='comment'># Also matches the empty component (RoomObjsEmpty never runs).
+</span>      <span class='id identifier rubyid_apply_room_objs'>apply_room_objs</span><span class='lparen'>(</span><span class='id identifier rubyid_match'><span class='object_link'><a href="../../top-level-namespace.html#match-instance_method" title="#match (method)">match</a></span></span><span class='lbracket'>[</span><span class='symbol'>:objs</span><span class='rbracket'>]</span><span class='op'>&amp;.</span><span class='id identifier rubyid_dup'>dup</span> <span class='op'>||</span> <span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_end'>&#39;</span></span><span class='rparen'>)</span>
     <span class='kw'>elsif</span> <span class='const'><span class='object_link'><a href="DRParser/Pattern.html" title="Lich::DragonRealms::DRParser::Pattern (module)">Pattern</a></span></span><span class='op'>::</span><span class='const'><span class='object_link'><a href="DRParser/Pattern.html#RoomObjsEmpty-constant" title="Lich::DragonRealms::DRParser::Pattern::RoomObjsEmpty (constant)">RoomObjsEmpty</a></span></span><span class='period'>.</span><span class='id identifier rubyid_match?'>match?</span><span class='lparen'>(</span><span class='id identifier rubyid_line'>line</span><span class='rparen'>)</span>
       <span class='const'><span class='object_link'><a href="DRRoom.html" title="Lich::DragonRealms::DRRoom (class)">DRRoom</a></span></span><span class='period'>.</span><span class='id identifier rubyid_npcs'><span class='object_link'><a href="DRRoom.html#npcs-class_method" title="Lich::DragonRealms::DRRoom.npcs (method)">npcs</a></span></span> <span class='op'>=</span> <span class='lbracket'>[</span><span class='rbracket'>]</span>
       <span class='const'><span class='object_link'><a href="DRRoom.html" title="Lich::DragonRealms::DRRoom (class)">DRRoom</a></span></span><span class='period'>.</span><span class='id identifier rubyid_dead_npcs'><span class='object_link'><a href="DRRoom.html#dead_npcs-class_method" title="Lich::DragonRealms::DRRoom.dead_npcs (method)">dead_npcs</a></span></span> <span class='op'>=</span> <span class='lbracket'>[</span><span class='rbracket'>]</span>
       <span class='const'><span class='object_link'><a href="DRRoom.html" title="Lich::DragonRealms::DRRoom (class)">DRRoom</a></span></span><span class='period'>.</span><span class='id identifier rubyid_room_objs'><span class='object_link'><a href="DRRoom.html#room_objs-class_method" title="Lich::DragonRealms::DRRoom.room_objs (method)">room_objs</a></span></span> <span class='op'>=</span> <span class='lbracket'>[</span><span class='rbracket'>]</span>
+    <span class='kw'>elsif</span> <span class='cvar'>@@room_objs_cut</span> <span class='op'>&amp;&amp;</span> <span class='lparen'>(</span><span class='id identifier rubyid_full'>full</span> <span class='op'>=</span> <span class='id identifier rubyid_full_room_listing'>full_room_listing</span><span class='lparen'>(</span><span class='id identifier rubyid_line'>line</span><span class='rparen'>)</span><span class='rparen'>)</span>
+      <span class='id identifier rubyid_update_room_objs'>update_room_objs</span><span class='lparen'>(</span><span class='id identifier rubyid_full'>full</span><span class='rparen'>)</span>
     <span class='kw'>elsif</span> <span class='const'><span class='object_link'><a href="DRParser/Pattern.html" title="Lich::DragonRealms::DRParser::Pattern (module)">Pattern</a></span></span><span class='op'>::</span><span class='const'><span class='object_link'><a href="DRParser/Pattern.html#GroupMembersEmpty-constant" title="Lich::DragonRealms::DRParser::Pattern::GroupMembersEmpty (constant)">GroupMembersEmpty</a></span></span><span class='period'>.</span><span class='id identifier rubyid_match?'>match?</span><span class='lparen'>(</span><span class='id identifier rubyid_line'>line</span><span class='rparen'>)</span>
       <span class='const'><span class='object_link'><a href="DRRoom.html" title="Lich::DragonRealms::DRRoom (class)">DRRoom</a></span></span><span class='period'>.</span><span class='id identifier rubyid_group_members'><span class='object_link'><a href="DRRoom.html#group_members-class_method" title="Lich::DragonRealms::DRRoom.group_members (method)">group_members</a></span></span> <span class='op'>=</span> <span class='lbracket'>[</span><span class='rbracket'>]</span>
     <span class='kw'>elsif</span> <span class='lparen'>(</span><span class='id identifier rubyid_match'><span class='object_link'><a href="../../top-level-namespace.html#match-instance_method" title="#match (method)">match</a></span></span> <span class='op'>=</span> <span class='id identifier rubyid_line'>line</span><span class='period'>.</span><span class='id identifier rubyid_match'>match</span><span class='lparen'>(</span><span class='const'><span class='object_link'><a href="DRParser/Pattern.html" title="Lich::DragonRealms::DRParser::Pattern (module)">Pattern</a></span></span><span class='op'>::</span><span class='const'><span class='object_link'><a href="DRParser/Pattern.html#GroupMembers-constant" title="Lich::DragonRealms::DRParser::Pattern::GroupMembers (constant)">GroupMembers</a></span></span><span class='rparen'>)</span><span class='rparen'>)</span>
@@ -1921,11 +2405,12 @@ exp display rewrites <code>server_line</code> itself (it is what reaches the cli
 </span>      <span class='comment'># discard it (keeping the previously published model) and tell the user
 </span>      <span class='comment'># rather than silently leaving inventory half-updated.
 </span>      <span class='kw'>unless</span> <span class='cvar'>@@inventory_partial</span>
-        <span class='const'>GameObj</span><span class='period'>.</span><span class='id identifier rubyid_discard_inv_refresh'>discard_inv_refresh</span>
+        <span class='cvar'>@@inventory_writes_worn</span> <span class='op'>?</span> <span class='const'>GameObj</span><span class='period'>.</span><span class='id identifier rubyid_discard_inv_refresh'>discard_inv_refresh</span> <span class='op'>:</span> <span class='const'>GameObj</span><span class='period'>.</span><span class='id identifier rubyid_discard_all_containers_refresh'>discard_all_containers_refresh</span>
         <span class='const'><span class='object_link'><a href="../../Lich.html" title="Lich (module)">Lich</a></span></span><span class='op'>::</span><span class='const'><span class='object_link'><a href="../Messaging.html" title="Lich::Messaging (module)">Messaging</a></span></span><span class='period'>.</span><span class='id identifier rubyid_msg'><span class='object_link'><a href="../Messaging.html#msg-class_method" title="Lich::Messaging.msg (method)">msg</a></span></span><span class='lparen'>(</span><span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_content'>warn</span><span class='tstring_end'>&#39;</span></span><span class='comma'>,</span> <span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>DRParser: &#39;inv list&#39; did not finish; keeping previous inventory. Re-run &#39;inv list&#39; to refresh.</span><span class='tstring_end'>&quot;</span></span><span class='rparen'>)</span>
       <span class='kw'>end</span>
       <span class='cvar'>@@parsing_inventory_get</span> <span class='op'>=</span> <span class='kw'>false</span>
       <span class='cvar'>@@inventory_partial</span> <span class='op'>=</span> <span class='kw'>false</span>
+      <span class='cvar'>@@inventory_writes_worn</span> <span class='op'>=</span> <span class='kw'>false</span>
     <span class='kw'>end</span>
 
     <span class='id identifier rubyid_populate_inventory_get'>populate_inventory_get</span><span class='lparen'>(</span><span class='id identifier rubyid_line'>line</span><span class='rparen'>)</span> <span class='kw'>if</span> <span class='cvar'>@@parsing_inventory_get</span>
@@ -2012,79 +2497,6 @@ Called for each line when @@parsing_inventory_get is true.</p>
       <pre class="lines">
 
 
-310
-311
-312
-313
-314
-315
-316
-317
-318
-319
-320
-321
-322
-323
-324
-325
-326
-327
-328
-329
-330
-331
-332
-333
-334
-335
-336
-337
-338
-339
-340
-341
-342
-343
-344
-345
-346
-347
-348
-349
-350
-351
-352
-353
-354
-355
-356
-357
-358
-359
-360
-361
-362
-363
-364
-365
-366
-367
-368
-369
-370
-371
-372
-373
-374
-375
-376
-377
-378
-379
-380
-381
-382
 383
 384
 385
@@ -2113,24 +2525,109 @@ Called for each line when @@parsing_inventory_get is true.</p>
 408
 409
 410
-411</pre>
+411
+412
+413
+414
+415
+416
+417
+418
+419
+420
+421
+422
+423
+424
+425
+426
+427
+428
+429
+430
+431
+432
+433
+434
+435
+436
+437
+438
+439
+440
+441
+442
+443
+444
+445
+446
+447
+448
+449
+450
+451
+452
+453
+454
+455
+456
+457
+458
+459
+460
+461
+462
+463
+464
+465
+466
+467
+468
+469
+470
+471
+472
+473
+474
+475
+476
+477
+478
+479
+480
+481
+482
+483
+484
+485
+486
+487
+488
+489
+490
+491
+492
+493
+494
+495</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'documented/dragonrealms/drinfomon/drparser.rb', line 310</span>
+      <pre class="code"><span class="info file"># File 'documented/dragonrealms/drinfomon/drparser.rb', line 383</span>
 
 <span class='kw'>def</span> <span class='kw'>self</span><span class='period'>.</span><span class='id identifier rubyid_populate_inventory_get'>populate_inventory_get</span><span class='lparen'>(</span><span class='id identifier rubyid_server_string'>server_string</span><span class='rparen'>)</span>
   <span class='kw'>case</span> <span class='id identifier rubyid_server_string'>server_string</span>
   <span class='kw'>when</span> <span class='const'><span class='object_link'><a href="DRParser/Pattern.html" title="Lich::DragonRealms::DRParser::Pattern (module)">Pattern</a></span></span><span class='op'>::</span><span class='const'><span class='object_link'><a href="DRParser/Pattern.html#OutputClassEmpty-constant" title="Lich::DragonRealms::DRParser::Pattern::OutputClassEmpty (constant)">OutputClassEmpty</a></span></span>
     <span class='kw'>if</span> <span class='cvar'>@@parsing_inventory_get</span>
-      <span class='comment'># Clean terminator: a COMPLETE INV LIST finished, so publish the
-</span>      <span class='comment'># staged full replacement atomically. PARTIAL scrapes upsert as they
-</span>      <span class='comment'># go and stage nothing, so there is nothing to commit for them.
+      <span class='comment'># Clean terminator: a COMPLETE INV LIST finished, so publish what it
+</span>      <span class='comment'># staged atomically. PARTIAL scrapes upsert as they go and stage
+</span>      <span class='comment'># nothing, so there is nothing to commit for them.
 </span>      <span class='kw'>unless</span> <span class='cvar'>@@inventory_partial</span>
-        <span class='const'>GameObj</span><span class='period'>.</span><span class='id identifier rubyid_commit_inv'>commit_inv</span>
+        <span class='const'>GameObj</span><span class='period'>.</span><span class='id identifier rubyid_commit_inv'>commit_inv</span> <span class='kw'>if</span> <span class='cvar'>@@inventory_writes_worn</span>
         <span class='const'>GameObj</span><span class='period'>.</span><span class='id identifier rubyid_commit_all_containers_full'>commit_all_containers_full</span>
       <span class='kw'>end</span>
       <span class='cvar'>@@parsing_inventory_get</span> <span class='op'>=</span> <span class='kw'>false</span>
       <span class='cvar'>@@inventory_partial</span> <span class='op'>=</span> <span class='kw'>false</span>
+      <span class='cvar'>@@inventory_writes_worn</span> <span class='op'>=</span> <span class='kw'>false</span>
     <span class='kw'>end</span>
   <span class='kw'>else</span>
     <span class='comment'># This block parses a single line from the output of the `inv search &lt;string&gt;` verb,
@@ -2162,8 +2659,8 @@ Called for each line when @@parsing_inventory_get is true.</p>
 </span>      <span class='id identifier rubyid_cmd'>cmd</span> <span class='op'>=</span> <span class='id identifier rubyid_handler'>handler</span><span class='period'>.</span><span class='id identifier rubyid_cmd'>cmd</span><span class='period'>.</span><span class='id identifier rubyid_to_s'>to_s</span><span class='period'>.</span><span class='id identifier rubyid_downcase'>downcase</span><span class='period'>.</span><span class='id identifier rubyid_strip'>strip</span>
       <span class='comment'># INV SEARCH links every item with a GET command. INV LIST links
 </span>      <span class='comment'># worn (top-level) items with a REMOVE command and their contents
-</span>      <span class='comment'># with GET, so accept either verb: worn items (no container) go back
-</span>      <span class='comment'># into GameObj.inv, nested items into their container&#39;s contents.
+</span>      <span class='comment'># with GET, so accept either verb. Only nested items (with a
+</span>      <span class='comment'># container) are stored, into their container&#39;s contents.
 </span>      <span class='id identifier rubyid_id_match'>id_match</span> <span class='op'>=</span> <span class='tstring'><span class='regexp_beg'>/</span><span class='tstring_content'>(?:get|remove) (?&lt;itemID&gt;#\d+)(?: in (?&lt;container1&gt;#\d+|[^&#39;]+))?(?: in (?&lt;container2&gt;#\d+|[^&#39;]+))?</span><span class='regexp_end'>/</span></span><span class='period'>.</span><span class='id identifier rubyid_match'><span class='object_link'><a href="../../top-level-namespace.html#match-instance_method" title="#match (method)">match</a></span></span><span class='lparen'>(</span><span class='id identifier rubyid_cmd'>cmd</span><span class='rparen'>)</span>
       <span class='comment'># &lt;!-- Regex to capture item and container IDs: cmd=&#39;(?:get|remove) (?&lt;itemID&gt;#\d+)(?: in (?&lt;container1&gt;#\d+|[^&#39;]+))?(?: in (?&lt;container2&gt;#\d+|[^&#39;]+))?&#39; --&gt;
 </span>      <span class='comment'># &lt;d cmd=&#39;get #8286821 in #8286816 in #8286762&#39;&gt;A papyrus parchment&lt;/d&gt; is in a black winter cloak crafted from thick cashmere, which is in a scuffed traveler&#39;s pack.
@@ -2192,10 +2689,20 @@ Called for each line when @@parsing_inventory_get is true.</p>
 </span>        <span class='comment'># the note below store_inv_item.
 </span>        <span class='id identifier rubyid_container1'>container1</span> <span class='op'>=</span> <span class='id identifier rubyid_id_match'>id_match</span><span class='lbracket'>[</span><span class='symbol'>:container1</span><span class='rbracket'>]</span><span class='period'>.</span><span class='id identifier rubyid_strip'>strip</span><span class='period'>.</span><span class='id identifier rubyid_delete'>delete</span><span class='lparen'>(</span><span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_content'>#</span><span class='tstring_end'>&#39;</span></span><span class='rparen'>)</span> <span class='kw'>if</span> <span class='id identifier rubyid_id_match'>id_match</span><span class='lbracket'>[</span><span class='symbol'>:container1</span><span class='rbracket'>]</span>
         <span class='id identifier rubyid_container'>container</span> <span class='op'>=</span> <span class='id identifier rubyid_container1'>container1</span> <span class='op'>||</span> <span class='kw'>nil</span>
+        <span class='comment'># A line with no container is a worn item (&quot;remove #id&quot; in INV
+</span>        <span class='comment'># LIST, &quot;... is being worn.&quot; in INV SEARCH) or one lying at your
+</span>        <span class='comment'># feet. When the linked worn-items stream owns the worn list (it
+</span>        <span class='comment'># sends the whole list at login and again with every hand change),
+</span>        <span class='comment'># writing them here replaced its entries with noun-less copies
+</span>        <span class='comment'># until the next push, so they are skipped; an item at your feet
+</span>        <span class='comment'># is not carried at all. The legacy stream&#39;s worn list is plain
+</span>        <span class='comment'># text, so there the scrape still writes worn items.
+</span>        <span class='kw'>return</span> <span class='id identifier rubyid_server_string'>server_string</span> <span class='kw'>if</span> <span class='id identifier rubyid_container'>container</span><span class='period'>.</span><span class='id identifier rubyid_nil?'>nil?</span> <span class='op'>&amp;&amp;</span> <span class='op'>!</span><span class='cvar'>@@inventory_writes_worn</span>
+
         <span class='id identifier rubyid_before'>before</span> <span class='op'>=</span> <span class='id identifier rubyid_cmd'>cmd</span>
         <span class='id identifier rubyid_after'>after</span> <span class='op'>=</span> <span class='kw'>nil</span>
 
-        <span class='comment'># Store the parsed item into its immediate container (or worn inv).
+        <span class='comment'># Store the parsed item into its immediate container.
 </span>        <span class='comment'># DRItems.update_item(item, id, cmd, full_description)
 </span>        <span class='const'><span class='object_link'><a href="../../Lich.html" title="Lich (module)">Lich</a></span></span><span class='period'>.</span><span class='id identifier rubyid_log'><span class='object_link'><a href="../../Lich.html#log-class_method" title="Lich.log (method)">log</a></span></span><span class='lparen'>(</span><span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>DRParser: Adding inventory item - ID: </span><span class='embexpr_beg'>#{</span><span class='id identifier rubyid_id'>id</span><span class='embexpr_end'>}</span><span class='tstring_content'>, Noun: </span><span class='embexpr_beg'>#{</span><span class='id identifier rubyid_noun'>noun</span><span class='embexpr_end'>}</span><span class='tstring_content'>, Name: </span><span class='embexpr_beg'>#{</span><span class='id identifier rubyid_name'>name</span><span class='embexpr_end'>}</span><span class='tstring_content'>, Container: </span><span class='embexpr_beg'>#{</span><span class='id identifier rubyid_container'>container</span><span class='embexpr_end'>}</span><span class='tstring_content'>, Before: </span><span class='embexpr_beg'>#{</span><span class='id identifier rubyid_before'>before</span><span class='embexpr_end'>}</span><span class='tstring_content'>, After: </span><span class='embexpr_beg'>#{</span><span class='id identifier rubyid_after'>after</span><span class='embexpr_end'>}</span><span class='tstring_end'>&quot;</span></span><span class='rparen'>)</span>
         <span class='id identifier rubyid_store_inv_item'>store_inv_item</span><span class='lparen'>(</span><span class='id identifier rubyid_id'>id</span><span class='comma'>,</span> <span class='id identifier rubyid_noun'>noun</span><span class='comma'>,</span> <span class='id identifier rubyid_name'>name</span><span class='comma'>,</span> <span class='id identifier rubyid_container'>container</span><span class='comma'>,</span> <span class='id identifier rubyid_before'>before</span><span class='comma'>,</span> <span class='id identifier rubyid_after'>after</span><span class='rparen'>)</span>
@@ -2263,14 +2770,14 @@ time (never negative). nil when no shutdown is pending.</p>
       <pre class="lines">
 
 
-223
-224
-225
-226
-227</pre>
+289
+290
+291
+292
+293</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'documented/dragonrealms/drinfomon/drparser.rb', line 223</span>
+      <pre class="code"><span class="info file"># File 'documented/dragonrealms/drinfomon/drparser.rb', line 289</span>
 
 <span class='kw'>def</span> <span class='kw'>self</span><span class='period'>.</span><span class='id identifier rubyid_shutdown_minutes'>shutdown_minutes</span>
   <span class='kw'>return</span> <span class='kw'>nil</span> <span class='kw'>unless</span> <span class='cvar'>@@shutdown_at</span>
@@ -2322,12 +2829,12 @@ time (never negative). nil when no shutdown is pending.</p>
       <pre class="lines">
 
 
-216
-217
-218</pre>
+282
+283
+284</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'documented/dragonrealms/drinfomon/drparser.rb', line 216</span>
+      <pre class="code"><span class="info file"># File 'documented/dragonrealms/drinfomon/drparser.rb', line 282</span>
 
 <span class='kw'>def</span> <span class='kw'>self</span><span class='period'>.</span><span class='id identifier rubyid_shutting_down?'>shutting_down?</span>
   <span class='op'>!</span><span class='cvar'>@@shutdown_at</span><span class='period'>.</span><span class='id identifier rubyid_nil?'>nil?</span>
@@ -2365,16 +2872,16 @@ never wipes unrelated inventory.</p>
       <pre class="lines">
 
 
-419
-420
-421
-422
-423
-424
-425</pre>
+515
+516
+517
+518
+519
+520
+521</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'documented/dragonrealms/drinfomon/drparser.rb', line 419</span>
+      <pre class="code"><span class="info file"># File 'documented/dragonrealms/drinfomon/drparser.rb', line 515</span>
 
 <span class='kw'>def</span> <span class='kw'>self</span><span class='period'>.</span><span class='id identifier rubyid_store_inv_item'>store_inv_item</span><span class='lparen'>(</span><span class='id identifier rubyid_id'>id</span><span class='comma'>,</span> <span class='id identifier rubyid_noun'>noun</span><span class='comma'>,</span> <span class='id identifier rubyid_name'>name</span><span class='comma'>,</span> <span class='id identifier rubyid_container'>container</span><span class='comma'>,</span> <span class='id identifier rubyid_before'>before</span><span class='comma'>,</span> <span class='id identifier rubyid_after'>after</span><span class='rparen'>)</span>
   <span class='kw'>if</span> <span class='cvar'>@@inventory_partial</span>
@@ -2388,14 +2895,207 @@ never wipes unrelated inventory.</p>
 </table>
 </div>
     
+      <div class="method_details ">
+  <h3 class="signature " id="update_room_objs-class_method">
+  
+    .<strong>update_room_objs</strong>(objs)  &#x21d2; <tt>void</tt> 
+  
+
+  
+
+  
+</h3><div class="docstring">
+  <div class="discussion">
+    <p class="note returns_void">This method returns an undefined value.</p><p>Sets DRRoom.npcs, DRRoom.dead_npcs, DRRoom.room_objs and UserVars.npcs
+from a room object list (&quot;You also see ...&quot;).</p>
+<p>Only DRRoom and UserVars.npcs are rebuilt from a repaired list.
+GameObj.npcs/GameObj.loot and the DR Creature registry are built by
+XMLParser from the room objs component alone, so after a cut they still
+lack the objects listed after it.</p>
+
+  </div>
+</div>
+<div class="tags">
+  <p class="tag_title">Parameters:</p>
+<ul class="param">
+  
+    <li>
+      
+        <span class='name'>objs</span>
+      
+      
+        <span class='type'>(<tt><span class='object_link'><a href="../../String.html" title="String (class)">String</a></span></tt>)</span>
+      
+      
+      
+        &mdash;
+        <div class='inline'><p>the list, as <span class='object_link'><a href="#match_line-class_method" title="Lich::DragonRealms::DRParser.match_line (method)">match_line</a></span> leaves it</p></div>
+      
+    </li>
+  
+</ul>
+
+
+</div><table class="source_code">
+  <tr>
+    <td>
+      <pre class="lines">
+
+
+763
+764
+765
+766
+767
+768</pre>
+    </td>
+    <td>
+      <pre class="code"><span class="info file"># File 'documented/dragonrealms/drinfomon/drparser.rb', line 763</span>
+
+<span class='kw'>def</span> <span class='kw'>self</span><span class='period'>.</span><span class='id identifier rubyid_update_room_objs'>update_room_objs</span><span class='lparen'>(</span><span class='id identifier rubyid_objs'>objs</span><span class='rparen'>)</span>
+  <span class='const'><span class='object_link'><a href="DRRoom.html" title="Lich::DragonRealms::DRRoom (class)">DRRoom</a></span></span><span class='period'>.</span><span class='id identifier rubyid_npcs'><span class='object_link'><a href="DRRoom.html#npcs-class_method" title="Lich::DragonRealms::DRRoom.npcs (method)">npcs</a></span></span> <span class='op'>=</span> <span class='id identifier rubyid_find_npcs'>find_npcs</span><span class='lparen'>(</span><span class='id identifier rubyid_objs'>objs</span><span class='rparen'>)</span>
+  <span class='const'>UserVars</span><span class='period'>.</span><span class='id identifier rubyid_npcs'>npcs</span> <span class='op'>=</span> <span class='const'><span class='object_link'><a href="DRRoom.html" title="Lich::DragonRealms::DRRoom (class)">DRRoom</a></span></span><span class='period'>.</span><span class='id identifier rubyid_npcs'><span class='object_link'><a href="DRRoom.html#npcs-class_method" title="Lich::DragonRealms::DRRoom.npcs (method)">npcs</a></span></span>
+  <span class='const'><span class='object_link'><a href="DRRoom.html" title="Lich::DragonRealms::DRRoom (class)">DRRoom</a></span></span><span class='period'>.</span><span class='id identifier rubyid_dead_npcs'><span class='object_link'><a href="DRRoom.html#dead_npcs-class_method" title="Lich::DragonRealms::DRRoom.dead_npcs (method)">dead_npcs</a></span></span> <span class='op'>=</span> <span class='id identifier rubyid_find_dead_npcs'>find_dead_npcs</span><span class='lparen'>(</span><span class='id identifier rubyid_objs'>objs</span><span class='rparen'>)</span>
+  <span class='const'><span class='object_link'><a href="DRRoom.html" title="Lich::DragonRealms::DRRoom (class)">DRRoom</a></span></span><span class='period'>.</span><span class='id identifier rubyid_room_objs'><span class='object_link'><a href="DRRoom.html#room_objs-class_method" title="Lich::DragonRealms::DRRoom.room_objs (method)">room_objs</a></span></span> <span class='op'>=</span> <span class='id identifier rubyid_find_objects'>find_objects</span><span class='lparen'>(</span><span class='id identifier rubyid_objs'>objs</span><span class='rparen'>)</span>
+<span class='kw'>end</span></pre>
+    </td>
+  </tr>
+</table>
+</div>
+    
+      <div class="method_details ">
+  <h3 class="signature " id="without_room_obj_status-class_method">
+  
+    .<strong>without_room_obj_status</strong>(list)  &#x21d2; <tt><span class='object_link'><a href="../../String.html" title="String (class)">String</a></span></tt> 
+  
+
+  
+
+  
+</h3><div class="docstring">
+  <div class="discussion">
+    <p><code>list</code> with every creature status removed, for comparing lists.</p>
+
+  </div>
+</div>
+<div class="tags">
+  <p class="tag_title">Parameters:</p>
+<ul class="param">
+  
+    <li>
+      
+        <span class='name'>list</span>
+      
+      
+        <span class='type'>(<tt><span class='object_link'><a href="../../String.html" title="String (class)">String</a></span></tt>)</span>
+      
+      
+      
+    </li>
+  
+</ul>
+
+<p class="tag_title">Returns:</p>
+<ul class="return">
+  
+    <li>
+      
+      
+        <span class='type'>(<tt><span class='object_link'><a href="../../String.html" title="String (class)">String</a></span></tt>)</span>
+      
+      
+      
+    </li>
+  
+</ul>
+
+</div><table class="source_code">
+  <tr>
+    <td>
+      <pre class="lines">
+
+
+804
+805
+806</pre>
+    </td>
+    <td>
+      <pre class="code"><span class="info file"># File 'documented/dragonrealms/drinfomon/drparser.rb', line 804</span>
+
+<span class='kw'>def</span> <span class='kw'>self</span><span class='period'>.</span><span class='id identifier rubyid_without_room_obj_status'>without_room_obj_status</span><span class='lparen'>(</span><span class='id identifier rubyid_list'>list</span><span class='rparen'>)</span>
+  <span class='id identifier rubyid_list'>list</span><span class='period'>.</span><span class='id identifier rubyid_gsub'>gsub</span><span class='lparen'>(</span><span class='const'><span class='object_link'><a href="DRParser/Pattern.html" title="Lich::DragonRealms::DRParser::Pattern (module)">Pattern</a></span></span><span class='op'>::</span><span class='const'><span class='object_link'><a href="DRParser/Pattern.html#RoomObjStatus-constant" title="Lich::DragonRealms::DRParser::Pattern::RoomObjStatus (constant)">RoomObjStatus</a></span></span><span class='comma'>,</span> <span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_end'>&#39;</span></span><span class='rparen'>)</span>
+<span class='kw'>end</span></pre>
+    </td>
+  </tr>
+</table>
+</div>
+    
+      <div class="method_details ">
+  <h3 class="signature " id="worn_stream_linked?-class_method">
+  
+    .<strong>worn_stream_linked?</strong>  &#x21d2; <tt>Boolean</tt> 
+  
+
+  
+
+  
+</h3><div class="docstring">
+  <div class="discussion">
+    <p>Whether this session's worn list comes from the linked worn-items
+stream: the parser has seen a linked item (<a exist=...>). The legacy
+stream (a front end handshake kept with --keep-fe-string) sends its worn
+list as plain text, so there the inventory scrapes are its only source.
+Read when a scrape opens: a linked session has sent linked items (room
+objects, the login worn list) long before any listing, and a legacy
+session never sends any.</p>
+
+  </div>
+</div>
+<div class="tags">
+  
+<p class="tag_title">Returns:</p>
+<ul class="return">
+  
+    <li>
+      
+      
+        <span class='type'>(<tt>Boolean</tt>)</span>
+      
+      
+      
+    </li>
+  
+</ul>
+
+</div><table class="source_code">
+  <tr>
+    <td>
+      <pre class="lines">
+
+
+505
+506
+507</pre>
+    </td>
+    <td>
+      <pre class="code"><span class="info file"># File 'documented/dragonrealms/drinfomon/drparser.rb', line 505</span>
+
+<span class='kw'>def</span> <span class='kw'>self</span><span class='period'>.</span><span class='id identifier rubyid_worn_stream_linked?'>worn_stream_linked?</span>
+  <span class='const'>XMLData</span><span class='period'>.</span><span class='id identifier rubyid_stream_feature?'>stream_feature?</span><span class='lparen'>(</span><span class='symbol'>:links</span><span class='rparen'>)</span>
+<span class='kw'>end</span></pre>
+    </td>
+  </tr>
+</table>
+</div>
+    
   </div>
 
 </div>
 
       <div id="footer">
-  Generated on Wed Oct 28 05:27:18 2026 by
+  Generated on Sun Dec  6 03:46:03 2026 by
   <a href="https://yardoc.org" title="Yay! A Ruby Documentation Tool" target="_parent">yard</a>
-  0.9.45 (ruby-3.2.11).
+  0.9.46 (ruby-3.2.11).
 </div>
 
     </div>

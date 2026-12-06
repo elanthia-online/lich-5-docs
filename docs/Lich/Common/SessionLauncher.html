@@ -108,11 +108,11 @@ mapped to CLI-style argv.</p>
         <dt id="OPTIONAL_PATH_FLAGS-constant" class="">OPTIONAL_PATH_FLAGS =
           <div class="docstring">
   <div class="discussion">
-    <p>Directory path overrides that child Lich processes may inherit or explicitly override.</p>
-<p>Each entry maps a CLI option name (--home, --data, etc.) to a launch context key
-and a constants.rb constant name. The :inherit flag marks entries with no default
-constant in constants.rb; children spawned without such a flag cannot re-derive it,
-so the parent must explicitly pass it to maintain shared state (e.g., --active-session-dir).</p>
+    <p>Directory path flags available for child session launches.</p>
+<p>Each entry maps a CLI option name to a context key, global constant, and
+inheritance behavior. Entries with <code>:inherit =&gt; true</code> have no constants.rb
+default and must be passed to child sessions when set in the parent process;
+other entries can be re-derived by children from their own ARGV.</p>
 
   </div>
 </div>
@@ -129,8 +129,14 @@ so the parent must explicitly pass it to maintain shared state (e.g., --active-s
       
       
         &mdash;
-        <div class='inline'><p>Array of path flag descriptors with keys:
-:option, :key, :constant, and optional :inherit</p></div>
+        <div class='inline'><p>Array of option definitions, each with keys:</p>
+<ul>
+<li><code>:option</code> [String] CLI flag name (e.g. &quot;home&quot;, &quot;data&quot;, &quot;active-session-dir&quot;)</li>
+<li><code>:key</code> [Symbol] context Hash key (e.g. :home_dir, :data_dir)</li>
+<li><code>:constant</code> [Symbol] global constant name (e.g. :LICH_DIR, :DATA_DIR)</li>
+<li><code>:inherit</code> [Boolean] true if this flag must be explicitly passed to children
+when unset (optional, defaults to false)</li>
+</ul></div>
       
     </li>
   
@@ -284,19 +290,19 @@ and optional directory overrides (:home_dir, :data_dir, :script_dir,
       <pre class="lines">
 
 
-49
-50
-51
-52
 53
 54
 55
 56
 57
-58</pre>
+58
+59
+60
+61
+62</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'documented/common/session_launcher.rb', line 49</span>
+      <pre class="code"><span class="info file"># File 'documented/common/session_launcher.rb', line 53</span>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_launch'>launch</span><span class='lparen'>(</span><span class='id identifier rubyid_launch_data'>launch_data</span><span class='comma'>,</span> <span class='label'>launch_context:</span> <span class='kw'>nil</span><span class='rparen'>)</span>
   <span class='kw'>unless</span> <span class='id identifier rubyid_launch_data'>launch_data</span><span class='period'>.</span><span class='id identifier rubyid_is_a?'>is_a?</span><span class='lparen'>(</span><span class='const'>Array</span><span class='rparen'>)</span> <span class='op'>&amp;&amp;</span> <span class='id identifier rubyid_launch_data'>launch_data</span><span class='period'>.</span><span class='id identifier rubyid_any?'>any?</span>
@@ -318,9 +324,9 @@ and optional directory overrides (:home_dir, :data_dir, :script_dir,
 </div>
 
       <div id="footer">
-  Generated on Wed Oct 28 05:27:14 2026 by
+  Generated on Sun Dec  6 03:45:57 2026 by
   <a href="https://yardoc.org" title="Yay! A Ruby Documentation Tool" target="_parent">yard</a>
-  0.9.45 (ruby-3.2.11).
+  0.9.46 (ruby-3.2.11).
 </div>
 
     </div>

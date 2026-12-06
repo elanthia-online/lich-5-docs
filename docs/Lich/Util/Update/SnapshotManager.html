@@ -104,13 +104,11 @@
 
 <h2>Overview</h2><div class="docstring">
   <div class="discussion">
-    <p>Creates and manages timestamped backups of Lich core files and supports rollback to previous versions.</p>
-<p>Snapshots capture lib/, lich.rbw, and core scripts before updates. The manager creates timestamped
-staging directories and publishes them only after all copies succeed. Failed or interrupted snapshots
-are cleaned up, preventing incomplete installations. Reverts hold an exclusive lock to prevent concurrent
-operations and swap files atomically using renames; if the swap fails mid-way, it undoes all changes.
-A revert whose thread is killed during the swap cannot undo it, potentially leaving the installation
-partially reverted, but the snapshot itself remains intact for manual recovery.</p>
+    <p>Manages snapshot and rollback of Lich core files (lib/, lich.rbw, and core scripts).</p>
+<p>Creates timestamped backups before updates, with Gemfile and LICENSE copies.
+Supports rollback to the most recent snapshot of a stable release. Handles
+concurrent safety through file locking, transient Windows rename errors, and
+comprehensive recovery from interruptions at any stage of copy or swap.</p>
 
   </div>
 </div>
@@ -120,9 +118,9 @@ partially reverted, but the snapshot itself remains intact for manual recovery.<
   <p class="tag_title">See Also:</p>
   <ul class="see">
     
-      <li><span class='object_link'><a href="#snapshot-instance_method" title="Lich::Util::Update::SnapshotManager#snapshot (method)">#snapshot</a></span></li>
+      <li><span class='object_link'><a href="#snapshot-instance_method" title="Lich::Util::Update::SnapshotManager#snapshot (method)">Creates a timestamped backup</a></span></li>
     
-      <li><span class='object_link'><a href="#revert-instance_method" title="Lich::Util::Update::SnapshotManager#revert (method)">#revert</a></span></li>
+      <li><span class='object_link'><a href="#revert-instance_method" title="Lich::Util::Update::SnapshotManager#revert (method)">Restores the most recent stable release snapshot</a></span></li>
     
   </ul>
 
@@ -145,35 +143,79 @@ partially reverted, but the snapshot itself remains intact for manual recovery.<
 
     <dl class="constants">
       
-        <dt id="CORE_SCRIPTS-constant" class="">CORE_SCRIPTS =
+        <dt id="LICH_VERSION_PATTERN-constant" class="">LICH_VERSION_PATTERN =
           <div class="docstring">
   <div class="discussion">
-    <p>Array of core script file names that are included in snapshots and managed during reverts.</p>
-<p>These are the scripts that ship with Lich and are always backed up and restored:
-alias.lic, autostart.lic, dependency.lic, ewaggle.lic, foreach.lic, go2.lic,
-infomon.lic, jinx.lic, lnet.lic, log.lic, logxml.lic, map.lic, repository.lic,
-vars.lic, and version.lic.</p>
+    <p>A LICH_VERSION assigned a string literal: the only form #revert
+reads, as it never runs a snapshot's code.
+Anchored to the start of a line, so a comment that mentions an
+assignment (e.g. &quot;# Example: LICH_VERSION = '6.0.0'&quot;) is not read
+in place of the real one. Every lib/version.rb in lich-5's history
+assigns it at the start of a line.</p>
 
   </div>
 </div>
 <div class="tags">
   
-<p class="tag_title">Returns:</p>
-<ul class="return">
+
+</div>
+        </dt>
+        <dd><pre class="code"><span class='tstring'><span class='regexp_beg'>/</span><span class='tstring_content'>^[ \t]*LICH_VERSION[ \t]*=[ \t]*[&#39;&quot;]([^&#39;&quot;\n]+)[&#39;&quot;]</span><span class='regexp_end'>/</span></span><span class='period'>.</span><span class='id identifier rubyid_freeze'>freeze</span></pre></dd>
+      
+        <dt id="UTF8_BOM-constant" class="">UTF8_BOM =
+          <div class="docstring">
+  <div class="discussion">
+    <p>UTF-8 byte-order mark. Ruby skips one at the start of a file and
+runs the rest, so the reader must too, or an assignment on line 1
+behind it is not at the start of a line.</p>
+
+  </div>
+</div>
+<div class="tags">
   
-    <li>
+
+</div>
+        </dt>
+        <dd><pre class="code"><span class='lbracket'>[</span><span class='int'>0xEF</span><span class='comma'>,</span> <span class='int'>0xBB</span><span class='comma'>,</span> <span class='int'>0xBF</span><span class='rbracket'>]</span><span class='period'>.</span><span class='id identifier rubyid_pack'>pack</span><span class='lparen'>(</span><span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_content'>C*</span><span class='tstring_end'>&#39;</span></span><span class='rparen'>)</span><span class='period'>.</span><span class='id identifier rubyid_freeze'>freeze</span></pre></dd>
       
-      
-        <span class='type'>(<tt>Array&lt;<span class='object_link'><a href="../../../String.html" title="String (class)">String</a></span>&gt;</tt>)</span>
-      
-      
-      
-        &mdash;
-        <div class='inline'><p>sorted list of core script file names</p></div>
-      
-    </li>
+        <dt id="LEGACY_LICH_VERSION_PATTERN-constant" class="">LEGACY_LICH_VERSION_PATTERN =
+          <div class="docstring">
+  <div class="discussion">
+    <p>The pattern main used, which also reads forms some forks' version
+files use and LICH_VERSION_PATTERN does not: an assignment split
+across lines, and a qualified constant (::LICH_VERSION). Only used
+when LICH_VERSION_PATTERN finds nothing, so snapshots main restores
+are still restored.</p>
+
+  </div>
+</div>
+<div class="tags">
   
-</ul>
+
+</div>
+        </dt>
+        <dd><pre class="code"><span class='tstring'><span class='regexp_beg'>/</span><span class='tstring_content'>LICH_VERSION\s*=\s*[&#39;&quot;]([^&#39;&quot;]+)[&#39;&quot;]</span><span class='regexp_end'>/</span></span><span class='period'>.</span><span class='id identifier rubyid_freeze'>freeze</span></pre></dd>
+      
+        <dt id="CORE_SCRIPTS-constant" class="">CORE_SCRIPTS =
+          <div class="docstring">
+  <div class="discussion">
+    <p>Core scripts included in every Lich5 snapshot.</p>
+<p>When a snapshot is taken, only these scripts are backed up. #restore_from
+leaves scripts newer than the snapshot untouched (they may have been added
+after the snapshot was taken). Scripts in this list that the snapshot lacks
+are also left as-is.</p>
+
+  </div>
+</div>
+<div class="tags">
+  
+
+  <p class="tag_title">See Also:</p>
+  <ul class="see">
+    
+      <li><span class='object_link'>Finds scripts installed now but not in a snapshot</span></li>
+    
+  </ul>
 
 </div>
         </dt>
@@ -299,7 +341,16 @@ a transient error (see #rename_with_retry); about 3s in all.</p>
           <div class="docstring">
   <div class="discussion">
     <p>Errors Windows reports when a rename is refused because another
-process has the entry, or a file inside it, open.</p>
+process has the entry, or a file inside it, open. EXDEV is here
+because Ruby on Windows raises it, not EACCES, when renaming a
+directory to a name that does not exist yet is refused with
+ERROR_ACCESS_DENIED: it compares the volume serial numbers of the
+two paths, and the missing target's never gets read (win32.c,
+wrename). These renames are kept on one filesystem by design: the
+staging directory sits in BACKUP_DIR next to its snapshot name, and
+revert's working directories sit inside the directory being
+swapped. A real cross-device EXDEV is not expected; if one did
+happen, the retries cost about 3 seconds before it is raised.</p>
 
   </div>
 </div>
@@ -308,7 +359,7 @@ process has the entry, or a file inside it, open.</p>
 
 </div>
         </dt>
-        <dd><pre class="code"><span class='lbracket'>[</span><span class='const'>Errno</span><span class='op'>::</span><span class='const'>EACCES</span><span class='comma'>,</span> <span class='const'>Errno</span><span class='op'>::</span><span class='const'>EPERM</span><span class='comma'>,</span> <span class='const'>Errno</span><span class='op'>::</span><span class='const'>EBUSY</span><span class='rbracket'>]</span><span class='period'>.</span><span class='id identifier rubyid_freeze'>freeze</span></pre></dd>
+        <dd><pre class="code"><span class='lbracket'>[</span><span class='const'>Errno</span><span class='op'>::</span><span class='const'>EACCES</span><span class='comma'>,</span> <span class='const'>Errno</span><span class='op'>::</span><span class='const'>EPERM</span><span class='comma'>,</span> <span class='const'>Errno</span><span class='op'>::</span><span class='const'>EBUSY</span><span class='comma'>,</span> <span class='const'>Errno</span><span class='op'>::</span><span class='const'>EXDEV</span><span class='rbracket'>]</span><span class='period'>.</span><span class='id identifier rubyid_freeze'>freeze</span></pre></dd>
       
     </dl>
   
@@ -319,6 +370,82 @@ process has the entry, or a file inside it, open.</p>
 
 
 
+  
+    <h2>
+      Class Method Summary
+      <small><a href="#" class="summary_toggle">collapse</a></small>
+    </h2>
+
+    <ul class="summary">
+      
+        <li class="public ">
+  <span class="summary_signature">
+    
+      <a href="#declared_version-class_method" title="declared_version (class method)">.<strong>declared_version</strong>(version_file)  &#x21d2; String<sup>?</sup> </a>
+    
+
+    
+  </span>
+  
+  
+  
+  
+  
+  
+  
+
+  
+    <span class="summary_desc"><div class='inline'><p>Reads the version a version.rb declares, without running it.</p></div></span>
+  
+</li>
+
+      
+        <li class="public ">
+  <span class="summary_signature">
+    
+      <a href="#version_assignments-class_method" title="version_assignments (class method)">.<strong>version_assignments</strong>(content)  &#x21d2; Array&lt;String&gt; </a>
+    
+
+    
+  </span>
+  
+  
+  
+  
+  
+  
+  
+
+  
+    <span class="summary_desc"><div class='inline'><p>Every LICH_VERSION assigned a string literal at the start of a line in a version.rb's bytes, in file order, after a leading byte-order mark.</p></div></span>
+  
+</li>
+
+      
+        <li class="public ">
+  <span class="summary_signature">
+    
+      <a href="#without_bom-class_method" title="without_bom (class method)">.<strong>without_bom</strong>(content)  &#x21d2; String </a>
+    
+
+    
+  </span>
+  
+  
+  
+  
+  
+  
+  
+
+  
+    <span class="summary_desc"><div class='inline'><p>The bytes, binary, without a leading UTF-8 byte-order mark.</p></div></span>
+  
+</li>
+
+      
+    </ul>
+    
   
     <h2>
       Instance Method Summary
@@ -366,7 +493,7 @@ process has the entry, or a file inside it, open.</p>
   
 
   
-    <span class="summary_desc"><div class='inline'><p>Restores most recent snapshot from BACKUP_DIR.</p></div></span>
+    <span class="summary_desc"><div class='inline'><p>Restores the most recent snapshot of a stable release from BACKUP_DIR.</p></div></span>
   
 </li>
 
@@ -388,7 +515,7 @@ process has the entry, or a file inside it, open.</p>
   
 
   
-    <span class="summary_desc"><div class='inline'><p>Creates timestamped snapshot of lib/, lich.rbw, and core scripts.</p></div></span>
+    <span class="summary_desc"><div class='inline'><p>Creates timestamped snapshot of lib/, lich.rbw, core scripts and the top-level files an update overwrites (see #copy_top_level_files).</p></div></span>
   
 </li>
 
@@ -398,6 +525,250 @@ process has the entry, or a file inside it, open.</p>
   
 
 
+
+  <div id="class_method_details" class="method_details_list">
+    <h2>Class Method Details</h2>
+
+    
+      <div class="method_details first">
+  <h3 class="signature first" id="declared_version-class_method">
+  
+    .<strong>declared_version</strong>(version_file)  &#x21d2; <tt><span class='object_link'><a href="../../../String.html" title="String (class)">String</a></span></tt><sup>?</sup> 
+  
+
+  
+
+  
+</h3><div class="docstring">
+  <div class="discussion">
+    <p>Reads the version a version.rb declares, without running it. Shared
+with ReleaseInstaller#extract_version_from_file, so a tree an
+update accepts has a version #revert can read from its snapshot.
+An assignment at the start of a line is read first; failing that,
+the first match of LEGACY_LICH_VERSION_PATTERN.</p>
+
+  </div>
+</div>
+<div class="tags">
+  <p class="tag_title">Parameters:</p>
+<ul class="param">
+  
+    <li>
+      
+        <span class='name'>version_file</span>
+      
+      
+        <span class='type'>(<tt><span class='object_link'><a href="../../../String.html" title="String (class)">String</a></span></tt>)</span>
+      
+      
+      
+        &mdash;
+        <div class='inline'><p>path to a version.rb</p></div>
+      
+    </li>
+  
+</ul>
+
+<p class="tag_title">Returns:</p>
+<ul class="return">
+  
+    <li>
+      
+      
+        <span class='type'>(<tt><span class='object_link'><a href="../../../String.html" title="String (class)">String</a></span></tt>, <tt>nil</tt>)</span>
+      
+      
+      
+        &mdash;
+        <div class='inline'><p>the declared LICH_VERSION, or nil when the
+file is missing, unreadable or does not assign it a literal</p></div>
+      
+    </li>
+  
+</ul>
+
+</div><table class="source_code">
+  <tr>
+    <td>
+      <pre class="lines">
+
+
+70
+71
+72
+73
+74
+75
+76</pre>
+    </td>
+    <td>
+      <pre class="code"><span class="info file"># File 'documented/common/update/snapshot_manager.rb', line 70</span>
+
+<span class='kw'>def</span> <span class='kw'>self</span><span class='period'>.</span><span class='id identifier rubyid_declared_version'>declared_version</span><span class='lparen'>(</span><span class='id identifier rubyid_version_file'>version_file</span><span class='rparen'>)</span>
+  <span class='id identifier rubyid_content'>content</span> <span class='op'>=</span> <span class='const'>File</span><span class='period'>.</span><span class='id identifier rubyid_binread'>binread</span><span class='lparen'>(</span><span class='id identifier rubyid_version_file'>version_file</span><span class='rparen'>)</span>
+  <span class='id identifier rubyid_version_assignments'>version_assignments</span><span class='lparen'>(</span><span class='id identifier rubyid_content'>content</span><span class='rparen'>)</span><span class='period'>.</span><span class='id identifier rubyid_first'>first</span> <span class='op'>||</span>
+    <span class='id identifier rubyid_without_bom'>without_bom</span><span class='lparen'>(</span><span class='id identifier rubyid_content'>content</span><span class='rparen'>)</span><span class='lbracket'>[</span><span class='const'><span class='object_link'><a href="#LEGACY_LICH_VERSION_PATTERN-constant" title="Lich::Util::Update::SnapshotManager::LEGACY_LICH_VERSION_PATTERN (constant)">LEGACY_LICH_VERSION_PATTERN</a></span></span><span class='comma'>,</span> <span class='int'>1</span><span class='rbracket'>]</span><span class='op'>&amp;.</span><span class='id identifier rubyid_dup'>dup</span><span class='op'>&amp;.</span><span class='id identifier rubyid_force_encoding'>force_encoding</span><span class='lparen'>(</span><span class='const'>Encoding</span><span class='op'>::</span><span class='const'>UTF_8</span><span class='rparen'>)</span>
+<span class='kw'>rescue</span> <span class='const'>SystemCallError</span>
+  <span class='kw'>nil</span>
+<span class='kw'>end</span></pre>
+    </td>
+  </tr>
+</table>
+</div>
+    
+      <div class="method_details ">
+  <h3 class="signature " id="version_assignments-class_method">
+  
+    .<strong>version_assignments</strong>(content)  &#x21d2; <tt>Array&lt;<span class='object_link'><a href="../../../String.html" title="String (class)">String</a></span>&gt;</tt> 
+  
+
+  
+
+  
+</h3><div class="docstring">
+  <div class="discussion">
+    <p>Every LICH_VERSION assigned a string literal at the start of a
+line in a version.rb's bytes, in file order, after a leading
+byte-order mark. BranchInstaller requires exactly one.</p>
+
+  </div>
+</div>
+<div class="tags">
+  <p class="tag_title">Parameters:</p>
+<ul class="param">
+  
+    <li>
+      
+        <span class='name'>content</span>
+      
+      
+        <span class='type'>(<tt><span class='object_link'><a href="../../../String.html" title="String (class)">String</a></span></tt>)</span>
+      
+      
+      
+        &mdash;
+        <div class='inline'><p>the file's bytes</p></div>
+      
+    </li>
+  
+</ul>
+
+<p class="tag_title">Returns:</p>
+<ul class="return">
+  
+    <li>
+      
+      
+        <span class='type'>(<tt>Array&lt;<span class='object_link'><a href="../../../String.html" title="String (class)">String</a></span>&gt;</tt>)</span>
+      
+      
+      
+        &mdash;
+        <div class='inline'><p>the assigned values, UTF-8</p></div>
+      
+    </li>
+  
+</ul>
+
+</div><table class="source_code">
+  <tr>
+    <td>
+      <pre class="lines">
+
+
+92
+93
+94</pre>
+    </td>
+    <td>
+      <pre class="code"><span class="info file"># File 'documented/common/update/snapshot_manager.rb', line 92</span>
+
+<span class='kw'>def</span> <span class='kw'>self</span><span class='period'>.</span><span class='id identifier rubyid_version_assignments'>version_assignments</span><span class='lparen'>(</span><span class='id identifier rubyid_content'>content</span><span class='rparen'>)</span>
+  <span class='id identifier rubyid_without_bom'>without_bom</span><span class='lparen'>(</span><span class='id identifier rubyid_content'>content</span><span class='rparen'>)</span><span class='period'>.</span><span class='id identifier rubyid_scan'>scan</span><span class='lparen'>(</span><span class='const'><span class='object_link'><a href="#LICH_VERSION_PATTERN-constant" title="Lich::Util::Update::SnapshotManager::LICH_VERSION_PATTERN (constant)">LICH_VERSION_PATTERN</a></span></span><span class='rparen'>)</span><span class='period'>.</span><span class='id identifier rubyid_map'>map</span> <span class='lbrace'>{</span> <span class='op'>|</span><span class='lparen'>(</span><span class='id identifier rubyid_value'>value</span><span class='rparen'>)</span><span class='op'>|</span> <span class='id identifier rubyid_value'>value</span><span class='period'>.</span><span class='id identifier rubyid_dup'>dup</span><span class='period'>.</span><span class='id identifier rubyid_force_encoding'>force_encoding</span><span class='lparen'>(</span><span class='const'>Encoding</span><span class='op'>::</span><span class='const'>UTF_8</span><span class='rparen'>)</span> <span class='rbrace'>}</span>
+<span class='kw'>end</span></pre>
+    </td>
+  </tr>
+</table>
+</div>
+    
+      <div class="method_details ">
+  <h3 class="signature " id="without_bom-class_method">
+  
+    .<strong>without_bom</strong>(content)  &#x21d2; <tt><span class='object_link'><a href="../../../String.html" title="String (class)">String</a></span></tt> 
+  
+
+  
+
+  
+</h3><div class="docstring">
+  <div class="discussion">
+    <p>Returns the bytes, binary, without a leading UTF-8
+byte-order mark.</p>
+
+  </div>
+</div>
+<div class="tags">
+  <p class="tag_title">Parameters:</p>
+<ul class="param">
+  
+    <li>
+      
+        <span class='name'>content</span>
+      
+      
+        <span class='type'>(<tt><span class='object_link'><a href="../../../String.html" title="String (class)">String</a></span></tt>)</span>
+      
+      
+      
+        &mdash;
+        <div class='inline'><p>a file's bytes</p></div>
+      
+    </li>
+  
+</ul>
+
+<p class="tag_title">Returns:</p>
+<ul class="return">
+  
+    <li>
+      
+      
+        <span class='type'>(<tt><span class='object_link'><a href="../../../String.html" title="String (class)">String</a></span></tt>)</span>
+      
+      
+      
+        &mdash;
+        <div class='inline'><p>the bytes, binary, without a leading UTF-8
+byte-order mark</p></div>
+      
+    </li>
+  
+</ul>
+
+</div><table class="source_code">
+  <tr>
+    <td>
+      <pre class="lines">
+
+
+81
+82
+83
+84</pre>
+    </td>
+    <td>
+      <pre class="code"><span class="info file"># File 'documented/common/update/snapshot_manager.rb', line 81</span>
+
+<span class='kw'>def</span> <span class='kw'>self</span><span class='period'>.</span><span class='id identifier rubyid_without_bom'>without_bom</span><span class='lparen'>(</span><span class='id identifier rubyid_content'>content</span><span class='rparen'>)</span>
+  <span class='id identifier rubyid_content'>content</span> <span class='op'>=</span> <span class='id identifier rubyid_content'>content</span><span class='period'>.</span><span class='id identifier rubyid_b'>b</span>
+  <span class='id identifier rubyid_content'>content</span><span class='period'>.</span><span class='id identifier rubyid_start_with?'>start_with?</span><span class='lparen'>(</span><span class='const'><span class='object_link'><a href="#UTF8_BOM-constant" title="Lich::Util::Update::SnapshotManager::UTF8_BOM (constant)">UTF8_BOM</a></span></span><span class='rparen'>)</span> <span class='op'>?</span> <span class='id identifier rubyid_content'>content</span><span class='period'>.</span><span class='id identifier rubyid_byteslice'>byteslice</span><span class='lparen'>(</span><span class='const'><span class='object_link'><a href="#UTF8_BOM-constant" title="Lich::Util::Update::SnapshotManager::UTF8_BOM (constant)">UTF8_BOM</a></span></span><span class='period'>.</span><span class='id identifier rubyid_bytesize'>bytesize</span><span class='op'>..</span><span class='rparen'>)</span> <span class='op'>:</span> <span class='id identifier rubyid_content'>content</span>
+<span class='kw'>end</span></pre>
+    </td>
+  </tr>
+</table>
+</div>
+    
+  </div>
 
   <div id="instance_method_details" class="method_details_list">
     <h2>Instance Method Details</h2>
@@ -455,12 +826,12 @@ backup.</p>
       <pre class="lines">
 
 
-116
-117
-118</pre>
+179
+180
+181</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'documented/common/update/snapshot_manager.rb', line 116</span>
+      <pre class="code"><span class="info file"># File 'documented/common/update/snapshot_manager.rb', line 179</span>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_new_data_backup_dir'>new_data_backup_dir</span>
   <span class='const'>Dir</span><span class='period'>.</span><span class='id identifier rubyid_mktmpdir'>mktmpdir</span><span class='lparen'>(</span><span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>L5-databackup-</span><span class='embexpr_beg'>#{</span><span class='const'>Time</span><span class='period'>.</span><span class='id identifier rubyid_now'>now</span><span class='period'>.</span><span class='id identifier rubyid_strftime'>strftime</span><span class='lparen'>(</span><span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_content'>%Y-%m-%d-%H-%M-%S</span><span class='tstring_end'>&#39;</span></span><span class='rparen'>)</span><span class='embexpr_end'>}</span><span class='tstring_content'>-</span><span class='tstring_end'>&quot;</span></span><span class='comma'>,</span> <span class='const'>BACKUP_DIR</span><span class='rparen'>)</span>
@@ -481,14 +852,22 @@ backup.</p>
   
 </h3><div class="docstring">
   <div class="discussion">
-    <p class="note returns_void">This method returns an undefined value.</p><p>Restores most recent snapshot from BACKUP_DIR.</p>
+    <p class="note returns_void">This method returns an undefined value.</p><p>Restores the most recent snapshot of a stable release from
+BACKUP_DIR.</p>
+<p>Every update takes a snapshot of the version it replaces, so after
+one prerelease is updated to the next, the newest snapshot holds a
+prerelease. Those are passed over (see #prerelease_snapshot?): a
+revert goes back to the last stable release that was installed,
+however many prereleases were installed since. With snapshots of
+prereleases only, it says so and changes nothing.</p>
 <p>Refuses, without changing anything, when the newest L5-snapshot-*
-directory is incomplete (no lib/version.rb declaring LICH_VERSION,
-no lich.rbw, no scripts/, or, in one an older Lich took, core
-scripts that may have been cut off part way). It names every
-incomplete directory newer than the next complete snapshot, and
-that snapshot if there is one, but never falls back to it on its
-own: an older snapshot may be several versions back.</p>
+directory left to consider is incomplete (no lib/version.rb
+declaring LICH_VERSION, no lich.rbw, no scripts/, or, in one an
+older Lich took, core scripts that may have been cut off part
+way). It names every incomplete directory newer than the next
+complete snapshot, and that snapshot if there is one, but never
+falls back to it on its own: an older snapshot may be several
+versions back.</p>
 <p>Holds the revert lock exclusively for the whole run. If another
 revert, a snapshot, or an update past its snapshot (see #snapshot)
 on the same installation holds it, says so and changes nothing.</p>
@@ -504,26 +883,26 @@ on the same installation holds it, says so and changes nothing.</p>
       <pre class="lines">
 
 
-219
-220
-221
-222
-223
-224
-225
-226
-227
-228
-229
-230
-231</pre>
+292
+293
+294
+295
+296
+297
+298
+299
+300
+301
+302
+303
+304</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'documented/common/update/snapshot_manager.rb', line 219</span>
+      <pre class="code"><span class="info file"># File 'documented/common/update/snapshot_manager.rb', line 292</span>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_revert'>revert</span>
   <span class='id identifier rubyid_respond'><span class='object_link'><a href="../../../top-level-namespace.html#respond-instance_method" title="#respond (method)">respond</a></span></span>
-  <span class='id identifier rubyid_respond'><span class='object_link'><a href="../../../top-level-namespace.html#respond-instance_method" title="#respond (method)">respond</a></span></span> <span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_content'>Reverting Lich5 to previously installed version.</span><span class='tstring_end'>&#39;</span></span>
+  <span class='id identifier rubyid_respond'><span class='object_link'><a href="../../../top-level-namespace.html#respond-instance_method" title="#respond (method)">respond</a></span></span> <span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_content'>Reverting Lich5 to the last installed stable release.</span><span class='tstring_end'>&#39;</span></span>
 
   <span class='id identifier rubyid_ran'>ran</span> <span class='op'>=</span> <span class='id identifier rubyid_with_revert_lock'>with_revert_lock</span><span class='lparen'>(</span><span class='const'>File</span><span class='op'>::</span><span class='const'>LOCK_EX</span><span class='rparen'>)</span> <span class='kw'>do</span>
     <span class='id identifier rubyid_revert_newest_snapshot'>revert_newest_snapshot</span>
@@ -550,7 +929,8 @@ on the same installation holds it, says so and changes nothing.</p>
   
 </h3><div class="docstring">
   <div class="discussion">
-    <p>Creates timestamped snapshot of lib/, lich.rbw, and core scripts.</p>
+    <p>Creates timestamped snapshot of lib/, lich.rbw, core scripts and the
+top-level files an update overwrites (see #copy_top_level_files).</p>
 <p>The copies go into a staging directory under BACKUP_DIR whose name
 #revert ignores. Only once every copy has succeeded is
 STAGED_MARKER_NAME written into it and it renamed to
@@ -647,61 +1027,61 @@ running; nothing is copied</p></div>
       <pre class="lines">
 
 
-151
-152
-153
-154
-155
-156
-157
-158
-159
-160
-161
-162
-163
-164
-165
-166
-167
-168
-169
-170
-171
-172
-173
-174
-175
-176
-177
-178
-179
-180
-181
-182
-183
-184
-185
-186
-187
-188
-189
-190
-191
-192
-193
-194
-195
-196
-197
-198
-199
-200
-201
-202</pre>
+215
+216
+217
+218
+219
+220
+221
+222
+223
+224
+225
+226
+227
+228
+229
+230
+231
+232
+233
+234
+235
+236
+237
+238
+239
+240
+241
+242
+243
+244
+245
+246
+247
+248
+249
+250
+251
+252
+253
+254
+255
+256
+257
+258
+259
+260
+261
+262
+263
+264
+265
+266</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'documented/common/update/snapshot_manager.rb', line 151</span>
+      <pre class="code"><span class="info file"># File 'documented/common/update/snapshot_manager.rb', line 215</span>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_snapshot'>snapshot</span>
   <span class='id identifier rubyid_respond'><span class='object_link'><a href="../../../top-level-namespace.html#respond-instance_method" title="#respond (method)">respond</a></span></span>
@@ -765,9 +1145,9 @@ running; nothing is copied</p></div>
 </div>
 
       <div id="footer">
-  Generated on Wed Oct 28 05:27:29 2026 by
+  Generated on Sun Dec  6 03:46:25 2026 by
   <a href="https://yardoc.org" title="Yay! A Ruby Documentation Tool" target="_parent">yard</a>
-  0.9.45 (ruby-3.2.11).
+  0.9.46 (ruby-3.2.11).
 </div>
 
     </div>

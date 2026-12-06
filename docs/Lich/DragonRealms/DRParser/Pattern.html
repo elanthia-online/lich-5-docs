@@ -88,10 +88,10 @@
 
 <h2>Overview</h2><div class="docstring">
   <div class="discussion">
-    <p>Regexp patterns for parsing DragonRealms server output.</p>
-<p>Patterns are anchored to line starts where noted to prevent player chat, ESP, or book text from
-triggering mutations to game state. Several patterns capture named groups used to extract skills,
-stats, items, and other values.</p>
+    <p>Regular expressions and other patterns that match DragonRealms server output.</p>
+<p>Organized by game state: stat lines, experience displays, spell/ability output,
+room inventory (NPCs, objects, players), inventory scrape markers, and
+miscellaneous (shutdown announcements, group status, banking).</p>
 
   </div>
 </div>
@@ -205,6 +205,42 @@ from falls through to the later branches.</p>
         </dt>
         <dd><pre class="code"><span class='tstring'><span class='regexp_beg'>%r{</span><span class='tstring_content'>\&#39;room players\&#39;&gt;&lt;/component&gt;</span><span class='regexp_end'>}</span></span><span class='period'>.</span><span class='id identifier rubyid_freeze'>freeze</span></pre></dd>
       
+        <dt id="PlayerLinkOpen-constant" class="">PlayerLinkOpen =
+          <div class="docstring">
+  <div class="discussion">
+    <p>The start of a player link (players have negative exist ids). Only
+counted, to confirm GameObj.pcs holds the list on this line; XMLParser
+does the parsing (see .linked_room_pcs).</p>
+
+  </div>
+</div>
+<div class="tags">
+  
+
+</div>
+        </dt>
+        <dd><pre class="code"><span class='tstring'><span class='regexp_beg'>/</span><span class='tstring_content'>&lt;a\b[^&gt;]*\bexist=[&quot;&#39;]-</span><span class='regexp_end'>/</span></span><span class='period'>.</span><span class='id identifier rubyid_freeze'>freeze</span></pre></dd>
+      
+        <dt id="PcProne-constant" class="">PcProne =
+          <div class="docstring">
+  <div class="discussion">
+    <p>Posture in a GameObj pc status. XMLParser's status can carry the next
+player's title (&quot;sitting and Shadow Priest &quot;), so match the word only.</p>
+
+  </div>
+</div>
+<div class="tags">
+  
+
+</div>
+        </dt>
+        <dd><pre class="code"><span class='tstring'><span class='regexp_beg'>/</span><span class='tstring_content'>\blying down\b|\bprone\b</span><span class='regexp_end'>/</span></span><span class='period'>.</span><span class='id identifier rubyid_freeze'>freeze</span></pre></dd>
+      
+        <dt id="PcSitting-constant" class="">PcSitting =
+          
+        </dt>
+        <dd><pre class="code"><span class='tstring'><span class='regexp_beg'>/</span><span class='tstring_content'>\bsitting\b</span><span class='regexp_end'>/</span></span><span class='period'>.</span><span class='id identifier rubyid_freeze'>freeze</span></pre></dd>
+      
         <dt id="RoomObjs-constant" class="">RoomObjs =
           
         </dt>
@@ -214,6 +250,70 @@ from falls through to the later branches.</p>
           
         </dt>
         <dd><pre class="code"><span class='tstring'><span class='regexp_beg'>%r{</span><span class='tstring_content'>\&#39;room objs\&#39;&gt;&lt;/component&gt;</span><span class='regexp_end'>}</span></span><span class='period'>.</span><span class='id identifier rubyid_freeze'>freeze</span></pre></dd>
+      
+        <dt id="RoomObjsCut-constant" class="">RoomObjsCut =
+          <div class="docstring">
+  <div class="discussion">
+    <p>How the game ends a room objs component it cut short because the room
+holds too much: &quot;..., a woven sack and some other stuff.</component>&quot;.
+Container listings end the same way with &quot;and a lot of other stuff.&quot;,
+so both are accepted. Anchored to the end of the component's text: a
+real object named like this mid-list must not count as a cut.</p>
+
+  </div>
+</div>
+<div class="tags">
+  
+
+</div>
+        </dt>
+        <dd><pre class="code"><span class='tstring'><span class='regexp_beg'>/</span><span class='tstring_content'> and (?:some|a lot of) other stuff\.\z</span><span class='regexp_end'>/</span></span><span class='period'>.</span><span class='id identifier rubyid_freeze'>freeze</span></pre></dd>
+      
+        <dt id="RoomObjsContinued-constant" class="">RoomObjsContinued =
+          <div class="docstring">
+  <div class="discussion">
+    <p>The full list continues the cut component's text with another object.</p>
+
+  </div>
+</div>
+<div class="tags">
+  
+
+</div>
+        </dt>
+        <dd><pre class="code"><span class='tstring'><span class='regexp_beg'>/</span><span class='tstring_content'>\A(?:,| and) </span><span class='regexp_end'>/</span></span><span class='period'>.</span><span class='id identifier rubyid_freeze'>freeze</span></pre></dd>
+      
+        <dt id="RoomObjStatus-constant" class="">RoomObjStatus =
+          <div class="docstring">
+  <div class="discussion">
+    <p>A creature's status after its bold name: &quot;(dead)&quot;, &quot;(prone)&quot;, or the
+wordier &quot;which appears dead&quot;, &quot;that is caught in a cage of swirling
+darkness&quot;. The component and the main-stream view of the same room
+can word it differently (the view uses the short form once room
+descriptions are off), so lists are compared without it.</p>
+
+  </div>
+</div>
+<div class="tags">
+  
+
+</div>
+        </dt>
+        <dd><pre class="code"><span class='tstring'><span class='regexp_beg'>%r{</span><span class='tstring_content'>(?&lt;=&lt;popBold/&gt;) (?:\([^()&lt;&gt;]*\)|(?:which|that) [^,&lt;&gt;]*?)(?=, | and |\.?\z)</span><span class='regexp_end'>}</span></span><span class='period'>.</span><span class='id identifier rubyid_freeze'>freeze</span></pre></dd>
+      
+        <dt id="Nav-constant" class="">Nav =
+          <div class="docstring">
+  <div class="discussion">
+    <p>The <nav/> (or <nav rm='...'/>) tag the game sends on every move.</p>
+
+  </div>
+</div>
+<div class="tags">
+  
+
+</div>
+        </dt>
+        <dd><pre class="code"><span class='tstring'><span class='regexp_beg'>/</span><span class='tstring_content'>&lt;nav\b</span><span class='regexp_end'>/</span></span><span class='period'>.</span><span class='id identifier rubyid_freeze'>freeze</span></pre></dd>
       
         <dt id="GroupMembers-constant" class="">GroupMembers =
           
@@ -294,9 +394,13 @@ from falls through to the later branches.</p>
           <div class="docstring">
   <div class="discussion">
     <p>Headers that open a DR inventory scrape whose <d> output we mine for
-item IDs. The two differ in completeness, which decides how we write
-GameObj (see .parse):</p>
-<pre class="code ruby"><code class="ruby">INV LIST -&gt; COMPLETE: lists everything, so we clear and repopulate.
+item IDs. Only container contents are written when the linked
+worn-items stream (pushStream id='inv') owns the worn list, which the
+scrape must not overwrite; on the legacy stream the scrape still writes
+worn items too. The two differ in completeness, which decides how
+items are written (see .parse):</p>
+<pre class="code ruby"><code class="ruby">INV LIST -&gt; COMPLETE: lists everything, so we clear and repopulate
+the container contents.
 &quot;You take a moment and rummage about your person, taking stock of
  your possessions...&quot;
 INV SEARCH &lt;word&gt; / INV &lt;category&gt; full -&gt; PARTIAL: lists only the
@@ -480,9 +584,9 @@ stem and capture the count.</p>
 </div>
 
       <div id="footer">
-  Generated on Wed Oct 28 05:27:18 2026 by
+  Generated on Sun Dec  6 03:46:03 2026 by
   <a href="https://yardoc.org" title="Yay! A Ruby Documentation Tool" target="_parent">yard</a>
-  0.9.45 (ruby-3.2.11).
+  0.9.46 (ruby-3.2.11).
 </div>
 
     </div>

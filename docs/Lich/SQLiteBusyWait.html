@@ -89,7 +89,8 @@
 <h2>Overview</h2><div class="docstring">
   <div class="discussion">
     <p>Lock waits that let the rest of the process keep running.</p>
-<p>sqlite3's busy_timeout waits inside C with the GVL held. If the lock holder
+<p>sqlite3's busy_timeout waits inside C with the GVL held (except on Windows,
+where its sleeps release the GVL; see shared connections below). If the lock holder
 is another thread of this process that still has Ruby code to run before it
 commits, it can't run, and the waiter fails when the timeout expires. A
 waiting thread also freezes every other thread (game I/O included) while
@@ -123,7 +124,9 @@ happened, a second interrupt can arrive meanwhile and land outside the
 scope it was meant for (a Timeout::ExitException after its Timeout block
 has returned), and a killed script's write can land after the writes its
 cleanup makes once the kill returns. With the C busy timeout none of this
-could happen, because nothing else ran until the wait ended.</p>
+could happen, because nothing else ran until the wait ended (except on
+Windows, where the C busy timeout's sleeps release the GVL and can deliver
+interrupts too; see shared connections below).</p>
 <p>Two exceptions keep waiting until the lock frees or the busy timeout
 expires, and deliver the interrupt afterwards:</p>
 <ul>
@@ -146,6 +149,15 @@ statement nobody closes is freed with its connection.</p>
 thread calling into it while the first sleeps in the handler blocks on
 the same connection mutex with the GVL held. Shared connections are
 therefore serialized; see SQLiteBusyWait::SerializedDatabase.</p>
+<p>On Windows that hazard does not need the Ruby handler. The precompiled
+sqlite3 gem imports Sleep() from Ruby's DLL, which exports it as
+rb_w32_Sleep, and that sleeps with the GVL released. So every sleep SQLite
+takes inside a call releases the GVL while SQLite holds the connection's
+mutex: the C busy timeout's waits, and winLock's retries of a lock that
+another process holds, which happen even with no busy timeout at all.
+Any SQLite3::Database that more than one thread can call must be
+serialized, whatever its busy timeout, or a lock held by another Lich
+process can freeze this one for good (#2254).</p>
 <p>Deferring interrupts moves where a Thread#kill lands inside
 Sequel::Database#transaction to the end of BEGIN or COMMIT; see
 SQLiteBusyWait::Transactions.</p>
@@ -177,7 +189,10 @@ SQLiteBusyWait::Transactions.</p>
         <dt id="POLL_INTERVAL_S-constant" class="">POLL_INTERVAL_S =
           <div class="docstring">
   <div class="discussion">
-    <p>Interval in seconds between busy handler poll checks for interrupts.</p>
+    <p>Interval in seconds for polling the busy handler.</p>
+<p>When a lock wait is in progress, the busy handler wakes at this interval to
+check for pending interrupts, allowing a lock wait to be interrupted without
+waiting for the full timeout to expire.</p>
 
   </div>
 </div>
@@ -223,7 +238,16 @@ under SerializedDatabase's Monitor from Statement#initialize.</p>
         <dt id="UNSERIALIZED_STATEMENT_METHODS-constant" class="">UNSERIALIZED_STATEMENT_METHODS =
           <div class="docstring">
   <div class="discussion">
-    <p>SQLite3::Statement C methods that do not acquire the connection mutex and need no Monitor serialization.</p>
+    <p class="note private">
+  <strong>This constant is part of a private API.</strong>
+  You should avoid using this constant if possible, as it may be removed or be changed in the future.
+</p>
+<p>Statement methods that do not take SQLite's connection mutex and are not
+wrapped with Monitor synchronization on a SerializedStatement.</p>
+<ul>
+<li>closed?: query state, doesn't lock</li>
+<li>prepare: runs under SerializedDatabase's Monitor from Statement#initialize</li>
+</ul>
 
   </div>
 </div>
@@ -243,13 +267,6 @@ under SerializedDatabase's Monitor from Statement#initialize.</p>
   
 </ul>
 
-  <p class="tag_title">See Also:</p>
-  <ul class="see">
-    
-      <li><span class='object_link'><a href="#UNSERIALIZED_DATABASE_METHODS-constant" title="Lich::SQLiteBusyWait::UNSERIALIZED_DATABASE_METHODS (constant)">UNSERIALIZED_DATABASE_METHODS</a></span></li>
-    
-  </ul>
-
 </div>
         </dt>
         <dd><pre class="code"><span class='qsymbols_beg'>%i[</span><span class='tstring_content'>closed?</span><span class='words_sep'> </span><span class='tstring_content'>prepare</span><span class='tstring_end'>]</span></span><span class='period'>.</span><span class='id identifier rubyid_freeze'>freeze</span></pre></dd>
@@ -261,7 +278,7 @@ under SerializedDatabase's Monitor from Statement#initialize.</p>
   <strong>This constant is part of a private API.</strong>
   You should avoid using this constant if possible, as it may be removed or be changed in the future.
 </p>
-<p>Mutex protecting one-time setup of sqlite3 gem integration.</p>
+<p>Mutex protecting the one-time setup of sqlite3 introspection and prepending.</p>
 
   </div>
 </div>
@@ -477,12 +494,12 @@ waiting (see wait_uninterrupted).</p>
       <pre class="lines">
 
 
-503
-504
-505</pre>
+609
+610
+611</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'documented/common/sqlite_connection.rb', line 503</span>
+      <pre class="code"><span class="info file"># File 'documented/common/sqlite_connection.rb', line 609</span>
 
 <span class='kw'>def</span> <span class='kw'>self</span><span class='period'>.</span><span class='id identifier rubyid_give_up_for_interrupt?'>give_up_for_interrupt?</span>
   <span class='const'>Thread</span><span class='period'>.</span><span class='id identifier rubyid_pending_interrupt?'>pending_interrupt?</span> <span class='op'>&amp;&amp;</span> <span class='op'>!</span><span class='const'>Thread</span><span class='period'>.</span><span class='id identifier rubyid_current'>current</span><span class='period'>.</span><span class='id identifier rubyid_thread_variable_get'>thread_variable_get</span><span class='lparen'>(</span><span class='const'><span class='object_link'><a href="#KEEP_WAITING_KEY-constant" title="Lich::SQLiteBusyWait::KEEP_WAITING_KEY (constant)">KEEP_WAITING_KEY</a></span></span><span class='rparen'>)</span>
@@ -519,36 +536,36 @@ busy_handler API keep their C busy timeout.</p>
       <pre class="lines">
 
 
-471
-472
-473
-474
-475
-476
-477
-478
-479
-480
-481
-482
-483
-484
-485
-486
-487
-488
-489
-490
-491
-492
-493
-494
-495
-496
-497</pre>
+577
+578
+579
+580
+581
+582
+583
+584
+585
+586
+587
+588
+589
+590
+591
+592
+593
+594
+595
+596
+597
+598
+599
+600
+601
+602
+603</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'documented/common/sqlite_connection.rb', line 471</span>
+      <pre class="code"><span class="info file"># File 'documented/common/sqlite_connection.rb', line 577</span>
 
 <span class='kw'>def</span> <span class='kw'>self</span><span class='period'>.</span><span class='id identifier rubyid_install'>install</span><span class='lparen'>(</span><span class='id identifier rubyid_conn'>conn</span><span class='comma'>,</span> <span class='id identifier rubyid_timeout_ms'>timeout_ms</span><span class='comma'>,</span> <span class='label'>shared:</span> <span class='kw'>false</span><span class='rparen'>)</span>
   <span class='kw'>return</span> <span class='id identifier rubyid_conn'>conn</span> <span class='kw'>unless</span> <span class='id identifier rubyid_conn'>conn</span><span class='period'>.</span><span class='id identifier rubyid_respond_to?'>respond_to?</span><span class='lparen'>(</span><span class='symbol'>:busy_handler</span><span class='rparen'>)</span>
@@ -608,19 +625,19 @@ is always restored.</p>
       <pre class="lines">
 
 
-456
-457
-458
-459
-460
-461
-462
-463
-464
-465</pre>
+562
+563
+564
+565
+566
+567
+568
+569
+570
+571</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'documented/common/sqlite_connection.rb', line 456</span>
+      <pre class="code"><span class="info file"># File 'documented/common/sqlite_connection.rb', line 562</span>
 
 <span class='kw'>def</span> <span class='kw'>self</span><span class='period'>.</span><span class='id identifier rubyid_keep_waiting_through_interrupts'>keep_waiting_through_interrupts</span>
   <span class='id identifier rubyid_thread'>thread</span> <span class='op'>=</span> <span class='const'>Thread</span><span class='period'>.</span><span class='id identifier rubyid_current'>current</span>
@@ -663,21 +680,21 @@ and SQLite3::Statement not listed as unserialized. Runs once.</p>
       <pre class="lines">
 
 
-510
-511
-512
-513
-514
-515
-516
-517
-518
-519
-520
-521</pre>
+616
+617
+618
+619
+620
+621
+622
+623
+624
+625
+626
+627</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'documented/common/sqlite_connection.rb', line 510</span>
+      <pre class="code"><span class="info file"># File 'documented/common/sqlite_connection.rb', line 616</span>
 
 <span class='kw'>def</span> <span class='kw'>self</span><span class='period'>.</span><span class='id identifier rubyid_prepare_sqlite3'>prepare_sqlite3</span>
   <span class='const'><span class='object_link'><a href="#SETUP_LOCK-constant" title="Lich::SQLiteBusyWait::SETUP_LOCK (constant)">SETUP_LOCK</a></span></span><span class='period'>.</span><span class='id identifier rubyid_synchronize'>synchronize</span> <span class='kw'>do</span>
@@ -725,16 +742,16 @@ the handler give up.</p>
       <pre class="lines">
 
 
-445
-446
-447
-448
-449
-450
-451</pre>
+551
+552
+553
+554
+555
+556
+557</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'documented/common/sqlite_connection.rb', line 445</span>
+      <pre class="code"><span class="info file"># File 'documented/common/sqlite_connection.rb', line 551</span>
 
 <span class='kw'>def</span> <span class='kw'>self</span><span class='period'>.</span><span class='id identifier rubyid_wait_uninterrupted'>wait_uninterrupted</span>
   <span class='const'>Thread</span><span class='period'>.</span><span class='id identifier rubyid_handle_interrupt'>handle_interrupt</span><span class='lparen'>(</span><span class='const'>Object</span> <span class='op'>=&gt;</span> <span class='symbol'>:never</span><span class='rparen'>)</span> <span class='kw'>do</span>
@@ -753,9 +770,9 @@ the handler give up.</p>
 </div>
 
       <div id="footer">
-  Generated on Wed Oct 28 05:27:14 2026 by
+  Generated on Sun Dec  6 03:45:58 2026 by
   <a href="https://yardoc.org" title="Yay! A Ruby Documentation Tool" target="_parent">yard</a>
-  0.9.45 (ruby-3.2.11).
+  0.9.46 (ruby-3.2.11).
 </div>
 
     </div>

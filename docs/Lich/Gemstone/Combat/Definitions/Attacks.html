@@ -90,11 +90,10 @@
 
 <h2>Overview</h2><div class="docstring">
   <div class="discussion">
-    <p>Spell attack definitions - reopens Attacks with the spell-initiation
-def groups. Loaded from attacks.rb (mid-module require, after
-AttackDef is defined); the constants here are spliced into
-ALL_ATTACKS there, so ordering notes below refer to that final
-concatenation.</p>
+    <p>Attacks module defines all attack patterns used to parse combat messages
+from GemStone IV and DragonRealms game feed, including second-person player
+attacks, third-person attacks by other combatants, environmental damage, and
+supplementary attacks loaded from player files.</p>
 
   </div>
 </div>
@@ -169,6 +168,8 @@ concatenation.</p>
 </span>    <span class='tstring'><span class='regexp_beg'>/</span><span class='tstring_content'>As (?&lt;target&gt;.+?) comes too close to a tendril of black mist, the mist suddenly expands into a large black cloud, which rapidly surrounds .+?, obliterating .+? from view\.</span><span class='regexp_end'>/</span></span><span class='comma'>,</span>
     <span class='comment'># Not present on GSWiki as of this writing - log-sourced only.
 </span>    <span class='tstring'><span class='regexp_beg'>/</span><span class='tstring_content'>A shadowy figure briefly materializes behind (?&lt;target&gt;[^,]+), and a silent scream courses over .+? visage\.</span><span class='regexp_end'>/</span></span><span class='comma'>,</span>
+    <span class='comment'># a creature with no face (a golem) shudders instead
+</span>    <span class='tstring'><span class='regexp_beg'>/</span><span class='tstring_content'>A shadowy figure briefly materializes behind (?&lt;target&gt;[^,]+), and .+? silently shudders\.</span><span class='regexp_end'>/</span></span><span class='comma'>,</span>
     <span class='tstring'><span class='regexp_beg'>/</span><span class='tstring_content'>The ethereal barbed whip that lies loosely coiled around you uncoils at terrifying speed\. It snaps out toward (?&lt;target&gt;[^!]+)!</span><span class='regexp_end'>/</span></span><span class='comma'>,</span>
     <span class='tstring'><span class='regexp_beg'>/</span><span class='tstring_content'>Suddenly, (?&lt;target&gt;.+?) tries to bolt away, but instead smashes into a wall of spectral force hidden within the shadows!</span><span class='regexp_end'>/</span></span><span class='comma'>,</span>
     <span class='tstring'><span class='regexp_beg'>/</span><span class='tstring_content'>Divine will surges through you, and you command the scimitar to strike at (?&lt;target&gt;[^.]+)\.</span><span class='regexp_end'>/</span></span><span class='comma'>,</span>
@@ -198,6 +199,27 @@ concatenation.</p>
     <span class='tstring'><span class='regexp_beg'>/</span><span class='tstring_content'>Craggy debris explodes from the ground beneath (?&lt;target&gt;[^!]+)!</span><span class='regexp_end'>/</span></span><span class='comma'>,</span>
     <span class='tstring'><span class='regexp_beg'>/</span><span class='tstring_content'>The earth cracks beneath (?&lt;target&gt;[^,]+), releasing a column of frigid air!</span><span class='regexp_end'>/</span></span><span class='comma'>,</span>
     <span class='tstring'><span class='regexp_beg'>/</span><span class='tstring_content'>Icy stalagmites burst from the ground beneath (?&lt;target&gt;[^!]+)!</span><span class='regexp_end'>/</span></span>
+  <span class='rbracket'>]</span><span class='period'>.</span><span class='id identifier rubyid_freeze'>freeze</span><span class='rparen'>)</span><span class='comma'>,</span>
+  <span class='comment'># Immolation (519): the later flare-up of a burning creature, 10
+</span>  <span class='comment'># seconds after the cast and every 10 after that while the flames
+</span>  <span class='comment'># last (GS4 logs 2026-11: 140 flare-ups over 660 casts). The cast
+</span>  <span class='comment'># itself is the gesture&#39;s own event.
+</span>  <span class='const'><span class='object_link'><a href="Attacks/AttackDef.html" title="Lich::Gemstone::Combat::Definitions::Attacks::AttackDef (class)">AttackDef</a></span></span><span class='period'>.</span><span class='id identifier rubyid_new'>new</span><span class='lparen'>(</span><span class='symbol'>:immolation</span><span class='comma'>,</span> <span class='lbracket'>[</span><span class='tstring'><span class='regexp_beg'>/</span><span class='tstring_content'>The flames surrounding (?&lt;target&gt;.+?) flare up violently\.\.\.</span><span class='regexp_end'>/</span></span><span class='rbracket'>]</span><span class='period'>.</span><span class='id identifier rubyid_freeze'>freeze</span><span class='rparen'>)</span><span class='comma'>,</span>
+  <span class='comment'># Sandstorm (914), one line per creature. A damage round prints the
+</span>  <span class='comment'># creature&#39;s name as plain text; a miss may carry a link (GS4 logs
+</span>  <span class='comment'># 2026-11: ~55k each of buffets and scours, ~5k misses).
+</span>  <span class='const'><span class='object_link'><a href="Attacks/AttackDef.html" title="Lich::Gemstone::Combat::Definitions::Attacks::AttackDef (class)">AttackDef</a></span></span><span class='period'>.</span><span class='id identifier rubyid_new'>new</span><span class='lparen'>(</span><span class='symbol'>:sandstorm</span><span class='comma'>,</span> <span class='lbracket'>[</span>
+    <span class='tstring'><span class='regexp_beg'>/</span><span class='tstring_content'>The sandstorm (?:buffets|scours) (?&lt;target&gt;.+?) with (?:violent, swirling winds|a blast of sand)!</span><span class='regexp_end'>/</span></span><span class='comma'>,</span>
+    <span class='tstring'><span class='regexp_beg'>/</span><span class='tstring_content'>The sandstorm whips around (?&lt;target&gt;.+?), but finds no purchase\.</span><span class='regexp_end'>/</span></span>
+  <span class='rbracket'>]</span><span class='period'>.</span><span class='id identifier rubyid_freeze'>freeze</span><span class='rparen'>)</span><span class='comma'>,</span>
+  <span class='comment'># Meteor Swarm (525), one line per creature hit, linked. The inline
+</span>  <span class='comment'># &quot;dealing N damage&quot; and the &quot;... N points of damage!&quot; line that
+</span>  <span class='comment'># follows are both dealt (the creature&#39;s health drops by each;
+</span>  <span class='comment'># GS4 log 2026-11-28: 613 -&gt; 570 -&gt; 550 for &quot;dealing 43&quot; then 20).
+</span>  <span class='comment'># Only the indoor &quot;Blazing&quot; wording is captured so far; the lead
+</span>  <span class='comment'># word is left open for the outdoor and evoked (ice) forms.
+</span>  <span class='const'><span class='object_link'><a href="Attacks/AttackDef.html" title="Lich::Gemstone::Combat::Definitions::Attacks::AttackDef (class)">AttackDef</a></span></span><span class='period'>.</span><span class='id identifier rubyid_new'>new</span><span class='lparen'>(</span><span class='symbol'>:meteor_swarm</span><span class='comma'>,</span> <span class='lbracket'>[</span>
+    <span class='tstring'><span class='regexp_beg'>/</span><span class='tstring_content'>\b[A-Z][a-z-]*(?: [a-z-]+)* meteorite fragments crash down onto (?&lt;target&gt;.+?), dealing \d+ damage!</span><span class='regexp_end'>/</span></span>
   <span class='rbracket'>]</span><span class='period'>.</span><span class='id identifier rubyid_freeze'>freeze</span><span class='rparen'>)</span><span class='comma'>,</span>
   <span class='comment'># Sphere descriptors are multi-word (&quot;icy blue&quot;, &quot;snapping and
 </span>  <span class='comment'># crackling&quot;), hence .+? rather than \w+ (round-12 generic table:
@@ -264,13 +286,18 @@ concatenation.</p>
 </span>  <span class='const'><span class='object_link'><a href="Attacks/AttackDef.html" title="Lich::Gemstone::Combat::Definitions::Attacks::AttackDef (class)">AttackDef</a></span></span><span class='period'>.</span><span class='id identifier rubyid_new'>new</span><span class='lparen'>(</span><span class='symbol'>:spiritual_malady</span><span class='comma'>,</span> <span class='lbracket'>[</span>
     <span class='tstring'><span class='regexp_beg'>/</span><span class='tstring_content'>A spiritual malady wracks (?&lt;target&gt;.+?) causing \d+ points? of damage!</span><span class='regexp_end'>/</span></span>
   <span class='rbracket'>]</span><span class='period'>.</span><span class='id identifier rubyid_freeze'>freeze</span><span class='rparen'>)</span><span class='comma'>,</span>
+  <span class='comment'># bard fear AoE, our own cry: an SSR + &quot;X looks at you in utter
+</span>  <span class='comment'># terror!&quot; per creature follows (the third-person :fear_cry is in
+</span>  <span class='comment'># THIRD_PERSON_SPELL_ATTACKS). Per-creature roll attribution:
+</span>  <span class='comment'># Processor::ROLL_BEFORE_TARGET_AOE.
+</span>  <span class='const'><span class='object_link'><a href="Attacks/AttackDef.html" title="Lich::Gemstone::Combat::Definitions::Attacks::AttackDef (class)">AttackDef</a></span></span><span class='period'>.</span><span class='id identifier rubyid_new'>new</span><span class='lparen'>(</span><span class='symbol'>:fear_cry</span><span class='comma'>,</span> <span class='lbracket'>[</span><span class='tstring'><span class='regexp_beg'>/</span><span class='tstring_content'>You let loose an eerie, modulating cry!</span><span class='regexp_end'>/</span></span><span class='rbracket'>]</span><span class='period'>.</span><span class='id identifier rubyid_freeze'>freeze</span><span class='rparen'>)</span><span class='comma'>,</span>
 <span class='rbracket'>]</span><span class='period'>.</span><span class='id identifier rubyid_freeze'>freeze</span></pre></dd>
       
         <dt id="WIKI_SPELL_ATTACKS-constant" class="">WIKI_SPELL_ATTACKS =
           <div class="docstring">
   <div class="discussion">
     <p>Spell initiations catalogued from the wiki Messaging sections
-(docs/COMBAT_DEFS_WIKI_CATALOG.md). Ordered AFTER SPELL_ATTACKS
+on gswiki.play.net. Ordered AFTER SPELL_ATTACKS
 so per-spell defs above (balefire, tonis_bolt) keep their names;
 the generic 2p bolt def is LAST in this group for the same reason.</p>
 
@@ -658,7 +685,8 @@ defs were observed live on the forge test-server runs)</p>
           <div class="docstring">
   <div class="discussion">
     <p>Combat maneuvers (cmans, PSMs, techniques) - both persons where
-the wiki documents them. Sources: docs/COMBAT_DEFS_WIKI_CATALOG.md</p>
+the wiki documents them. Sources: the GemStone IV wiki (gswiki.play.net)
+messaging sections for each maneuver</p>
 
   </div>
 </div>
@@ -967,7 +995,7 @@ spliced into ALL_ATTACKS just before this group.</p>
 </span>    <span class='tstring'><span class='regexp_beg'>/</span><span class='tstring_content'>(?&lt;attacker&gt;.+?) slashes relentlessly at (?&lt;target&gt;.+?) with </span><span class='regexp_end'>/</span></span><span class='comma'>,</span>
     <span class='tstring'><span class='regexp_beg'>/</span><span class='tstring_content'>(?&lt;attacker&gt;.+?) raises </span><span class='embexpr_beg'>#{</span><span class='const'><span class='object_link'><a href="../Definitions.html#MK_PRE-constant" title="Lich::Gemstone::Combat::Definitions::MK_PRE (constant)">MK_PRE</a></span></span><span class='embexpr_end'>}</span><span class='tstring_content'>(?:his|her|its)</span><span class='embexpr_beg'>#{</span><span class='const'><span class='object_link'><a href="../Definitions.html#MK_POST-constant" title="Lich::Gemstone::Combat::Definitions::MK_POST (constant)">MK_POST</a></span></span><span class='embexpr_end'>}</span><span class='tstring_content'> fists overhead and flails violently at (?&lt;target&gt;[^!]+)!</span><span class='regexp_end'>/</span></span><span class='comma'>,</span>
     <span class='tstring'><span class='regexp_beg'>/</span><span class='tstring_content'>(?&lt;attacker&gt;.+?) opens its stony jaws and tries to savage (?&lt;target&gt;.+?) with </span><span class='regexp_end'>/</span></span><span class='comma'>,</span>
-    <span class='tstring'><span class='regexp_beg'>/</span><span class='tstring_content'>(?&lt;attacker&gt;.+?) rears up onto its ossified hind legs and kicks at (?&lt;target&gt;.+?) with </span><span class='regexp_end'>/</span></span><span class='comma'>,</span>
+    <span class='tstring'><span class='regexp_beg'>/</span><span class='tstring_content'>(?&lt;attacker&gt;.+?) rears up onto </span><span class='embexpr_beg'>#{</span><span class='const'><span class='object_link'><a href="../Definitions.html#MK_PRE-constant" title="Lich::Gemstone::Combat::Definitions::MK_PRE (constant)">MK_PRE</a></span></span><span class='embexpr_end'>}</span><span class='tstring_content'>its</span><span class='embexpr_beg'>#{</span><span class='const'><span class='object_link'><a href="../Definitions.html#MK_POST-constant" title="Lich::Gemstone::Combat::Definitions::MK_POST (constant)">MK_POST</a></span></span><span class='embexpr_end'>}</span><span class='tstring_content'> ossified hind legs and kicks at (?&lt;target&gt;.+?) with </span><span class='regexp_end'>/</span></span><span class='comma'>,</span>
     <span class='comment'># Mounted charge: the rider clause comes FIRST and carries its
 </span>    <span class='comment'># own link to the mount, so the attacker capture must start at
 </span>    <span class='comment'># the comma - otherwise &quot;Urged on by the knight riding it&quot;
@@ -992,7 +1020,59 @@ spliced into ALL_ATTACKS just before this group.</p>
 </span>    <span class='comment'># STUNNED indicator fires just before) and &quot;drags you off into
 </span>    <span class='comment'># the dank hold&quot;, a room move. Its SMR PRECEDES the line,
 </span>    <span class='comment'># maneuver-style; the inbound held-roll exception claims it.
-</span>    <span class='tstring'><span class='regexp_beg'>/</span><span class='tstring_content'>(?&lt;attacker&gt;.+?) reaches outward, </span><span class='embexpr_beg'>#{</span><span class='const'><span class='object_link'><a href="../Definitions.html#MK_PRE-constant" title="Lich::Gemstone::Combat::Definitions::MK_PRE (constant)">MK_PRE</a></span></span><span class='embexpr_end'>}</span><span class='tstring_content'>(?:his|her|its)</span><span class='embexpr_beg'>#{</span><span class='const'><span class='object_link'><a href="../Definitions.html#MK_POST-constant" title="Lich::Gemstone::Combat::Definitions::MK_POST (constant)">MK_POST</a></span></span><span class='embexpr_end'>}</span><span class='tstring_content'> arm encircling (?&lt;target&gt;your) neck\.</span><span class='regexp_end'>/</span></span>
+</span>    <span class='tstring'><span class='regexp_beg'>/</span><span class='tstring_content'>(?&lt;attacker&gt;.+?) reaches outward, </span><span class='embexpr_beg'>#{</span><span class='const'><span class='object_link'><a href="../Definitions.html#MK_PRE-constant" title="Lich::Gemstone::Combat::Definitions::MK_PRE (constant)">MK_PRE</a></span></span><span class='embexpr_end'>}</span><span class='tstring_content'>(?:his|her|its)</span><span class='embexpr_beg'>#{</span><span class='const'><span class='object_link'><a href="../Definitions.html#MK_POST-constant" title="Lich::Gemstone::Combat::Definitions::MK_POST (constant)">MK_POST</a></span></span><span class='embexpr_end'>}</span><span class='tstring_content'> arm encircling (?&lt;target&gt;your) neck\.</span><span class='regexp_end'>/</span></span><span class='comma'>,</span>
+    <span class='comment'># Round-9 inbound forms, mined from GS4 XML logs 2026-09..11
+</span>    <span class='comment'># (45 hunting sessions): each left its AS/CS roll, damage or
+</span>    <span class='comment'># outcome unbound (elanthia-online/lich-5#2498). Lines that
+</span>    <span class='comment'># only lead in to an attack the defs already know (&quot;nods at
+</span>    <span class='comment'># you!&quot;, the dance-macabre preamble, the triton warden&#39;s
+</span>    <span class='comment'># vines) are deliberately NOT here: making them attacks would
+</span>    <span class='comment'># split one event in two. Nor is &quot;Despite desperate windmilling
+</span>    <span class='comment'># ... topples toward you!&quot;: that is a crit rider of OUR attack
+</span>    <span class='comment'># (the SMR precedes it), not the creature attacking.
+</span>    <span class='comment'># The plain charge (the mounted form above starts at the rider
+</span>    <span class='comment'># clause and must stay first).
+</span>    <span class='tstring'><span class='regexp_beg'>/</span><span class='tstring_content'>(?&lt;attacker&gt;.+?) gallops into a deadly charge at (?&lt;target&gt;[^!]+)!</span><span class='regexp_end'>/</span></span><span class='comma'>,</span>
+    <span class='comment'># kiramon myrmidon
+</span>    <span class='tstring'><span class='regexp_beg'>/</span><span class='tstring_content'>Surging forward powerfully, (?&lt;attacker&gt;.+?) slashes at (?&lt;target&gt;you|.+?) with </span><span class='embexpr_beg'>#{</span><span class='const'><span class='object_link'><a href="../Definitions.html#MK_PRE-constant" title="Lich::Gemstone::Combat::Definitions::MK_PRE (constant)">MK_PRE</a></span></span><span class='embexpr_end'>}</span><span class='tstring_content'>(?:his|her|its)</span><span class='embexpr_beg'>#{</span><span class='const'><span class='object_link'><a href="../Definitions.html#MK_POST-constant" title="Lich::Gemstone::Combat::Definitions::MK_POST (constant)">MK_POST</a></span></span><span class='embexpr_end'>}</span><span class='tstring_content'> bladed forelegs!</span><span class='regexp_end'>/</span></span><span class='comma'>,</span>
+    <span class='tstring'><span class='regexp_beg'>/</span><span class='tstring_content'>Bringing </span><span class='embexpr_beg'>#{</span><span class='const'><span class='object_link'><a href="../Definitions.html#MK_PRE-constant" title="Lich::Gemstone::Combat::Definitions::MK_PRE (constant)">MK_PRE</a></span></span><span class='embexpr_end'>}</span><span class='tstring_content'>(?:his|her|its)</span><span class='embexpr_beg'>#{</span><span class='const'><span class='object_link'><a href="../Definitions.html#MK_POST-constant" title="Lich::Gemstone::Combat::Definitions::MK_POST (constant)">MK_POST</a></span></span><span class='embexpr_end'>}</span><span class='tstring_content'> forelegs together, (?&lt;attacker&gt;.+?) attempts to pincer (?&lt;target&gt;[^!]+)!</span><span class='regexp_end'>/</span></span><span class='comma'>,</span>
+    <span class='comment'># kiramon stalker: the ambush forms carry the attacker after
+</span>    <span class='comment'># &quot;Without warning,&quot; and must precede the plain forms
+</span>    <span class='tstring'><span class='regexp_beg'>/</span><span class='tstring_content'>Without warning, (?&lt;attacker&gt;.+?) glides from the shadows and skitters mercilessly forward to slash at (?&lt;target&gt;you|.+?) with </span><span class='regexp_end'>/</span></span><span class='comma'>,</span>
+    <span class='tstring'><span class='regexp_beg'>/</span><span class='tstring_content'>Without warning, (?&lt;attacker&gt;.+?) glides from the shadows and aims a preternaturally swift bite at (?&lt;target&gt;[^!]+)!</span><span class='regexp_end'>/</span></span><span class='comma'>,</span>
+    <span class='tstring'><span class='regexp_beg'>/</span><span class='tstring_content'>(?&lt;attacker&gt;.+?) skitters mercilessly forward to slash at (?&lt;target&gt;you|.+?) with </span><span class='regexp_end'>/</span></span><span class='comma'>,</span>
+    <span class='tstring'><span class='regexp_beg'>/</span><span class='tstring_content'>(?&lt;attacker&gt;.+?) aims a preternaturally swift bite at (?&lt;target&gt;[^!]+)!</span><span class='regexp_end'>/</span></span><span class='comma'>,</span>
+    <span class='comment'># skeletal warhorse / dreadsteed
+</span>    <span class='tstring'><span class='regexp_beg'>/</span><span class='tstring_content'>(?&lt;attacker&gt;.+?) stomps at (?&lt;target&gt;you|.+?) with </span><span class='embexpr_beg'>#{</span><span class='const'><span class='object_link'><a href="../Definitions.html#MK_PRE-constant" title="Lich::Gemstone::Combat::Definitions::MK_PRE (constant)">MK_PRE</a></span></span><span class='embexpr_end'>}</span><span class='tstring_content'>(?:his|her|its)</span><span class='embexpr_beg'>#{</span><span class='const'><span class='object_link'><a href="../Definitions.html#MK_POST-constant" title="Lich::Gemstone::Combat::Definitions::MK_POST (constant)">MK_POST</a></span></span><span class='embexpr_end'>}</span><span class='tstring_content'> foot!</span><span class='regexp_end'>/</span></span><span class='comma'>,</span>
+    <span class='tstring'><span class='regexp_beg'>/</span><span class='tstring_content'>(?&lt;attacker&gt;.+?) slams </span><span class='embexpr_beg'>#{</span><span class='const'><span class='object_link'><a href="../Definitions.html#MK_PRE-constant" title="Lich::Gemstone::Combat::Definitions::MK_PRE (constant)">MK_PRE</a></span></span><span class='embexpr_end'>}</span><span class='tstring_content'>(?:his|her|its)</span><span class='embexpr_beg'>#{</span><span class='const'><span class='object_link'><a href="../Definitions.html#MK_POST-constant" title="Lich::Gemstone::Combat::Definitions::MK_POST (constant)">MK_POST</a></span></span><span class='embexpr_end'>}</span><span class='tstring_content'> head into (?&lt;target&gt;you|.+?)!</span><span class='regexp_end'>/</span></span><span class='comma'>,</span>
+    <span class='tstring'><span class='regexp_beg'>/</span><span class='tstring_content'>(?&lt;attacker&gt;.+?) scrapes at the ground with a steel-shod hoof, sending off a coruscation of sparks as .+? glares at (?&lt;target&gt;you|.+?) with eyes like burning sulphur\.</span><span class='regexp_end'>/</span></span><span class='comma'>,</span>
+    <span class='comment'># triton warden (CS/TD follows)
+</span>    <span class='tstring'><span class='regexp_beg'>/</span><span class='tstring_content'>(?&lt;attacker&gt;.+?) places one hand on top of the other, crossing </span><span class='embexpr_beg'>#{</span><span class='const'><span class='object_link'><a href="../Definitions.html#MK_PRE-constant" title="Lich::Gemstone::Combat::Definitions::MK_PRE (constant)">MK_PRE</a></span></span><span class='embexpr_end'>}</span><span class='tstring_content'>(?:his|her|its)</span><span class='embexpr_beg'>#{</span><span class='const'><span class='object_link'><a href="../Definitions.html#MK_POST-constant" title="Lich::Gemstone::Combat::Definitions::MK_POST (constant)">MK_POST</a></span></span><span class='embexpr_end'>}</span><span class='tstring_content'> palms toward (?&lt;target&gt;[^!]+)!</span><span class='regexp_end'>/</span></span><span class='comma'>,</span>
+    <span class='comment'># kiramon broodtender larvae: &quot;You dodge the larvae&#39;s ravenous assault!&quot;
+</span>    <span class='tstring'><span class='regexp_beg'>/</span><span class='tstring_content'>Several larvae squirming over the back of (?&lt;attacker&gt;.+?) leap toward (?&lt;target&gt;you|.+?), mandibles snapping\.</span><span class='regexp_end'>/</span></span><span class='comma'>,</span>
+    <span class='comment'># disfigured hive thrall
+</span>    <span class='tstring'><span class='regexp_beg'>/</span><span class='tstring_content'>(?&lt;attacker&gt;.+?) flails at (?&lt;target&gt;you|.+?) with </span><span class='embexpr_beg'>#{</span><span class='const'><span class='object_link'><a href="../Definitions.html#MK_PRE-constant" title="Lich::Gemstone::Combat::Definitions::MK_PRE (constant)">MK_PRE</a></span></span><span class='embexpr_end'>}</span><span class='tstring_content'>(?:his|her|its)</span><span class='embexpr_beg'>#{</span><span class='const'><span class='object_link'><a href="../Definitions.html#MK_POST-constant" title="Lich::Gemstone::Combat::Definitions::MK_POST (constant)">MK_POST</a></span></span><span class='embexpr_end'>}</span><span class='tstring_content'> tortured fists!</span><span class='regexp_end'>/</span></span><span class='comma'>,</span>
+    <span class='tstring'><span class='regexp_beg'>/</span><span class='tstring_content'>Twisted desperation contorts (?&lt;attacker&gt;.+?)&#39;s</span><span class='embexpr_beg'>#{</span><span class='const'><span class='object_link'><a href="../Definitions.html#MK_POST-constant" title="Lich::Gemstone::Combat::Definitions::MK_POST (constant)">MK_POST</a></span></span><span class='embexpr_end'>}</span><span class='tstring_content'> warped features as </span><span class='embexpr_beg'>#{</span><span class='const'><span class='object_link'><a href="../Definitions.html#MK_PRE-constant" title="Lich::Gemstone::Combat::Definitions::MK_PRE (constant)">MK_PRE</a></span></span><span class='embexpr_end'>}</span><span class='tstring_content'>(?:he|she|it)</span><span class='embexpr_beg'>#{</span><span class='const'><span class='object_link'><a href="../Definitions.html#MK_POST-constant" title="Lich::Gemstone::Combat::Definitions::MK_POST (constant)">MK_POST</a></span></span><span class='embexpr_end'>}</span><span class='tstring_content'> tries to grab at (?&lt;target&gt;[^!]+)!</span><span class='regexp_end'>/</span></span><span class='comma'>,</span>
+    <span class='tstring'><span class='regexp_beg'>/</span><span class='tstring_content'>Misshapen limbs flail as (?&lt;attacker&gt;.+?) flings </span><span class='embexpr_beg'>#{</span><span class='const'><span class='object_link'><a href="../Definitions.html#MK_PRE-constant" title="Lich::Gemstone::Combat::Definitions::MK_PRE (constant)">MK_PRE</a></span></span><span class='embexpr_end'>}</span><span class='tstring_content'>(?:himself|herself|itself)</span><span class='embexpr_beg'>#{</span><span class='const'><span class='object_link'><a href="../Definitions.html#MK_POST-constant" title="Lich::Gemstone::Combat::Definitions::MK_POST (constant)">MK_POST</a></span></span><span class='embexpr_end'>}</span><span class='tstring_content'> at (?&lt;target&gt;[^!]+)!</span><span class='regexp_end'>/</span></span><span class='comma'>,</span>
+    <span class='tstring'><span class='regexp_beg'>/</span><span class='tstring_content'>(?&lt;attacker&gt;.+?)&#39;s</span><span class='embexpr_beg'>#{</span><span class='const'><span class='object_link'><a href="../Definitions.html#MK_POST-constant" title="Lich::Gemstone::Combat::Definitions::MK_POST (constant)">MK_POST</a></span></span><span class='embexpr_end'>}</span><span class='tstring_content'> eyes widen as </span><span class='embexpr_beg'>#{</span><span class='const'><span class='object_link'><a href="../Definitions.html#MK_PRE-constant" title="Lich::Gemstone::Combat::Definitions::MK_PRE (constant)">MK_PRE</a></span></span><span class='embexpr_end'>}</span><span class='tstring_content'>(?:he|she|it)</span><span class='embexpr_beg'>#{</span><span class='const'><span class='object_link'><a href="../Definitions.html#MK_POST-constant" title="Lich::Gemstone::Combat::Definitions::MK_POST (constant)">MK_POST</a></span></span><span class='embexpr_end'>}</span><span class='tstring_content'> topples forward, belching caustic bile at (?&lt;target&gt;[^!]+)!</span><span class='regexp_end'>/</span></span><span class='comma'>,</span>
+    <span class='comment'># mist-wreathed banshee (the resonance clause is a prefix on the same line)
+</span>    <span class='tstring'><span class='regexp_beg'>/</span><span class='tstring_content'>(?&lt;attacker&gt;.+?) lifts </span><span class='embexpr_beg'>#{</span><span class='const'><span class='object_link'><a href="../Definitions.html#MK_PRE-constant" title="Lich::Gemstone::Combat::Definitions::MK_PRE (constant)">MK_PRE</a></span></span><span class='embexpr_end'>}</span><span class='tstring_content'>(?:his|her|its)</span><span class='embexpr_beg'>#{</span><span class='const'><span class='object_link'><a href="../Definitions.html#MK_POST-constant" title="Lich::Gemstone::Combat::Definitions::MK_POST (constant)">MK_POST</a></span></span><span class='embexpr_end'>}</span><span class='tstring_content'> voice in a terrible screech at (?&lt;target&gt;[^!]+)!</span><span class='regexp_end'>/</span></span><span class='comma'>,</span>
+    <span class='comment'># triton psionicist (an evadable bolt)
+</span>    <span class='tstring'><span class='regexp_beg'>/</span><span class='tstring_content'>(?&lt;attacker&gt;.+?) levitates a jagged piece of rock at (?&lt;target&gt;[^!]+)!</span><span class='regexp_end'>/</span></span><span class='comma'>,</span>
+    <span class='comment'># caster creatures whose CS/TD follows directly
+</span>    <span class='tstring'><span class='regexp_beg'>/</span><span class='tstring_content'>(?&lt;attacker&gt;.+?) points its hands at (?&lt;target&gt;[^!]+)!</span><span class='regexp_end'>/</span></span><span class='comma'>,</span>
+    <span class='tstring'><span class='regexp_beg'>/</span><span class='tstring_content'>(?&lt;attacker&gt;.+?) waves a hand dismissively at (?&lt;target&gt;[^!]+)!</span><span class='regexp_end'>/</span></span><span class='comma'>,</span>
+    <span class='tstring'><span class='regexp_beg'>/</span><span class='tstring_content'>(?&lt;attacker&gt;.+?) shouts out a single mystical syllable, thrusting </span><span class='embexpr_beg'>#{</span><span class='const'><span class='object_link'><a href="../Definitions.html#MK_PRE-constant" title="Lich::Gemstone::Combat::Definitions::MK_PRE (constant)">MK_PRE</a></span></span><span class='embexpr_end'>}</span><span class='tstring_content'>(?:his|her|its)</span><span class='embexpr_beg'>#{</span><span class='const'><span class='object_link'><a href="../Definitions.html#MK_POST-constant" title="Lich::Gemstone::Combat::Definitions::MK_POST (constant)">MK_POST</a></span></span><span class='embexpr_end'>}</span><span class='tstring_content'> ghostly hands at (?&lt;target&gt;[^!]+)!</span><span class='regexp_end'>/</span></span><span class='comma'>,</span>
+    <span class='comment'># dwarven marauder crystal shard
+</span>    <span class='tstring'><span class='regexp_beg'>/</span><span class='tstring_content'>(?&lt;attacker&gt;.+?) pulls out a tiny shard of jet black crystal and hurls it at (?&lt;target&gt;[^!]+)!</span><span class='regexp_end'>/</span></span><span class='comma'>,</span>
+    <span class='comment'># kiramon stalker unseen strike (the damage line follows)
+</span>    <span class='tstring'><span class='regexp_beg'>/</span><span class='tstring_content'>Catching (?&lt;target&gt;you) unaware, (?&lt;attacker&gt;.+?) carves into you with cruel and ruthless savagery!</span><span class='regexp_end'>/</span></span><span class='comma'>,</span>
+    <span class='comment'># triton brawler overhead smash
+</span>    <span class='tstring'><span class='regexp_beg'>/</span><span class='tstring_content'>(?&lt;attacker&gt;.+?) raises </span><span class='embexpr_beg'>#{</span><span class='const'><span class='object_link'><a href="../Definitions.html#MK_PRE-constant" title="Lich::Gemstone::Combat::Definitions::MK_PRE (constant)">MK_PRE</a></span></span><span class='embexpr_end'>}</span><span class='tstring_content'>(?:his|her|its)</span><span class='embexpr_beg'>#{</span><span class='const'><span class='object_link'><a href="../Definitions.html#MK_POST-constant" title="Lich::Gemstone::Combat::Definitions::MK_POST (constant)">MK_POST</a></span></span><span class='embexpr_end'>}</span><span class='tstring_content'> hands high, laces them together and brings them crashing down towards? (?&lt;target&gt;[^!]+)!</span><span class='regexp_end'>/</span></span><span class='comma'>,</span>
+    <span class='comment'># tatterdemalion ghast leap (the dodge names the ghast)
+</span>    <span class='tstring'><span class='regexp_beg'>/</span><span class='tstring_content'>(?&lt;attacker&gt;.+?) coils before leaping high into the air in a streak of fraying fabrics and rotting flesh\.  </span><span class='embexpr_beg'>#{</span><span class='const'><span class='object_link'><a href="../Definitions.html#MK_PRE-constant" title="Lich::Gemstone::Combat::Definitions::MK_PRE (constant)">MK_PRE</a></span></span><span class='embexpr_end'>}</span><span class='tstring_content'>(?:He|She|It)</span><span class='embexpr_beg'>#{</span><span class='const'><span class='object_link'><a href="../Definitions.html#MK_POST-constant" title="Lich::Gemstone::Combat::Definitions::MK_POST (constant)">MK_POST</a></span></span><span class='embexpr_end'>}</span><span class='tstring_content'> hurtles down toward (?&lt;target&gt;[^!]+)!</span><span class='regexp_end'>/</span></span><span class='comma'>,</span>
+    <span class='comment'># kiramon strandweaver web shot (AS/DS follows)
+</span>    <span class='tstring'><span class='regexp_beg'>/</span><span class='tstring_content'>(?&lt;attacker&gt;.+?) twists grotesquely, aiming </span><span class='embexpr_beg'>#{</span><span class='const'><span class='object_link'><a href="../Definitions.html#MK_PRE-constant" title="Lich::Gemstone::Combat::Definitions::MK_PRE (constant)">MK_PRE</a></span></span><span class='embexpr_end'>}</span><span class='tstring_content'>(?:his|her|its)</span><span class='embexpr_beg'>#{</span><span class='const'><span class='object_link'><a href="../Definitions.html#MK_POST-constant" title="Lich::Gemstone::Combat::Definitions::MK_POST (constant)">MK_POST</a></span></span><span class='embexpr_end'>}</span><span class='tstring_content'> spinnerets at (?&lt;target&gt;you|.+?) before shooting a clot of thick webbing!</span><span class='regexp_end'>/</span></span>
   <span class='rbracket'>]</span><span class='period'>.</span><span class='id identifier rubyid_freeze'>freeze</span><span class='rparen'>)</span><span class='comma'>,</span>
   <span class='comment'># ambush - &quot;waylay&quot; IS its own attack line (it names a target).
 </span>  <span class='comment'># The bare &quot;leaps from hiding&quot; form is NOT here: it is a
@@ -1101,6 +1181,12 @@ taken recorded as 0).</p>
 </span>    <span class='comment'># capture is a bare name, never a creature link)
 </span>    <span class='tstring'><span class='regexp_beg'>/</span><span class='tstring_content'>(?&lt;target&gt;.+?) shivers as the cold settles into </span><span class='embexpr_beg'>#{</span><span class='const'><span class='object_link'><a href="../Definitions.html#MK_PRE-constant" title="Lich::Gemstone::Combat::Definitions::MK_PRE (constant)">MK_PRE</a></span></span><span class='embexpr_end'>}</span><span class='tstring_content'>(?:his|her|its)</span><span class='embexpr_beg'>#{</span><span class='const'><span class='object_link'><a href="../Definitions.html#MK_POST-constant" title="Lich::Gemstone::Combat::Definitions::MK_POST (constant)">MK_POST</a></span></span><span class='embexpr_end'>}</span><span class='tstring_content'> flesh\.</span><span class='regexp_end'>/</span></span>
   <span class='rbracket'>]</span><span class='period'>.</span><span class='id identifier rubyid_freeze'>freeze</span><span class='rparen'>)</span><span class='comma'>,</span>
+  <span class='comment'># Kresh Warrens boltstone apparatus: a trap, not a creature (an
+</span>  <span class='comment'># object link, no MonsterBold). &quot;The lightning strikes you ...&quot;
+</span>  <span class='comment'># and the damage line follow (elanthia-online/lich-5#2498).
+</span>  <span class='const'><span class='object_link'><a href="Attacks/AttackDef.html" title="Lich::Gemstone::Combat::Definitions::Attacks::AttackDef (class)">AttackDef</a></span></span><span class='period'>.</span><span class='id identifier rubyid_new'>new</span><span class='lparen'>(</span><span class='symbol'>:boltstone_trap</span><span class='comma'>,</span> <span class='lbracket'>[</span>
+    <span class='tstring'><span class='regexp_beg'>/</span><span class='tstring_content'>As you move past (?:a|an|the) .+?, light builds within its depths before a scintillating bolt of electricity streaks toward you!</span><span class='regexp_end'>/</span></span>
+  <span class='rbracket'>]</span><span class='period'>.</span><span class='id identifier rubyid_freeze'>freeze</span><span class='rparen'>)</span><span class='comma'>,</span>
   <span class='comment'># Thorn-grown bow recoil: sheathing it rips the embedded thorns
 </span>  <span class='comment'># out of the wielder&#39;s hand (owner: &quot;my weapon hurts me when I
 </span>  <span class='comment'># put it away&quot;)
@@ -1188,28 +1274,34 @@ inflicted&quot; - the two must stay distinguishable in reports)</p>
 
 </div>
         </dt>
-        <dd><pre class="code"><span class='qsymbols_beg'>%i[</span><span class='tstring_content'>frigid_wind</span><span class='tstring_end'>]</span></span><span class='period'>.</span><span class='id identifier rubyid_freeze'>freeze</span></pre></dd>
+        <dd><pre class="code"><span class='qsymbols_beg'>%i[</span><span class='tstring_content'>frigid_wind</span><span class='words_sep'> </span><span class='tstring_content'>boltstone_trap</span><span class='tstring_end'>]</span></span><span class='period'>.</span><span class='id identifier rubyid_freeze'>freeze</span></pre></dd>
       
         <dt id="SELF_INFLICTED-constant" class="">SELF_INFLICTED =
           <div class="docstring">
   <div class="discussion">
-    <p>Attack def names whose lines describe damage inflicted by the character's own
-gear with no creature attacker. The parser reports these inbound and names the
-attacker as 'self' for the ledger.</p>
+    <p>Attack def names that describe damage to the player from their own gear.
+Attacker is recorded as 'self' in the ledger.</p>
 
   </div>
 </div>
 <div class="tags">
   
-
-  <p class="tag_title">See Also:</p>
-  <ul class="see">
-    
-      <li><span class='object_link'><a href="#ENVIRONMENTAL-constant" title="Lich::Gemstone::Combat::Definitions::Attacks::ENVIRONMENTAL (constant)">ENVIRONMENTAL</a></span></li>
-    
-      <li><span class='object_link'><a href="#ATTACKERLESS-constant" title="Lich::Gemstone::Combat::Definitions::Attacks::ATTACKERLESS (constant)">ATTACKERLESS</a></span></li>
-    
-  </ul>
+<p class="tag_title">Returns:</p>
+<ul class="return">
+  
+    <li>
+      
+      
+        <span class='type'>(<tt>Array&lt;Symbol&gt;</tt>)</span>
+      
+      
+      
+        &mdash;
+        <div class='inline'><p>frozen array of attack def names</p></div>
+      
+    </li>
+  
+</ul>
 
 </div>
         </dt>
@@ -1218,23 +1310,31 @@ attacker as 'self' for the ledger.</p>
         <dt id="ATTACKERLESS-constant" class="">ATTACKERLESS =
           <div class="docstring">
   <div class="discussion">
-    <p>Union of attack def names that describe damage to the character with no
-creature attacker. Used by the chunk gate to pass environmentally-triggered
-damage lines that would otherwise be discarded for lacking a bolded creature link.</p>
+    <p>Attack def names for damage with no creature attacker: environmental
+events (weather ticks) and self-inflicted damage (gear recoil). The parser
+reports these as inbound without requiring a 'you' capture and names the
+attacker as 'environment' or 'self' respectively.</p>
 
   </div>
 </div>
 <div class="tags">
   
-
-  <p class="tag_title">See Also:</p>
-  <ul class="see">
-    
-      <li><span class='object_link'><a href="#ENVIRONMENTAL-constant" title="Lich::Gemstone::Combat::Definitions::Attacks::ENVIRONMENTAL (constant)">ENVIRONMENTAL</a></span></li>
-    
-      <li><span class='object_link'><a href="#SELF_INFLICTED-constant" title="Lich::Gemstone::Combat::Definitions::Attacks::SELF_INFLICTED (constant)">SELF_INFLICTED</a></span></li>
-    
-  </ul>
+<p class="tag_title">Returns:</p>
+<ul class="return">
+  
+    <li>
+      
+      
+        <span class='type'>(<tt>Array&lt;Symbol&gt;</tt>)</span>
+      
+      
+      
+        &mdash;
+        <div class='inline'><p>frozen array of all attackerless attack def names</p></div>
+      
+    </li>
+  
+</ul>
 
 </div>
         </dt>
@@ -1433,6 +1533,79 @@ there is no file, so the shipped assembly is unchanged.</p>
 <span class='const'><span class='object_link'><a href="Supplements.html" title="Lich::Gemstone::Combat::Definitions::Supplements (module)">Supplements</a></span></span><span class='period'>.</span><span class='id identifier rubyid_attacks'><span class='object_link'><a href="Supplements.html#attacks-class_method" title="Lich::Gemstone::Combat::Definitions::Supplements.attacks (method)">attacks</a></span></span><span class='lparen'>(</span><span class='symbol'>:third_person</span><span class='rparen'>)</span> <span class='op'>+</span>
 <span class='const'><span class='object_link'><a href="#THIRD_PERSON_SPELL_ATTACKS-constant" title="Lich::Gemstone::Combat::Definitions::Attacks::THIRD_PERSON_SPELL_ATTACKS (constant)">THIRD_PERSON_SPELL_ATTACKS</a></span></span> <span class='op'>+</span> <span class='const'><span class='object_link'><a href="#THIRD_PERSON_ATTACKS-constant" title="Lich::Gemstone::Combat::Definitions::Attacks::THIRD_PERSON_ATTACKS (constant)">THIRD_PERSON_ATTACKS</a></span></span><span class='rparen'>)</span><span class='period'>.</span><span class='id identifier rubyid_freeze'>freeze</span></pre></dd>
       
+        <dt id="RUNNING_SPELL_ROUNDS-constant" class="">RUNNING_SPELL_ROUNDS =
+          <div class="docstring">
+  <div class="discussion">
+    <p>Rounds of spells that keep striking after the cast and name their
+creature in plain text (Earthen Fury, Sandstorm) or carry the
+spell's only trace in a later chunk (Meteor Swarm). The tracker's
+chunk gate needs a bolded creature link, so a later round with
+none was dropped before the processor saw it; these patterns let
+such a chunk through (see Processor::RUNNING_SPELL_SECONDS).</p>
+<p>A Divine Wrath round, a Volley arrow and an Immolation flare-up
+link their creature and pass the gate anyway; they are here as late
+strikes of an earlier cast or bow-raise, which an assault in
+progress is not ended by.</p>
+<p>Matched one pattern at a time behind a literal gate, never as one
+union: a player supplement may extend these names with a pattern
+that is valid alone but illegal inside a union (a numbered
+backreference beside a shipped named capture), and a union built
+at load would take the whole def file down (see detector below).</p>
+
+  </div>
+</div>
+<div class="tags">
+  
+
+</div>
+        </dt>
+        <dd><pre class="code"><span class='qsymbols_beg'>%i[</span><span class='tstring_content'>earthen_fury</span><span class='words_sep'> </span><span class='tstring_content'>sandstorm</span><span class='words_sep'> </span><span class='tstring_content'>meteor_swarm</span><span class='words_sep'> </span><span class='tstring_content'>divine_wrath</span><span class='words_sep'> </span><span class='tstring_content'>volley</span><span class='words_sep'> </span><span class='tstring_content'>immolation</span><span class='tstring_end'>]</span></span><span class='period'>.</span><span class='id identifier rubyid_freeze'>freeze</span></pre></dd>
+      
+        <dt id="RUNNING_ROUND_PATTERNS-constant" class="">RUNNING_ROUND_PATTERNS =
+          <div class="docstring">
+  <div class="discussion">
+    <p>Regex patterns for rounds of multi-round spells that continue striking
+after their cast completes. Used to pass chunks with no bolded creature link
+through the tracker's gate when they carry a spell's later round.</p>
+<p>Includes Divine Wrath, Earthen Fury, Sandstorm, Meteor Swarm, Volley arrows,
+and Immolation flare-ups. Supplemental patterns may extend this list.</p>
+
+  </div>
+</div>
+<div class="tags">
+  
+<p class="tag_title">Returns:</p>
+<ul class="return">
+  
+    <li>
+      
+      
+        <span class='type'>(<tt>Array&lt;Regexp&gt;</tt>)</span>
+      
+      
+      
+        &mdash;
+        <div class='inline'><p>frozen array of compiled regex patterns, one per
+pattern in each running-spell attack def; can be empty if no patterns exist</p></div>
+      
+    </li>
+  
+</ul>
+
+  <p class="tag_title">See Also:</p>
+  <ul class="see">
+    
+      <li><span class='object_link'><a href="#RUNNING_SPELL_ROUNDS-constant" title="Lich::Gemstone::Combat::Definitions::Attacks::RUNNING_SPELL_ROUNDS (constant)">RUNNING_SPELL_ROUNDS</a></span></li>
+    
+      <li><span class='object_link'><a href="#running_round_line%3F-class_method" title="Lich::Gemstone::Combat::Definitions::Attacks.running_round_line? (method)">running_round_line?</a></span></li>
+    
+  </ul>
+
+</div>
+        </dt>
+        <dd><pre class="code"><span class='const'><span class='object_link'><a href="#ALL_ATTACKS-constant" title="Lich::Gemstone::Combat::Definitions::Attacks::ALL_ATTACKS (constant)">ALL_ATTACKS</a></span></span><span class='period'>.</span><span class='id identifier rubyid_select'>select</span> <span class='lbrace'>{</span> <span class='op'>|</span><span class='id identifier rubyid_attack_def'>attack_def</span><span class='op'>|</span> <span class='const'><span class='object_link'><a href="#RUNNING_SPELL_ROUNDS-constant" title="Lich::Gemstone::Combat::Definitions::Attacks::RUNNING_SPELL_ROUNDS (constant)">RUNNING_SPELL_ROUNDS</a></span></span><span class='period'>.</span><span class='id identifier rubyid_include?'>include?</span><span class='lparen'>(</span><span class='id identifier rubyid_attack_def'>attack_def</span><span class='period'>.</span><span class='id identifier rubyid_name'>name</span><span class='rparen'>)</span> <span class='rbrace'>}</span>
+<span class='period'>.</span><span class='id identifier rubyid_flat_map'>flat_map</span><span class='lparen'>(</span><span class='op'>&amp;</span><span class='symbol'>:patterns</span><span class='rparen'>)</span><span class='period'>.</span><span class='id identifier rubyid_compact'>compact</span><span class='period'>.</span><span class='id identifier rubyid_freeze'>freeze</span></pre></dd>
+      
         <dt id="ATTACK_LOOKUP-constant" class="">ATTACK_LOOKUP =
           <div class="docstring">
   <div class="discussion">
@@ -1517,10 +1690,10 @@ single assignment: what the parser reads (see Definitions::Table).</p>
   
   
   
-  
+  <span class="private note title">private</span>
 
   
-    <span class="summary_desc"><div class='inline'><p>True when the line matches an attack pattern from ENVIRONMENTAL_ATTACKS, indicating damage to the character from the environment or self-inflicted gear with no creature attacker.</p></div></span>
+    <span class="summary_desc"><div class='inline'><p>Tests whether a line is an environmental or self-inflicted damage event.</p></div></span>
   
 </li>
 
@@ -1586,7 +1759,7 @@ single assignment: what the parser reads (see Definitions::Table).</p>
   <span class="private note title">private</span>
 
   
-    <span class="summary_desc"><div class='inline'><p>Returns the compiled regex union of all attack patterns, or nil if the patterns cannot be combined (e.g., due to conflicting backreferences in supplemental defs).</p></div></span>
+    <span class="summary_desc"><div class='inline'><p>Builds and caches a union regex matching any attack pattern, or returns nil if the patterns cannot be combined.</p></div></span>
   
 </li>
 
@@ -1631,6 +1804,28 @@ single assignment: what the parser reads (see Definitions::Table).</p>
 
   
     <span class="summary_desc"><div class='inline'><p>True when the line cannot match any attack pattern.</p></div></span>
+  
+</li>
+
+      
+        <li class="public ">
+  <span class="summary_signature">
+    
+      <a href="#running_round_line%3F-class_method" title="running_round_line? (class method)">.<strong>running_round_line?</strong>(line)  &#x21d2; Boolean </a>
+    
+
+    
+  </span>
+  
+  
+  
+  
+  
+  
+  
+
+  
+    <span class="summary_desc"><div class='inline'><p>Whether a line is a round of a running spell (RUNNING_SPELL_ROUNDS), supplements included: a literal gate rejects most lines cheaply, then each pattern is tried on its own, with PatternGate's timeout handling.</p></div></span>
   
 </li>
 
@@ -1693,29 +1888,29 @@ capture when the 3p form carries one.</p>
       <pre class="lines">
 
 
-717
-718
-719
-720
-721
-722
-723
-724
-725
-726
-727
-728
-729
-730
-731
-732
-733
-734
-735
-736</pre>
+778
+779
+780
+781
+782
+783
+784
+785
+786
+787
+788
+789
+790
+791
+792
+793
+794
+795
+796
+797</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'documented/gemstone/combat/defs/attacks.rb', line 717</span>
+      <pre class="code"><span class="info file"># File 'documented/gemstone/combat/defs/attacks.rb', line 778</span>
 
 <span class='kw'>def</span> <span class='kw'>self</span><span class='period'>.</span><span class='id identifier rubyid_ambush_prefix'>ambush_prefix</span><span class='lparen'>(</span><span class='id identifier rubyid_line'>line</span><span class='rparen'>)</span>
   <span class='kw'>unless</span> <span class='const'><span class='object_link'><a href="PatternGate.html" title="Lich::Gemstone::Combat::Definitions::PatternGate (module)">PatternGate</a></span></span><span class='period'>.</span><span class='id identifier rubyid_rejects?'><span class='object_link'><a href="PatternGate.html#rejects%3F-class_method" title="Lich::Gemstone::Combat::Definitions::PatternGate.rejects? (method)">rejects?</a></span></span><span class='lparen'>(</span><span class='const'>AMBUSH_GATE</span><span class='comma'>,</span> <span class='const'>AMBUSH_ALWAYS_SCAN</span><span class='comma'>,</span> <span class='id identifier rubyid_line'>line</span><span class='rparen'>)</span>
@@ -1753,22 +1948,16 @@ capture when the 3p form carries one.</p>
   
 </h3><div class="docstring">
   <div class="discussion">
-    <p>True when the line matches an attack pattern from ENVIRONMENTAL_ATTACKS,
-indicating damage to the character from the environment or self-inflicted gear
-with no creature attacker.</p>
+    <p class="note private">
+  <strong>This method is part of a private API.</strong>
+  You should avoid using this method if possible, as it may be removed or be changed in the future.
+</p>
+<p>Tests whether a line is an environmental or self-inflicted damage event.</p>
 
   </div>
 </div>
 <div class="tags">
-  
-  <div class="examples">
-    <h4 class="tag_title">Examples:</h4>
-    
-      
-      <pre class="example code"><code><span class='id identifier rubyid_attackerless_line?'>attackerless_line?</span><span class='lparen'>(</span><span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>The burn of the cold tears precious warmth from your flesh.</span><span class='tstring_end'>&quot;</span></span><span class='rparen'>)</span> <span class='comment'>#=&gt; true</span></code></pre>
-    
-  </div>
-<p class="tag_title">Parameters:</p>
+  <p class="tag_title">Parameters:</p>
 <ul class="param">
   
     <li>
@@ -1781,7 +1970,7 @@ with no creature attacker.</p>
       
       
         &mdash;
-        <div class='inline'><p>a line from the combat log</p></div>
+        <div class='inline'><p>a game message line</p></div>
       
     </li>
   
@@ -1798,18 +1987,11 @@ with no creature attacker.</p>
       
       
         &mdash;
-        <div class='inline'><p>true if the line matches an attackerless pattern</p></div>
+        <div class='inline'><p>true when the line matches an ATTACKERLESS attack pattern</p></div>
       
     </li>
   
 </ul>
-
-  <p class="tag_title">See Also:</p>
-  <ul class="see">
-    
-      <li><span class='object_link'><a href="#ATTACKERLESS_PATTERN-constant" title="Lich::Gemstone::Combat::Definitions::Attacks::ATTACKERLESS_PATTERN (constant)">ATTACKERLESS_PATTERN</a></span></li>
-    
-  </ul>
 
 </div><table class="source_code">
   <tr>
@@ -1817,12 +1999,12 @@ with no creature attacker.</p>
       <pre class="lines">
 
 
-638
-639
-640</pre>
+699
+700
+701</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'documented/gemstone/combat/defs/attacks.rb', line 638</span>
+      <pre class="code"><span class="info file"># File 'documented/gemstone/combat/defs/attacks.rb', line 699</span>
 
 <span class='kw'>def</span> <span class='kw'>self</span><span class='period'>.</span><span class='id identifier rubyid_attackerless_line?'>attackerless_line?</span><span class='lparen'>(</span><span class='id identifier rubyid_line'>line</span><span class='rparen'>)</span>
   <span class='const'><span class='object_link'><a href="#ATTACKERLESS_PATTERN-constant" title="Lich::Gemstone::Combat::Definitions::Attacks::ATTACKERLESS_PATTERN (constant)">ATTACKERLESS_PATTERN</a></span></span><span class='period'>.</span><span class='id identifier rubyid_match?'>match?</span><span class='lparen'>(</span><span class='id identifier rubyid_line'>line</span><span class='rparen'>)</span>
@@ -1882,14 +2064,14 @@ so a script still reading ATTACK_DETECTOR keeps working.</p>
       <pre class="lines">
 
 
-818
-819
-820
-821
-822</pre>
+925
+926
+927
+928
+929</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'documented/gemstone/combat/defs/attacks.rb', line 818</span>
+      <pre class="code"><span class="info file"># File 'documented/gemstone/combat/defs/attacks.rb', line 925</span>
 
 <span class='kw'>def</span> <span class='kw'>self</span><span class='period'>.</span><span class='id identifier rubyid_const_missing'>const_missing</span><span class='lparen'>(</span><span class='id identifier rubyid_name'>name</span><span class='rparen'>)</span>
   <span class='kw'>return</span> <span class='id identifier rubyid_detector'>detector</span> <span class='kw'>if</span> <span class='id identifier rubyid_name'>name</span> <span class='op'>==</span> <span class='symbol'>:ATTACK_DETECTOR</span>
@@ -1943,13 +2125,13 @@ de grace kill line</p></div>
       <pre class="lines">
 
 
-587
-588
-589
-590</pre>
+654
+655
+656
+657</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'documented/gemstone/combat/defs/attacks.rb', line 587</span>
+      <pre class="code"><span class="info file"># File 'documented/gemstone/combat/defs/attacks.rb', line 654</span>
 
 <span class='kw'>def</span> <span class='kw'>self</span><span class='period'>.</span><span class='id identifier rubyid_coup_kill_location'>coup_kill_location</span><span class='lparen'>(</span><span class='id identifier rubyid_line'>line</span><span class='rparen'>)</span>
   <span class='const'><span class='object_link'><a href="#COUP_KILL_PATTERNS-constant" title="Lich::Gemstone::Combat::Definitions::Attacks::COUP_KILL_PATTERNS (constant)">COUP_KILL_PATTERNS</a></span></span><span class='period'>.</span><span class='id identifier rubyid_each'>each</span> <span class='lbrace'>{</span> <span class='op'>|</span><span class='id identifier rubyid_pattern'>pattern</span><span class='comma'>,</span> <span class='id identifier rubyid_loc'>loc</span><span class='op'>|</span> <span class='kw'>return</span> <span class='id identifier rubyid_loc'>loc</span> <span class='kw'>if</span> <span class='id identifier rubyid_pattern'>pattern</span><span class='period'>.</span><span class='id identifier rubyid_match?'>match?</span><span class='lparen'>(</span><span class='id identifier rubyid_line'>line</span><span class='rparen'>)</span> <span class='rbrace'>}</span>
@@ -1975,12 +2157,13 @@ de grace kill line</p></div>
   <strong>This method is part of a private API.</strong>
   You should avoid using this method if possible, as it may be removed or be changed in the future.
 </p>
-<p>Returns the compiled regex union of all attack patterns, or nil if the
-patterns cannot be combined (e.g., due to conflicting backreferences in
-supplemental defs). Built lazily on first call and memoized as a module ivar.</p>
-<p>Primarily for back-compatibility: older code reading the legacy ATTACK_DETECTOR
-constant will receive this union. The parser itself uses the PatternGate literal
-gate for better performance.</p>
+<p>Builds and caches a union regex matching any attack pattern, or returns
+nil if the patterns cannot be combined. Built on first use to avoid loading
+the whole def file when supplemental patterns are invalid (numbered backrefs
+beside named captures).</p>
+<p>This method exists for back-compatibility; the parser uses PatternGate's
+literal-substring gate for performance. A script reading the deprecated
+ATTACK_DETECTOR constant will resolve here via const_missing.</p>
 
   </div>
 </div>
@@ -1997,7 +2180,8 @@ gate for better performance.</p>
       
       
         &mdash;
-        <div class='inline'><p>union of all ATTACK_LOOKUP patterns, or nil if union fails</p></div>
+        <div class='inline'><p>a union of all attack patterns, or nil if compilation
+failed; memoized after first call</p></div>
       
     </li>
   
@@ -2006,9 +2190,11 @@ gate for better performance.</p>
   <p class="tag_title">See Also:</p>
   <ul class="see">
     
-      <li><span class='object_link'><a href="#TABLE-constant" title="Lich::Gemstone::Combat::Definitions::Attacks::TABLE (constant)">TABLE</a></span></li>
+      <li><span class='object_link'><a href="#const_missing-class_method" title="Lich::Gemstone::Combat::Definitions::Attacks.const_missing (method)">const_missing</a></span></li>
     
-      <li><span class='object_link'><a href="PatternGate.html" title="Lich::Gemstone::Combat::Definitions::PatternGate (module)">PatternGate</a></span></li>
+      <li>ATTACK_GATE</li>
+    
+      <li><span class='object_link'><a href="#TABLE-constant" title="Lich::Gemstone::Combat::Definitions::Attacks::TABLE (constant)">TABLE</a></span></li>
     
   </ul>
 
@@ -2018,14 +2204,14 @@ gate for better performance.</p>
       <pre class="lines">
 
 
-836
-837
-838
-839
-840</pre>
+946
+947
+948
+949
+950</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'documented/gemstone/combat/defs/attacks.rb', line 836</span>
+      <pre class="code"><span class="info file"># File 'documented/gemstone/combat/defs/attacks.rb', line 946</span>
 
 <span class='kw'>def</span> <span class='kw'>self</span><span class='period'>.</span><span class='id identifier rubyid_detector'>detector</span>
   <span class='kw'>return</span> <span class='ivar'>@detector</span> <span class='kw'>if</span> <span class='kw'>defined?</span><span class='lparen'>(</span><span class='ivar'>@detector</span><span class='rparen'>)</span>
@@ -2063,19 +2249,19 @@ intended victim's noun.</p>
       <pre class="lines">
 
 
-770
-771
-772
-773
-774
-775
-776
-777
-778
-779</pre>
+831
+832
+833
+834
+835
+836
+837
+838
+839
+840</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'documented/gemstone/combat/defs/attacks.rb', line 770</span>
+      <pre class="code"><span class="info file"># File 'documented/gemstone/combat/defs/attacks.rb', line 831</span>
 
 <span class='kw'>def</span> <span class='kw'>self</span><span class='period'>.</span><span class='id identifier rubyid_redirect_prefix'>redirect_prefix</span><span class='lparen'>(</span><span class='id identifier rubyid_line'>line</span><span class='rparen'>)</span>
   <span class='kw'>return</span> <span class='kw'>nil</span> <span class='kw'>if</span> <span class='const'><span class='object_link'><a href="PatternGate.html" title="Lich::Gemstone::Combat::Definitions::PatternGate (module)">PatternGate</a></span></span><span class='period'>.</span><span class='id identifier rubyid_rejects?'><span class='object_link'><a href="PatternGate.html#rejects%3F-class_method" title="Lich::Gemstone::Combat::Definitions::PatternGate.rejects? (method)">rejects?</a></span></span><span class='lparen'>(</span><span class='const'>REDIRECT_GATE</span><span class='comma'>,</span> <span class='const'>REDIRECT_ALWAYS_SCAN</span><span class='comma'>,</span> <span class='id identifier rubyid_line'>line</span><span class='rparen'>)</span>
@@ -2129,15 +2315,95 @@ intended victim's noun.</p>
       <pre class="lines">
 
 
-863
-864
-865</pre>
+973
+974
+975</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'documented/gemstone/combat/defs/attacks.rb', line 863</span>
+      <pre class="code"><span class="info file"># File 'documented/gemstone/combat/defs/attacks.rb', line 973</span>
 
 <span class='kw'>def</span> <span class='kw'>self</span><span class='period'>.</span><span class='id identifier rubyid_rejects?'>rejects?</span><span class='lparen'>(</span><span class='id identifier rubyid_line'>line</span><span class='rparen'>)</span>
   <span class='const'><span class='object_link'><a href="#TABLE-constant" title="Lich::Gemstone::Combat::Definitions::Attacks::TABLE (constant)">TABLE</a></span></span><span class='period'>.</span><span class='id identifier rubyid_rejects?'>rejects?</span><span class='lparen'>(</span><span class='id identifier rubyid_line'>line</span><span class='rparen'>)</span>
+<span class='kw'>end</span></pre>
+    </td>
+  </tr>
+</table>
+</div>
+    
+      <div class="method_details ">
+  <h3 class="signature " id="running_round_line?-class_method">
+  
+    .<strong>running_round_line?</strong>(line)  &#x21d2; <tt>Boolean</tt> 
+  
+
+  
+
+  
+</h3><div class="docstring">
+  <div class="discussion">
+    <p>Whether a line is a round of a running spell (RUNNING_SPELL_ROUNDS),
+supplements included: a literal gate rejects most lines cheaply,
+then each pattern is tried on its own, with PatternGate's timeout
+handling.</p>
+
+  </div>
+</div>
+<div class="tags">
+  <p class="tag_title">Parameters:</p>
+<ul class="param">
+  
+    <li>
+      
+        <span class='name'>line</span>
+      
+      
+        <span class='type'>(<tt><span class='object_link'><a href="../../../../String.html" title="String (class)">String</a></span></tt>)</span>
+      
+      
+      
+        &mdash;
+        <div class='inline'><p>a game line</p></div>
+      
+    </li>
+  
+</ul>
+
+<p class="tag_title">Returns:</p>
+<ul class="return">
+  
+    <li>
+      
+      
+        <span class='type'>(<tt>Boolean</tt>)</span>
+      
+      
+      
+        &mdash;
+        <div class='inline'><p>true when a running-spell round pattern matches</p></div>
+      
+    </li>
+  
+</ul>
+
+</div><table class="source_code">
+  <tr>
+    <td>
+      <pre class="lines">
+
+
+900
+901
+902
+903
+904</pre>
+    </td>
+    <td>
+      <pre class="code"><span class="info file"># File 'documented/gemstone/combat/defs/attacks.rb', line 900</span>
+
+<span class='kw'>def</span> <span class='kw'>self</span><span class='period'>.</span><span class='id identifier rubyid_running_round_line?'>running_round_line?</span><span class='lparen'>(</span><span class='id identifier rubyid_line'>line</span><span class='rparen'>)</span>
+  <span class='kw'>return</span> <span class='kw'>false</span> <span class='kw'>if</span> <span class='const'><span class='object_link'><a href="PatternGate.html" title="Lich::Gemstone::Combat::Definitions::PatternGate (module)">PatternGate</a></span></span><span class='period'>.</span><span class='id identifier rubyid_rejects?'><span class='object_link'><a href="PatternGate.html#rejects%3F-class_method" title="Lich::Gemstone::Combat::Definitions::PatternGate.rejects? (method)">rejects?</a></span></span><span class='lparen'>(</span><span class='const'>RUNNING_ROUND_GATE</span><span class='comma'>,</span> <span class='const'>RUNNING_ROUND_ALWAYS</span><span class='comma'>,</span> <span class='id identifier rubyid_line'>line</span><span class='rparen'>)</span>
+
+  <span class='const'><span class='object_link'><a href="#RUNNING_ROUND_PATTERNS-constant" title="Lich::Gemstone::Combat::Definitions::Attacks::RUNNING_ROUND_PATTERNS (constant)">RUNNING_ROUND_PATTERNS</a></span></span><span class='period'>.</span><span class='id identifier rubyid_any?'>any?</span> <span class='lbrace'>{</span> <span class='op'>|</span><span class='id identifier rubyid_rx'>rx</span><span class='op'>|</span> <span class='const'><span class='object_link'><a href="PatternGate.html" title="Lich::Gemstone::Combat::Definitions::PatternGate (module)">PatternGate</a></span></span><span class='period'>.</span><span class='id identifier rubyid_safe_match?'><span class='object_link'><a href="PatternGate.html#safe_match%3F-class_method" title="Lich::Gemstone::Combat::Definitions::PatternGate.safe_match? (method)">safe_match?</a></span></span><span class='lparen'>(</span><span class='id identifier rubyid_rx'>rx</span><span class='comma'>,</span> <span class='id identifier rubyid_line'>line</span><span class='rparen'>)</span> <span class='rbrace'>}</span>
 <span class='kw'>end</span></pre>
     </td>
   </tr>
@@ -2184,10 +2450,10 @@ intended victim's noun.</p>
       <pre class="lines">
 
 
-860</pre>
+970</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'documented/gemstone/combat/defs/attacks.rb', line 860</span>
+      <pre class="code"><span class="info file"># File 'documented/gemstone/combat/defs/attacks.rb', line 970</span>
 
 <span class='kw'>def</span> <span class='kw'>self</span><span class='period'>.</span><span class='id identifier rubyid_table'>table</span> <span class='op'>=</span> <span class='const'><span class='object_link'><a href="#TABLE-constant" title="Lich::Gemstone::Combat::Definitions::Attacks::TABLE (constant)">TABLE</a></span></span></pre>
     </td>
@@ -2200,9 +2466,9 @@ intended victim's noun.</p>
 </div>
 
       <div id="footer">
-  Generated on Wed Oct 28 05:27:16 2026 by
+  Generated on Sun Dec  6 03:46:01 2026 by
   <a href="https://yardoc.org" title="Yay! A Ruby Documentation Tool" target="_parent">yard</a>
-  0.9.45 (ruby-3.2.11).
+  0.9.46 (ruby-3.2.11).
 </div>
 
     </div>

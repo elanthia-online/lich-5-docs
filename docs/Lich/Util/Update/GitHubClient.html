@@ -104,11 +104,13 @@
 
 <h2>Overview</h2><div class="docstring">
   <div class="discussion">
-    <p>HTTP client for GitHub API with caching and token authentication.</p>
-<p>Fetches JSON from GitHub API endpoints with in-memory caching (TTL-based).
-Supports optional Bearer token authentication from DATA_DIR/githubtoken.txt.
-Failed requests do not print; instead they record a classified FetchError in
-#last_error and write details to the debug log.</p>
+    <p>HTTP client for GitHub API with token authentication, caching, and classified error handling.</p>
+<p>Provides JSON and raw GET requests with optional Bearer token auth from DATA_DIR/githubtoken.txt.
+Maintains an in-memory response cache with configurable TTL. Failed requests do not print;
+the client records a classified FetchError in #last_error for the calling thread and writes
+raw details to the debug log. Callers report failures once in terms of what was not done.</p>
+<p>Rate limits and GitHub outages are distinguished from repository-specific failures: the
+former halt multi-repo syncs, the latter allow sync to continue.</p>
 
   </div>
 </div>
@@ -118,16 +120,68 @@ Failed requests do not print; instead they record a classified FetchError in
     <h4 class="tag_title">Examples:</h4>
     
       
-        <h5 class="example_title"><div class='inline'><p>Fetch a GitHub repository's release data</p></div></h5>
+        <h5 class="example_title"><div class='inline'><p>Fetch and cache GitHub API JSON</p></div></h5>
       
-      <pre class="example code"><code><span class='id identifier rubyid_client'>client</span> <span class='op'>=</span> <span class='const'>GitHubClient</span><span class='period'>.</span><span class='id identifier rubyid_new'><span class='object_link'><a href="#initialize-instance_method" title="Lich::Util::Update::GitHubClient#initialize (method)">new</a></span></span><span class='lparen'>(</span><span class='label'>cache_ttl:</span> <span class='int'>300</span><span class='rparen'>)</span>
-<span class='id identifier rubyid_data'>data</span> <span class='op'>=</span> <span class='id identifier rubyid_client'>client</span><span class='period'>.</span><span class='id identifier rubyid_fetch_github_json'>fetch_github_json</span><span class='lparen'>(</span><span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>https://api.github.com/repos/owner/repo/releases</span><span class='tstring_end'>&quot;</span></span><span class='rparen'>)</span>
-<span class='id identifier rubyid_puts'>puts</span> <span class='id identifier rubyid_client'>client</span><span class='period'>.</span><span class='id identifier rubyid_last_error'>last_error</span><span class='period'>.</span><span class='id identifier rubyid_kind'>kind</span> <span class='kw'>if</span> <span class='id identifier rubyid_client'>client</span><span class='period'>.</span><span class='id identifier rubyid_last_error'>last_error</span></code></pre>
+      <pre class="example code"><code><span class='id identifier rubyid_client'>client</span> <span class='op'>=</span> <span class='const'>GitHubClient</span><span class='period'>.</span><span class='id identifier rubyid_new'><span class='object_link'><a href="#initialize-instance_method" title="Lich::Util::Update::GitHubClient#initialize (method)">new</a></span></span><span class='lparen'>(</span><span class='label'>cache_ttl:</span> <span class='int'>60</span><span class='rparen'>)</span>
+<span class='id identifier rubyid_data'>data</span> <span class='op'>=</span> <span class='id identifier rubyid_client'>client</span><span class='period'>.</span><span class='id identifier rubyid_fetch_github_json'>fetch_github_json</span><span class='lparen'>(</span><span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>https://api.github.com/repos/owner/repo/releases/latest</span><span class='tstring_end'>&quot;</span></span><span class='rparen'>)</span>
+<span class='kw'>if</span> <span class='id identifier rubyid_data'>data</span>
+  <span class='id identifier rubyid_version'>version</span> <span class='op'>=</span> <span class='id identifier rubyid_data'>data</span><span class='lbracket'>[</span><span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>tag_name</span><span class='tstring_end'>&quot;</span></span><span class='rbracket'>]</span>
+<span class='kw'>elsif</span> <span class='id identifier rubyid_client'>client</span><span class='period'>.</span><span class='id identifier rubyid_last_error'>last_error</span><span class='op'>&amp;.</span><span class='id identifier rubyid_global?'>global?</span>
+  <span class='comment'># GitHub is down; stop syncing
+</span><span class='kw'>else</span>
+  <span class='comment'># Repository not found or access denied; continue syncing other repos
+</span><span class='kw'>end</span></code></pre>
     
   </div>
 
 
 </div>
+  
+    <h2>
+      Constant Summary
+      <small><a href="#" class="constants_summary_toggle">collapse</a></small>
+    </h2>
+
+    <dl class="constants">
+      
+        <dt id="OPEN_TIMEOUT-constant" class="">OPEN_TIMEOUT =
+          <div class="docstring">
+  <div class="discussion">
+    <p>Seconds to wait for the TCP connect, and again for the TLS
+handshake. lich5-update commands run on the client input thread,
+so a stalled GitHub would otherwise hold typed game commands for
+Net::HTTP's 60 s defaults.</p>
+
+  </div>
+</div>
+<div class="tags">
+  
+
+</div>
+        </dt>
+        <dd><pre class="code"><span class='int'>10</span></pre></dd>
+      
+        <dt id="READ_TIMEOUT-constant" class="">READ_TIMEOUT =
+          <div class="docstring">
+  <div class="discussion">
+    <p>Seconds to wait for each read. Bodies here are API JSON and single
+script files, so a read that stalls this long has failed. Net::HTTP
+would otherwise retry a timed-out GET once, doubling the wait, so
+perform_get turns that retry off and retries only a dropped
+connection itself.</p>
+
+  </div>
+</div>
+<div class="tags">
+  
+
+</div>
+        </dt>
+        <dd><pre class="code"><span class='int'>30</span></pre></dd>
+      
+    </dl>
+  
+
 
 
 
@@ -166,6 +220,38 @@ Failed requests do not print; instead they record a classified FetchError in
 
 
 
+  
+    <h2>
+      Class Method Summary
+      <small><a href="#" class="summary_toggle">collapse</a></small>
+    </h2>
+
+    <ul class="summary">
+      
+        <li class="public ">
+  <span class="summary_signature">
+    
+      <a href="#open_uri_timeouts-class_method" title="open_uri_timeouts (class method)">.<strong>open_uri_timeouts</strong>  &#x21d2; Hash{Symbol=&gt;Numeric} </a>
+    
+
+    
+  </span>
+  
+  
+  
+  
+  
+  
+  
+
+  
+    <span class="summary_desc"><div class='inline'><p>Timeout options for the release and branch archive downloads.</p></div></span>
+  
+</li>
+
+      
+    </ul>
+    
   
     <h2>
       Instance Method Summary
@@ -337,16 +423,16 @@ Failed requests do not print; instead they record a classified FetchError in
       <pre class="lines">
 
 
-56
-57
-58
-59
-60
-61
-62</pre>
+93
+94
+95
+96
+97
+98
+99</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'documented/common/update/github_client.rb', line 56</span>
+      <pre class="code"><span class="info file"># File 'documented/common/update/github_client.rb', line 93</span>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_initialize'>initialize</span><span class='lparen'>(</span><span class='label'>cache_ttl:</span> <span class='int'>60</span><span class='rparen'>)</span>
   <span class='ivar'>@http_cache</span> <span class='op'>=</span> <span class='lbrace'>{</span><span class='rbrace'>}</span>
@@ -391,12 +477,12 @@ Failed requests do not print; instead they record a classified FetchError in
       <pre class="lines">
 
 
-53
-54
-55</pre>
+90
+91
+92</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'documented/common/update/github_client.rb', line 53</span>
+      <pre class="code"><span class="info file"># File 'documented/common/update/github_client.rb', line 90</span>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_http_cache'>http_cache</span>
   <span class='ivar'>@http_cache</span>
@@ -408,6 +494,75 @@ Failed requests do not print; instead they record a classified FetchError in
     
   </div>
 
+
+  <div id="class_method_details" class="method_details_list">
+    <h2>Class Method Details</h2>
+
+    
+      <div class="method_details first">
+  <h3 class="signature first" id="open_uri_timeouts-class_method">
+  
+    .<strong>open_uri_timeouts</strong>  &#x21d2; <tt><span class='object_link'><a href="../../../Hash.html" title="Hash (class)">Hash</a></span>{Symbol=&gt;<span class='object_link'><a href="../../../Numeric.html" title="Numeric (class)">Numeric</a></span>}</tt> 
+  
+
+  
+
+  
+</h3><div class="docstring">
+  <div class="discussion">
+    <p>Timeout options for the release and branch archive downloads. They
+go through open-uri instead of perform_get because GitHub answers
+them with a redirect (to codeload or the release-asset host), which
+open-uri follows and perform_get does not. open-uri applies these
+to every hop.</p>
+<p>open-uri cannot turn off Net::HTTP's retry, so a server that stalls
+before sending response headers costs two READ_TIMEOUTs. Net::HTTP
+never retries once the body has started, so a download that stalls
+partway fails instead of being restarted into the same buffer.</p>
+
+  </div>
+</div>
+<div class="tags">
+  
+<p class="tag_title">Returns:</p>
+<ul class="return">
+  
+    <li>
+      
+      
+        <span class='type'>(<tt><span class='object_link'><a href="../../../Hash.html" title="Hash (class)">Hash</a></span>{Symbol=&gt;<span class='object_link'><a href="../../../Numeric.html" title="Numeric (class)">Numeric</a></span>}</tt>)</span>
+      
+      
+      
+        &mdash;
+        <div class='inline'><p>options for URI::HTTP#open</p></div>
+      
+    </li>
+  
+</ul>
+
+</div><table class="source_code">
+  <tr>
+    <td>
+      <pre class="lines">
+
+
+86
+87
+88</pre>
+    </td>
+    <td>
+      <pre class="code"><span class="info file"># File 'documented/common/update/github_client.rb', line 86</span>
+
+<span class='kw'>def</span> <span class='kw'>self</span><span class='period'>.</span><span class='id identifier rubyid_open_uri_timeouts'>open_uri_timeouts</span>
+  <span class='lbrace'>{</span> <span class='label'>open_timeout:</span> <span class='const'><span class='object_link'><a href="#OPEN_TIMEOUT-constant" title="Lich::Util::Update::GitHubClient::OPEN_TIMEOUT (constant)">OPEN_TIMEOUT</a></span></span><span class='comma'>,</span> <span class='label'>read_timeout:</span> <span class='const'><span class='object_link'><a href="#READ_TIMEOUT-constant" title="Lich::Util::Update::GitHubClient::READ_TIMEOUT (constant)">READ_TIMEOUT</a></span></span> <span class='rbrace'>}</span>
+<span class='kw'>end</span></pre>
+    </td>
+  </tr>
+</table>
+</div>
+    
+  </div>
 
   <div id="instance_method_details" class="method_details_list">
     <h2>Instance Method Details</h2>
@@ -471,29 +626,29 @@ Failed requests do not print; instead they record a classified FetchError in
       <pre class="lines">
 
 
-77
-78
-79
-80
-81
-82
-83
-84
-85
-86
-87
-88
-89
-90
-91
-92
-93
-94
-95
-96</pre>
+114
+115
+116
+117
+118
+119
+120
+121
+122
+123
+124
+125
+126
+127
+128
+129
+130
+131
+132
+133</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'documented/common/update/github_client.rb', line 77</span>
+      <pre class="code"><span class="info file"># File 'documented/common/update/github_client.rb', line 114</span>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_fetch_github_json'>fetch_github_json</span><span class='lparen'>(</span><span class='id identifier rubyid_url'>url</span><span class='rparen'>)</span>
   <span class='id identifier rubyid_now'>now</span> <span class='op'>=</span> <span class='const'>Time</span><span class='period'>.</span><span class='id identifier rubyid_now'>now</span><span class='period'>.</span><span class='id identifier rubyid_to_i'>to_i</span>
@@ -560,24 +715,24 @@ Failed requests do not print; instead they record a classified FetchError in
       <pre class="lines">
 
 
-133
-134
-135
-136
-137
-138
-139
-140
-141
-142
-143
-144
-145
-146
-147</pre>
+170
+171
+172
+173
+174
+175
+176
+177
+178
+179
+180
+181
+182
+183
+184</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'documented/common/update/github_client.rb', line 133</span>
+      <pre class="code"><span class="info file"># File 'documented/common/update/github_client.rb', line 170</span>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_github_token'>github_token</span>
   <span class='kw'>return</span> <span class='ivar'>@github_token</span> <span class='kw'>if</span> <span class='ivar'>@github_token_loaded</span>
@@ -676,31 +831,31 @@ do not need a token, so a stale githubtoken.txt should not block updates.</p>
       <pre class="lines">
 
 
-107
-108
-109
-110
-111
-112
-113
-114
-115
-116
-117
-118
-119
-120
-121
-122
-123
-124
-125
-126
-127
-128</pre>
+144
+145
+146
+147
+148
+149
+150
+151
+152
+153
+154
+155
+156
+157
+158
+159
+160
+161
+162
+163
+164
+165</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'documented/common/update/github_client.rb', line 107</span>
+      <pre class="code"><span class="info file"># File 'documented/common/update/github_client.rb', line 144</span>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_http_get'>http_get</span><span class='lparen'>(</span><span class='id identifier rubyid_url'>url</span><span class='comma'>,</span> <span class='label'>auth:</span> <span class='kw'>true</span><span class='rparen'>)</span>
   <span class='kw'>self</span><span class='period'>.</span><span class='id identifier rubyid_last_error'>last_error</span> <span class='op'>=</span> <span class='kw'>nil</span>
@@ -768,12 +923,12 @@ runs on its own thread while the user may run lich5-update.</p>
       <pre class="lines">
 
 
-69
-70
-71</pre>
+106
+107
+108</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'documented/common/update/github_client.rb', line 69</span>
+      <pre class="code"><span class="info file"># File 'documented/common/update/github_client.rb', line 106</span>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_last_error'>last_error</span>
   <span class='const'>Thread</span><span class='period'>.</span><span class='id identifier rubyid_current'>current</span><span class='lbracket'>[</span><span class='ivar'>@last_error_key</span><span class='rbracket'>]</span>
@@ -788,9 +943,9 @@ runs on its own thread while the user may run lich5-update.</p>
 </div>
 
       <div id="footer">
-  Generated on Wed Oct 28 05:27:28 2026 by
+  Generated on Sun Dec  6 03:46:21 2026 by
   <a href="https://yardoc.org" title="Yay! A Ruby Documentation Tool" target="_parent">yard</a>
-  0.9.45 (ruby-3.2.11).
+  0.9.46 (ruby-3.2.11).
 </div>
 
     </div>

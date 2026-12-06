@@ -121,6 +121,33 @@ and the normal disconnect/shutdown path runs.</p>
   
 
 </div>
+  
+    <h2>
+      Constant Summary
+      <small><a href="#" class="constants_summary_toggle">collapse</a></small>
+    </h2>
+
+    <dl class="constants">
+      
+        <dt id="READ_WAIT_SECONDS-constant" class="">READ_WAIT_SECONDS =
+          <div class="docstring">
+  <div class="discussion">
+    <p>Upper bound, in seconds, on one readiness wait in #gets. Each wait
+re-resolves the input's OS handle, so this also bounds how long the
+reader can watch a handle that a spawn has replaced (see #gets).</p>
+
+  </div>
+</div>
+<div class="tags">
+  
+
+</div>
+        </dt>
+        <dd><pre class="code"><span class='float'>1.0</span></pre></dd>
+      
+    </dl>
+  
+
 
 
 
@@ -138,7 +165,7 @@ and the normal disconnect/shutdown path runs.</p>
         <li class="public ">
   <span class="summary_signature">
     
-      <a href="#close-instance_method" title="#close (instance method)">#<strong>close</strong>  &#x21d2; nil </a>
+      <a href="#close-instance_method" title="#close (instance method)">#<strong>close</strong>  &#x21d2; void </a>
     
 
     
@@ -152,7 +179,7 @@ and the normal disconnect/shutdown path runs.</p>
   
 
   
-    <span class="summary_desc"><div class='inline'><p>Marks the IO adapter as closed and flushes pending output.</p></div></span>
+    <span class="summary_desc"><div class='inline'><p>Marks the stream as closed and flushes the output.</p></div></span>
   
 </li>
 
@@ -182,7 +209,29 @@ and the normal disconnect/shutdown path runs.</p>
         <li class="public ">
   <span class="summary_signature">
     
-      <a href="#gets-instance_method" title="#gets (instance method)">#<strong>gets</strong>(*args)  &#x21d2; Object </a>
+      <a href="#flush-instance_method" title="#flush (instance method)">#<strong>flush</strong>  &#x21d2; PipeIO </a>
+    
+
+    
+  </span>
+  
+  
+  
+  
+  
+  
+  
+
+  
+    <span class="summary_desc"><div class='inline'><p>Forwards to the output stream.</p></div></span>
+  
+</li>
+
+      
+        <li class="public ">
+  <span class="summary_signature">
+    
+      <a href="#gets-instance_method" title="#gets (instance method)">#<strong>gets</strong>(*args)  &#x21d2; String<sup>?</sup> </a>
     
 
     
@@ -220,7 +269,7 @@ and the normal disconnect/shutdown path runs.</p>
   
 
   
-    <span class="summary_desc"><div class='inline'><p>Creates a duplex IO adapter wrapping standard input and output streams.</p></div></span>
+    <span class="summary_desc"><div class='inline'><p>Sets up the duplex IO adapter with input and output streams.</p></div></span>
   
 </li>
 
@@ -239,7 +288,7 @@ and the normal disconnect/shutdown path runs.</p>
   
   
   
-  <span class="private note title">private</span>
+  
 
   
     <span class="summary_desc"><div class='inline'><p>Writes lines to the output stream.</p></div></span>
@@ -261,10 +310,10 @@ and the normal disconnect/shutdown path runs.</p>
   
   
   
-  <span class="private note title">private</span>
+  
 
   
-    <span class="summary_desc"><div class='inline'><p>Returns whether the output stream is in synchronous write mode.</p></div></span>
+    <span class="summary_desc"><div class='inline'><p>Returns the sync mode of the output stream.</p></div></span>
   
 </li>
 
@@ -283,10 +332,10 @@ and the normal disconnect/shutdown path runs.</p>
   
   
   
-  <span class="private note title">private</span>
+  
 
   
-    <span class="summary_desc"><div class='inline'><p>Sets whether the output stream flushes after each write.</p></div></span>
+    <span class="summary_desc"><div class='inline'><p>Sets the sync mode on the output stream.</p></div></span>
   
 </li>
 
@@ -305,7 +354,7 @@ and the normal disconnect/shutdown path runs.</p>
   
   
   
-  <span class="private note title">private</span>
+  
 
   
     <span class="summary_desc"><div class='inline'><p>Writes data to the output stream.</p></div></span>
@@ -331,7 +380,7 @@ and the normal disconnect/shutdown path runs.</p>
   
 </h3><div class="docstring">
   <div class="discussion">
-    <p>Creates a duplex IO adapter wrapping standard input and output streams.</p>
+    <p>Sets up the duplex IO adapter with input and output streams.</p>
 
   </div>
 </div>
@@ -380,15 +429,15 @@ and the normal disconnect/shutdown path runs.</p>
       <pre class="lines">
 
 
-25
-26
-27
-28
-29
-30</pre>
+30
+31
+32
+33
+34
+35</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'documented/common/pipe_io.rb', line 25</span>
+      <pre class="code"><span class="info file"># File 'documented/common/pipe_io.rb', line 30</span>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_initialize'>initialize</span><span class='lparen'>(</span><span class='label'>input:</span> <span class='gvar'>$stdin</span><span class='comma'>,</span> <span class='label'>output:</span> <span class='gvar'>$stdout</span><span class='rparen'>)</span>
   <span class='ivar'>@input</span>  <span class='op'>=</span> <span class='id identifier rubyid_input'>input</span>
@@ -411,7 +460,7 @@ and the normal disconnect/shutdown path runs.</p>
       <div class="method_details first">
   <h3 class="signature first" id="close-instance_method">
   
-    #<strong>close</strong>  &#x21d2; <tt>nil</tt> 
+    #<strong>close</strong>  &#x21d2; <tt>void</tt> 
   
 
   
@@ -419,28 +468,14 @@ and the normal disconnect/shutdown path runs.</p>
   
 </h3><div class="docstring">
   <div class="discussion">
-    <p>Marks the IO adapter as closed and flushes pending output.</p>
-<p>Sets the EOF flag to true, signaling to SynchronizedSocket#alive? that the
-pipe is no longer active. The standard input and output file descriptors
-themselves are not closed.</p>
+    <p class="note returns_void">This method returns an undefined value.</p><p>Marks the stream as closed and flushes the output.</p>
+<p>Sets the internal EOF flag to true without closing the underlying file
+descriptors (preserving $stdin and $stdout for the main process).</p>
 
   </div>
 </div>
 <div class="tags">
   
-<p class="tag_title">Returns:</p>
-<ul class="return">
-  
-    <li>
-      
-      
-        <span class='type'>(<tt>nil</tt>)</span>
-      
-      
-      
-    </li>
-  
-</ul>
 
 </div><table class="source_code">
   <tr>
@@ -448,14 +483,14 @@ themselves are not closed.</p>
       <pre class="lines">
 
 
-75
-76
-77
-78
-79</pre>
+108
+109
+110
+111
+112</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'documented/common/pipe_io.rb', line 75</span>
+      <pre class="code"><span class="info file"># File 'documented/common/pipe_io.rb', line 108</span>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_close'>close</span>
   <span class='ivar'>@eof</span> <span class='op'>=</span> <span class='kw'>true</span>
@@ -505,12 +540,12 @@ retry guard and the client thread. True once the input stream is spent.</p>
       <pre class="lines">
 
 
-64
-65
-66</pre>
+98
+99
+100</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'documented/common/pipe_io.rb', line 64</span>
+      <pre class="code"><span class="info file"># File 'documented/common/pipe_io.rb', line 98</span>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_closed?'>closed?</span>
   <span class='ivar'>@eof</span>
@@ -521,9 +556,69 @@ retry guard and the client thread. True once the input stream is spent.</p>
 </div>
     
       <div class="method_details ">
+  <h3 class="signature " id="flush-instance_method">
+  
+    #<strong>flush</strong>  &#x21d2; <tt><span class='object_link'><a href="" title="Lich::Common::PipeIO (class)">PipeIO</a></span></tt> 
+  
+
+  
+
+  
+</h3><div class="docstring">
+  <div class="discussion">
+    <p>Forwards to the output stream. Process.spawn, system and backticks call
+$stdout.flush before forking, and $stdout is a SynchronizedSocket around
+this object in --pipe mode, so without it each spawn raised
+NoMethodError.</p>
+
+  </div>
+</div>
+<div class="tags">
+  
+<p class="tag_title">Returns:</p>
+<ul class="return">
+  
+    <li>
+      
+      
+        <span class='type'>(<tt><span class='object_link'><a href="" title="Lich::Common::PipeIO (class)">PipeIO</a></span></tt>)</span>
+      
+      
+      
+        &mdash;
+        <div class='inline'><p>self, like IO#flush</p></div>
+      
+    </li>
+  
+</ul>
+
+</div><table class="source_code">
+  <tr>
+    <td>
+      <pre class="lines">
+
+
+91
+92
+93
+94</pre>
+    </td>
+    <td>
+      <pre class="code"><span class="info file"># File 'documented/common/pipe_io.rb', line 91</span>
+
+<span class='kw'>def</span> <span class='id identifier rubyid_flush'>flush</span>
+  <span class='ivar'>@output</span><span class='period'>.</span><span class='id identifier rubyid_flush'>flush</span>
+  <span class='kw'>self</span>
+<span class='kw'>end</span></pre>
+    </td>
+  </tr>
+</table>
+</div>
+    
+      <div class="method_details ">
   <h3 class="signature " id="gets-instance_method">
   
-    #<strong>gets</strong>(*args)  &#x21d2; <tt>Object</tt> 
+    #<strong>gets</strong>(*args)  &#x21d2; <tt><span class='object_link'><a href="../../String.html" title="String (class)">String</a></span></tt><sup>?</sup> 
   
 
   
@@ -533,11 +628,58 @@ retry guard and the client thread. True once the input stream is spent.</p>
   <div class="discussion">
     <p>Client read loop calls this via SynchronizedSocket#method_missing.
 Returns nil at EOF, which both ends the read loop and marks us closed.</p>
+<p>Waits for the input to be readable before reading, so an idle reader
+never has a native read pending. On Windows a synchronous ReadFile
+pending on stdin blocks CreateProcessW, which Ruby runs with the GVL
+held, so every Process.spawn / system / Open3 call froze the whole
+process until the front end sent its next line.</p>
+<p>The wait is bounded. On Windows IO.select resolves the fd to its OS
+handle once, on entry, and a spawn that redirects stdin (Open3, or
+spawn with in:) swaps fd 0's handle while the reader is parked. An
+unbounded select keeps polling the old handle and never wakes, not
+even for EOF; each bounded pass picks up the current one.</p>
+<p>A line already in Ruby's read buffer is returned without waiting
+(IO.select reports buffered data as readable). A partial line still
+blocks in the read until its newline arrives.</p>
 
   </div>
 </div>
 <div class="tags">
+  <p class="tag_title">Parameters:</p>
+<ul class="param">
   
+    <li>
+      
+        <span class='name'>args</span>
+      
+      
+        <span class='type'>(<tt>Array</tt>)</span>
+      
+      
+      
+        &mdash;
+        <div class='inline'><p>passed through to the input's #gets</p></div>
+      
+    </li>
+  
+</ul>
+
+<p class="tag_title">Returns:</p>
+<ul class="return">
+  
+    <li>
+      
+      
+        <span class='type'>(<tt><span class='object_link'><a href="../../String.html" title="String (class)">String</a></span></tt>, <tt>nil</tt>)</span>
+      
+      
+      
+        &mdash;
+        <div class='inline'><p>the next line, or nil at EOF</p></div>
+      
+    </li>
+  
+</ul>
 
 </div><table class="source_code">
   <tr>
@@ -545,16 +687,18 @@ Returns nil at EOF, which both ends the read loop and marks us closed.</p>
       <pre class="lines">
 
 
-34
-35
-36
-37
-38</pre>
+58
+59
+60
+61
+62
+63</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'documented/common/pipe_io.rb', line 34</span>
+      <pre class="code"><span class="info file"># File 'documented/common/pipe_io.rb', line 58</span>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_gets'>gets</span><span class='lparen'>(</span><span class='op'>*</span><span class='id identifier rubyid_args'>args</span><span class='rparen'>)</span>
+  <span class='kw'>nil</span> <span class='kw'>until</span> <span class='const'>IO</span><span class='period'>.</span><span class='id identifier rubyid_select'>select</span><span class='lparen'>(</span><span class='lbracket'>[</span><span class='ivar'>@input</span><span class='rbracket'>]</span><span class='comma'>,</span> <span class='kw'>nil</span><span class='comma'>,</span> <span class='kw'>nil</span><span class='comma'>,</span> <span class='const'><span class='object_link'><a href="#READ_WAIT_SECONDS-constant" title="Lich::Common::PipeIO::READ_WAIT_SECONDS (constant)">READ_WAIT_SECONDS</a></span></span><span class='rparen'>)</span>
   <span class='id identifier rubyid_line'>line</span> <span class='op'>=</span> <span class='ivar'>@input</span><span class='period'>.</span><span class='id identifier rubyid_gets'>gets</span><span class='lparen'>(</span><span class='op'>*</span><span class='id identifier rubyid_args'>args</span><span class='rparen'>)</span>
   <span class='ivar'>@eof</span> <span class='op'>=</span> <span class='kw'>true</span> <span class='kw'>if</span> <span class='id identifier rubyid_line'>line</span><span class='period'>.</span><span class='id identifier rubyid_nil?'>nil?</span>
   <span class='id identifier rubyid_line'>line</span>
@@ -575,12 +719,8 @@ Returns nil at EOF, which both ends the read loop and marks us closed.</p>
   
 </h3><div class="docstring">
   <div class="discussion">
-    <p class="note private">
-  <strong>This method is part of a private API.</strong>
-  You should avoid using this method if possible, as it may be removed or be changed in the future.
-</p>
-<p>Writes lines to the output stream.</p>
-<p>Delegates to the wrapped output stream's puts method.</p>
+    <p>Writes lines to the output stream.</p>
+<p>Delegates all arguments to the underlying output stream's puts method.</p>
 
   </div>
 </div>
@@ -593,7 +733,7 @@ Returns nil at EOF, which both ends the read loop and marks us closed.</p>
         <span class='name'>args</span>
       
       
-        <span class='type'>(<tt>Object</tt>)</span>
+        <span class='type'>(<tt>Array</tt>)</span>
       
       
       
@@ -624,12 +764,12 @@ Returns nil at EOF, which both ends the read loop and marks us closed.</p>
       <pre class="lines">
 
 
-58
-59
-60</pre>
+81
+82
+83</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'documented/common/pipe_io.rb', line 58</span>
+      <pre class="code"><span class="info file"># File 'documented/common/pipe_io.rb', line 81</span>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_puts'>puts</span><span class='lparen'>(</span><span class='op'>*</span><span class='id identifier rubyid_args'>args</span><span class='comma'>,</span> <span class='op'>&amp;</span><span class='id identifier rubyid_block'>block</span><span class='rparen'>)</span>
   <span class='ivar'>@output</span><span class='period'>.</span><span class='id identifier rubyid_puts'>puts</span><span class='lparen'>(</span><span class='op'>*</span><span class='id identifier rubyid_args'>args</span><span class='comma'>,</span> <span class='op'>&amp;</span><span class='id identifier rubyid_block'>block</span><span class='rparen'>)</span>
@@ -650,11 +790,7 @@ Returns nil at EOF, which both ends the read loop and marks us closed.</p>
   
 </h3><div class="docstring">
   <div class="discussion">
-    <p class="note private">
-  <strong>This method is part of a private API.</strong>
-  You should avoid using this method if possible, as it may be removed or be changed in the future.
-</p>
-<p>Returns whether the output stream is in synchronous write mode.</p>
+    <p>Returns the sync mode of the output stream.</p>
 
   </div>
 </div>
@@ -671,7 +807,7 @@ Returns nil at EOF, which both ends the read loop and marks us closed.</p>
       
       
         &mdash;
-        <div class='inline'><p>true if the output stream flushes after each write</p></div>
+        <div class='inline'><p>whether the output stream is synced</p></div>
       
     </li>
   
@@ -683,12 +819,12 @@ Returns nil at EOF, which both ends the read loop and marks us closed.</p>
       <pre class="lines">
 
 
-94
-95
-96</pre>
+125
+126
+127</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'documented/common/pipe_io.rb', line 94</span>
+      <pre class="code"><span class="info file"># File 'documented/common/pipe_io.rb', line 125</span>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_sync'>sync</span>
   <span class='ivar'>@output</span><span class='period'>.</span><span class='id identifier rubyid_sync'>sync</span>
@@ -709,11 +845,7 @@ Returns nil at EOF, which both ends the read loop and marks us closed.</p>
   
 </h3><div class="docstring">
   <div class="discussion">
-    <p class="note private">
-  <strong>This method is part of a private API.</strong>
-  You should avoid using this method if possible, as it may be removed or be changed in the future.
-</p>
-<p>Sets whether the output stream flushes after each write.</p>
+    <p>Sets the sync mode on the output stream.</p>
 
   </div>
 </div>
@@ -731,7 +863,7 @@ Returns nil at EOF, which both ends the read loop and marks us closed.</p>
       
       
         &mdash;
-        <div class='inline'><p>true to enable synchronous writes, false otherwise</p></div>
+        <div class='inline'><p>whether to sync the output stream</p></div>
       
     </li>
   
@@ -747,6 +879,9 @@ Returns nil at EOF, which both ends the read loop and marks us closed.</p>
       
       
       
+        &mdash;
+        <div class='inline'><p>the value passed</p></div>
+      
     </li>
   
 </ul>
@@ -757,12 +892,12 @@ Returns nil at EOF, which both ends the read loop and marks us closed.</p>
       <pre class="lines">
 
 
-86
-87
-88</pre>
+118
+119
+120</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'documented/common/pipe_io.rb', line 86</span>
+      <pre class="code"><span class="info file"># File 'documented/common/pipe_io.rb', line 118</span>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_sync='>sync=</span><span class='lparen'>(</span><span class='id identifier rubyid_value'>value</span><span class='rparen'>)</span>
   <span class='ivar'>@output</span><span class='period'>.</span><span class='id identifier rubyid_sync'>sync</span> <span class='op'>=</span> <span class='id identifier rubyid_value'>value</span>
@@ -783,12 +918,8 @@ Returns nil at EOF, which both ends the read loop and marks us closed.</p>
   
 </h3><div class="docstring">
   <div class="discussion">
-    <p class="note private">
-  <strong>This method is part of a private API.</strong>
-  You should avoid using this method if possible, as it may be removed or be changed in the future.
-</p>
-<p>Writes data to the output stream.</p>
-<p>Delegates to the wrapped output stream's write method.</p>
+    <p>Writes data to the output stream.</p>
+<p>Delegates all arguments to the underlying output stream's write method.</p>
 
   </div>
 </div>
@@ -801,7 +932,7 @@ Returns nil at EOF, which both ends the read loop and marks us closed.</p>
         <span class='name'>args</span>
       
       
-        <span class='type'>(<tt>Object</tt>)</span>
+        <span class='type'>(<tt>Array</tt>)</span>
       
       
       
@@ -823,7 +954,7 @@ Returns nil at EOF, which both ends the read loop and marks us closed.</p>
       
       
         &mdash;
-        <div class='inline'><p>the number of bytes written</p></div>
+        <div class='inline'><p>number of bytes written</p></div>
       
     </li>
   
@@ -835,12 +966,12 @@ Returns nil at EOF, which both ends the read loop and marks us closed.</p>
       <pre class="lines">
 
 
-47
-48
-49</pre>
+71
+72
+73</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'documented/common/pipe_io.rb', line 47</span>
+      <pre class="code"><span class="info file"># File 'documented/common/pipe_io.rb', line 71</span>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_write'>write</span><span class='lparen'>(</span><span class='op'>*</span><span class='id identifier rubyid_args'>args</span><span class='comma'>,</span> <span class='op'>&amp;</span><span class='id identifier rubyid_block'>block</span><span class='rparen'>)</span>
   <span class='ivar'>@output</span><span class='period'>.</span><span class='id identifier rubyid_write'>write</span><span class='lparen'>(</span><span class='op'>*</span><span class='id identifier rubyid_args'>args</span><span class='comma'>,</span> <span class='op'>&amp;</span><span class='id identifier rubyid_block'>block</span><span class='rparen'>)</span>
@@ -855,9 +986,9 @@ Returns nil at EOF, which both ends the read loop and marks us closed.</p>
 </div>
 
       <div id="footer">
-  Generated on Wed Oct 28 05:27:24 2026 by
+  Generated on Sun Dec  6 03:46:13 2026 by
   <a href="https://yardoc.org" title="Yay! A Ruby Documentation Tool" target="_parent">yard</a>
-  0.9.45 (ruby-3.2.11).
+  0.9.46 (ruby-3.2.11).
 </div>
 
     </div>

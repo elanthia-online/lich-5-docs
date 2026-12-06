@@ -88,7 +88,11 @@
 
 <h2>Overview</h2><div class="docstring">
   <div class="discussion">
-    <p>Pattern constants for bank transaction parsing</p>
+    <p>Pattern constants for bank transaction parsing
+Every pattern is pinned to where the game's own message starts, so
+someone in the bank who says, whispers or thinks the same words
+can't change the recorded balance. Speech always starts with the
+speaker's name and puts the words in quotes.</p>
 
   </div>
 </div>
@@ -104,11 +108,11 @@
 
     <dl class="constants">
       
-        <dt id="DEPOSIT_PORTION-constant" class="">DEPOSIT_PORTION =
+        <dt id="CLERK-constant" class="">CLERK =
           <div class="docstring">
   <div class="discussion">
-    <p>Deposit a portion of money
-&quot;The clerk slides a small metal box across the counter into which you drop 5 gold Kronars&quot;</p>
+    <p>Start of a teller-bank line: the clerk's messages always begin
+&quot;The clerk&quot;, after any markup tags.</p>
 
   </div>
 </div>
@@ -117,13 +121,47 @@
 
 </div>
         </dt>
-        <dd><pre class="code"><span class='tstring'><span class='regexp_beg'>/</span><span class='tstring_content'>The clerk slides a small metal box across the counter into which you drop (?&lt;amount&gt;\d+) (?&lt;denomination&gt;\w+) (?&lt;currency&gt;Kronars|Lirums|Dokoras)</span><span class='regexp_end'>/i</span></span><span class='period'>.</span><span class='id identifier rubyid_freeze'>freeze</span></pre></dd>
+        <dd><pre class="code"><span class='tstring'><span class='regexp_beg'>/</span><span class='tstring_content'>\A(?:&lt;[^&gt;]*&gt;)*The clerk </span><span class='regexp_end'>/i</span></span><span class='period'>.</span><span class='id identifier rubyid_freeze'>freeze</span></pre></dd>
+      
+        <dt id="JAR-constant" class="">JAR =
+          <div class="docstring">
+  <div class="discussion">
+    <p>Start of a jar-bank deposit, withdrawal or balance line: the game
+opens each with one of two lead-ins, after any markup tags. One
+quotes the jar's label, so anything may come between the lead-in
+and the message.
+&quot;Searching methodically through the shelves, you finally manage to locate the jar labeled &quot;Surname, Name&quot;, and ...&quot;
+&quot;You find your jar with little effort, thankfully, and thrust your hand inside.  ...&quot;</p>
+
+  </div>
+</div>
+<div class="tags">
+  
+
+</div>
+        </dt>
+        <dd><pre class="code"><span class='tstring'><span class='regexp_beg'>/</span><span class='tstring_content'>\A(?:&lt;[^&gt;]*&gt;)*(?:Searching methodically through the shelves|You find your jar with little effort).*?</span><span class='regexp_end'>/i</span></span><span class='period'>.</span><span class='id identifier rubyid_freeze'>freeze</span></pre></dd>
+      
+        <dt id="DEPOSIT_PORTION-constant" class="">DEPOSIT_PORTION =
+          <div class="docstring">
+  <div class="discussion">
+    <p>Deposit a portion of money
+&quot;The clerk slides a small metal box across the counter into which you drop 1 platinum Kronars.  She counts them carefully and records the deposit in her ledger.&quot;</p>
+
+  </div>
+</div>
+<div class="tags">
+  
+
+</div>
+        </dt>
+        <dd><pre class="code"><span class='tstring'><span class='regexp_beg'>/</span><span class='embexpr_beg'>#{</span><span class='const'><span class='object_link'><a href="#CLERK-constant" title="Lich::DragonRealms::DRBanking::Pattern::CLERK (constant)">CLERK</a></span></span><span class='embexpr_end'>}</span><span class='tstring_content'>slides a small metal box across the counter into which you drop (?&lt;amount&gt;\d+) (?&lt;denomination&gt;\w+) (?&lt;currency&gt;Kronars|Lirums|Dokoras)</span><span class='regexp_end'>/i</span></span><span class='period'>.</span><span class='id identifier rubyid_freeze'>freeze</span></pre></dd>
       
         <dt id="DEPOSIT_ALL_TELLER-constant" class="">DEPOSIT_ALL_TELLER =
           <div class="docstring">
   <div class="discussion">
     <p>Deposit all money (teller bank)
-&quot;The clerk slides a small metal box across the counter into which you drop all your Kronars.&quot;</p>
+&quot;The clerk slides a small metal box across the counter into which you drop all your Kronars.  She counts them carefully and records the deposit in her ledger.&quot;</p>
 
   </div>
 </div>
@@ -132,13 +170,14 @@
 
 </div>
         </dt>
-        <dd><pre class="code"><span class='tstring'><span class='regexp_beg'>/</span><span class='tstring_content'>The clerk slides a small metal box across the counter into which you drop all your (?&lt;currency&gt;Kronars|Lirums|Dokoras)\.\s+She counts them carefully and records the deposit in her ledger</span><span class='regexp_end'>/i</span></span><span class='period'>.</span><span class='id identifier rubyid_freeze'>freeze</span></pre></dd>
+        <dd><pre class="code"><span class='tstring'><span class='regexp_beg'>/</span><span class='embexpr_beg'>#{</span><span class='const'><span class='object_link'><a href="#CLERK-constant" title="Lich::DragonRealms::DRBanking::Pattern::CLERK (constant)">CLERK</a></span></span><span class='embexpr_end'>}</span><span class='tstring_content'>slides a small metal box across the counter into which you drop all your (?&lt;currency&gt;Kronars|Lirums|Dokoras)\.\s+She counts them carefully and records the deposit in her ledger</span><span class='regexp_end'>/i</span></span><span class='period'>.</span><span class='id identifier rubyid_freeze'>freeze</span></pre></dd>
       
-        <dt id="DEPOSIT_ALL_JAR-constant" class="">DEPOSIT_ALL_JAR =
+        <dt id="DEPOSIT_JAR-constant" class="">DEPOSIT_JAR =
           <div class="docstring">
   <div class="discussion">
-    <p>Deposit all money (jar bank - Hib, etc.)
-&quot;You cross through the old balance on the label and update it to reflect your new balance&quot;</p>
+    <p>Deposit at a jar bank (Fang Cove), any amount. The line gives the
+new balance in copper.
+&quot;... and drop your coins inside.  You cross through the old balance on the label and update it to reflect your new balance: 2728329 Dokoras.&quot;</p>
 
   </div>
 </div>
@@ -147,14 +186,14 @@
 
 </div>
         </dt>
-        <dd><pre class="code"><span class='tstring'><span class='regexp_beg'>/</span><span class='tstring_content'>You cross through the old balance on the label and update it to reflect your new balance</span><span class='regexp_end'>/i</span></span><span class='period'>.</span><span class='id identifier rubyid_freeze'>freeze</span></pre></dd>
+        <dd><pre class="code"><span class='tstring'><span class='regexp_beg'>/</span><span class='embexpr_beg'>#{</span><span class='const'><span class='object_link'><a href="#JAR-constant" title="Lich::DragonRealms::DRBanking::Pattern::JAR (constant)">JAR</a></span></span><span class='embexpr_end'>}</span><span class='tstring_content'>You cross through the old balance on the label and update it to reflect your new balance(?::\s*(?&lt;copper&gt;\d+) (?&lt;currency&gt;Kronars|Lirums|Dokoras))?</span><span class='regexp_end'>/i</span></span><span class='period'>.</span><span class='id identifier rubyid_freeze'>freeze</span></pre></dd>
       
         <dt id="WITHDRAW_PORTION-constant" class="">WITHDRAW_PORTION =
           <div class="docstring">
   <div class="discussion">
     <p>Withdraw a portion of money
-&quot;The clerk counts out 5 gold Kronars and hands them over, making a notation in her ledger&quot;
-&quot;You count out 5 gold Dokoras and quickly pocket them, updating the notation on your jar&quot;</p>
+&quot;The clerk counts out 5 gold Kronars and hands them over, making a notation in her ledger.&quot;
+&quot;... and thrust your hand inside.  You count out 1 platinum Dokoras and quickly pocket them, updating the notation on your jar.&quot;</p>
 
   </div>
 </div>
@@ -163,14 +202,16 @@
 
 </div>
         </dt>
-        <dd><pre class="code"><span class='tstring'><span class='regexp_beg'>/</span><span class='tstring_content'>(?:The clerk counts|You count) out (?&lt;amount&gt;\d+) (?&lt;denomination&gt;platinum|gold|silver|bronze|copper) (?&lt;currency&gt;Kronars|Lirums|Dokoras) (?:and hands them over, making a notation in her ledger|and quickly pocket them, updating the notation on your jar)</span><span class='regexp_end'>/i</span></span><span class='period'>.</span><span class='id identifier rubyid_freeze'>freeze</span></pre></dd>
+        <dd><pre class="code"><span class='tstring'><span class='regexp_beg'>/</span><span class='embexpr_beg'>#{</span><span class='const'><span class='object_link'><a href="#CLERK-constant" title="Lich::DragonRealms::DRBanking::Pattern::CLERK (constant)">CLERK</a></span></span><span class='embexpr_end'>}</span><span class='tstring_content'>counts out (?&lt;amount&gt;\d+) (?&lt;denomination&gt;platinum|gold|silver|bronze|copper) (?&lt;currency&gt;Kronars|Lirums|Dokoras) and hands them over, making a notation in her ledger|</span><span class='embexpr_beg'>#{</span><span class='const'><span class='object_link'><a href="#JAR-constant" title="Lich::DragonRealms::DRBanking::Pattern::JAR (constant)">JAR</a></span></span><span class='embexpr_end'>}</span><span class='tstring_content'>You count out (?&lt;amount&gt;\d+) (?&lt;denomination&gt;platinum|gold|silver|bronze|copper) (?&lt;currency&gt;Kronars|Lirums|Dokoras) and quickly pocket them, updating the notation on your jar</span><span class='regexp_end'>/i</span></span><span class='period'>.</span><span class='id identifier rubyid_freeze'>freeze</span></pre></dd>
       
         <dt id="WITHDRAW_ALL-constant" class="">WITHDRAW_ALL =
           <div class="docstring">
   <div class="discussion">
-    <p>Withdraw all money
-&quot;The clerk counts out all your Kronars and hands them over&quot;
-&quot;You count out all of your Dokoras and quickly pocket them&quot;</p>
+    <p>Withdraw all money. The jar form needs &quot;and quickly pocket them&quot;:
+a jar money-changer's &quot;You count out all of your Kronars and drop
+them in the proper jar&quot; is an exchange, not a withdrawal.
+&quot;The clerk counts out all your Kronars and hands them over, making a notation in her ledger.&quot;
+&quot;... and thrust your hand inside.  You count out all of your Dokoras and quickly pocket them, updating the notation on your jar.&quot;</p>
 
   </div>
 </div>
@@ -179,15 +220,15 @@
 
 </div>
         </dt>
-        <dd><pre class="code"><span class='tstring'><span class='regexp_beg'>/</span><span class='tstring_content'>(?:The clerk counts out all your|You count out all of your) (?&lt;currency&gt;Kronars|Lirums|Dokoras)</span><span class='regexp_end'>/i</span></span><span class='period'>.</span><span class='id identifier rubyid_freeze'>freeze</span></pre></dd>
+        <dd><pre class="code"><span class='tstring'><span class='regexp_beg'>/</span><span class='embexpr_beg'>#{</span><span class='const'><span class='object_link'><a href="#CLERK-constant" title="Lich::DragonRealms::DRBanking::Pattern::CLERK (constant)">CLERK</a></span></span><span class='embexpr_end'>}</span><span class='tstring_content'>counts out all your (?&lt;currency&gt;Kronars|Lirums|Dokoras) and hands them over|</span><span class='embexpr_beg'>#{</span><span class='const'><span class='object_link'><a href="#JAR-constant" title="Lich::DragonRealms::DRBanking::Pattern::JAR (constant)">JAR</a></span></span><span class='embexpr_end'>}</span><span class='tstring_content'>You count out all of your (?&lt;currency&gt;Kronars|Lirums|Dokoras) and quickly pocket them</span><span class='regexp_end'>/i</span></span><span class='period'>.</span><span class='id identifier rubyid_freeze'>freeze</span></pre></dd>
       
         <dt id="BALANCE_CHECK-constant" class="">BALANCE_CHECK =
           <div class="docstring">
   <div class="discussion">
     <p>Balance check
-&quot;it looks like your current balance is 5 platinum Kronars&quot;
-&quot;Here we are. Your current balance is 10 gold, 5 silver Lirums&quot;
-&quot;As expected, there are 100 copper Dokoras&quot;</p>
+&quot;The clerk pages through her ledger.  &quot;Name, it looks like your current balance is 5 platinum Kronars.&quot;&quot;
+&quot;The clerk pages through her ledger.  &quot;Surname, Name,&quot; she says to herself.  &quot;Here we are.  Your current balance is 10 gold, 5 silver Lirums.&quot;&quot;
+&quot;... and carefully count out the contents of it.  As expected, there are 272 platinum, 8 gold, 3 silver, 2 bronze, and 9 copper Dokoras.&quot;</p>
 
   </div>
 </div>
@@ -196,12 +237,18 @@
 
 </div>
         </dt>
-        <dd><pre class="code"><span class='tstring'><span class='regexp_beg'>/</span><span class='tstring_content'>(?:it looks like|&quot;Here we are\.)\s*[Yy]our current balance is (?&lt;balance&gt;.*)\s+(?&lt;currency&gt;Kronars|Lirums|Dokoras)|As expected, there are (?&lt;balance&gt;.*)\s+(?&lt;currency&gt;Kronars|Lirums|Dokoras)</span><span class='regexp_end'>/i</span></span><span class='period'>.</span><span class='id identifier rubyid_freeze'>freeze</span></pre></dd>
+        <dd><pre class="code"><span class='tstring'><span class='regexp_beg'>/</span><span class='embexpr_beg'>#{</span><span class='const'><span class='object_link'><a href="#CLERK-constant" title="Lich::DragonRealms::DRBanking::Pattern::CLERK (constant)">CLERK</a></span></span><span class='embexpr_end'>}</span><span class='tstring_content'>.*?(?:it looks like|&quot;Here we are\.)\s*[Yy]our current balance is (?&lt;balance&gt;.*)\s+(?&lt;currency&gt;Kronars|Lirums|Dokoras)|</span><span class='embexpr_beg'>#{</span><span class='const'><span class='object_link'><a href="#JAR-constant" title="Lich::DragonRealms::DRBanking::Pattern::JAR (constant)">JAR</a></span></span><span class='embexpr_end'>}</span><span class='tstring_content'>As expected, there are (?&lt;balance&gt;.*)\s+(?&lt;currency&gt;Kronars|Lirums|Dokoras)</span><span class='regexp_end'>/i</span></span><span class='period'>.</span><span class='id identifier rubyid_freeze'>freeze</span></pre></dd>
       
         <dt id="NO_ACCOUNT-constant" class="">NO_ACCOUNT =
           <div class="docstring">
   <div class="discussion">
-    <p>No account at this bank</p>
+    <p>No account at this bank. A jar bank says so without the jar
+lead-ins: a voice calls out (the words are in its quotes), or you
+can't find your jar.
+&quot;The clerk flips through her ledger then says, &quot;Name, you do not seem to have an account with us.  If you would like to open one, you need only deposit a few Kronars.&quot;&quot;
+&quot;A voice behind you calls out, &quot;I don't recognize you, ... Perhaps you should find a new deposit jar for your financial needs. ...&quot;&quot;
+&quot;You sift through shelf after shelf of the jars -- &quot;Gorund,&quot; &quot;Wickett,&quot; ... but can't for the life of you find one with your name!&quot;
+&quot;Perhaps you should find a new deposit jar for your financial needs.  Be sure to mark it with your name&quot;</p>
 
   </div>
 </div>
@@ -210,7 +257,7 @@
 
 </div>
         </dt>
-        <dd><pre class="code"><span class='tstring'><span class='regexp_beg'>/</span><span class='tstring_content'>you do not seem to have an account with us|you should find a new deposit jar for your financial needs</span><span class='regexp_end'>/i</span></span><span class='period'>.</span><span class='id identifier rubyid_freeze'>freeze</span></pre></dd>
+        <dd><pre class="code"><span class='tstring'><span class='regexp_beg'>/</span><span class='embexpr_beg'>#{</span><span class='const'><span class='object_link'><a href="#CLERK-constant" title="Lich::DragonRealms::DRBanking::Pattern::CLERK (constant)">CLERK</a></span></span><span class='embexpr_end'>}</span><span class='tstring_content'>.*?you do not seem to have an account with us|\A(?:&lt;[^&gt;]*&gt;)*(?:A voice behind you calls out, &quot;I don&#39;t recognize you,.*?)?Perhaps you should find a new deposit jar for your financial needs|\A(?:&lt;[^&gt;]*&gt;)*You sift through shelf after shelf of the jars</span><span class='regexp_end'>/i</span></span><span class='period'>.</span><span class='id identifier rubyid_freeze'>freeze</span></pre></dd>
       
     </dl>
   
@@ -226,9 +273,9 @@
 </div>
 
       <div id="footer">
-  Generated on Wed Oct 28 05:27:18 2026 by
+  Generated on Sun Dec  6 03:46:04 2026 by
   <a href="https://yardoc.org" title="Yay! A Ruby Documentation Tool" target="_parent">yard</a>
-  0.9.45 (ruby-3.2.11).
+  0.9.46 (ruby-3.2.11).
 </div>
 
     </div>

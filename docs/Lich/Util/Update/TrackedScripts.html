@@ -104,16 +104,32 @@
 
 <h2>Overview</h2><div class="docstring">
   <div class="discussion">
-    <p>Manages user-tracked script lists for repositories in :explicit tracking mode.</p>
+    <p>Manages user-tracked script lists for :explicit tracking mode repositories.</p>
 <p>Combines default tracked scripts from repository config with user-added scripts
-stored in UserVars. Provides methods to query, add, and remove tracked scripts,
-and to display tracked scripts in tabular format. Supports both built-in SCRIPT_REPOS
-and user-registered custom repositories.</p>
+stored in UserVars. Provides CLI support for adding and removing tracked scripts
+from both built-in SCRIPT_REPOS and user-registered custom repositories.</p>
+<p>Before adding a script via --track, validates against:</p>
+<ul>
+<li>Scripts already in scripts/ directory</li>
+<li>Other repositories' tracked lists</li>
+<li>GitHub file lists of :all-mode repos that sync for the current game</li>
+</ul>
+<p>Also handles cleanup of leftover entries from an older --track implementation
+that accepted entries the sync never reads.</p>
 
   </div>
 </div>
 <div class="tags">
   
+
+  <p class="tag_title">See Also:</p>
+  <ul class="see">
+    
+      <li><span class='object_link'><a href="GitHubClient.html" title="Lich::Util::Update::GitHubClient (class)">GitHubClient</a></span></li>
+    
+      <li><span class='object_link'><a href="CustomRepos.html" title="Lich::Util::Update::CustomRepos (class)">CustomRepos</a></span></li>
+    
+  </ul>
 
 </div>
 
@@ -148,6 +164,30 @@ and user-registered custom repositories.</p>
 
   
     <span class="summary_desc"><div class='inline'><p>Checks for filename collisions across all repos.</p></div></span>
+  
+</li>
+
+      
+        <li class="public ">
+  <span class="summary_signature">
+    
+      <a href="#initialize-instance_method" title="#initialize (instance method)">#<strong>initialize</strong>(client = nil)  &#x21d2; TrackedScripts </a>
+    
+
+    
+  </span>
+  
+  
+    <span class="note title constructor">constructor</span>
+  
+  
+  
+  
+  
+  
+
+  
+    <span class="summary_desc"><div class='inline'><p>A new instance of TrackedScripts.</p></div></span>
   
 </li>
 
@@ -266,6 +306,72 @@ and user-registered custom repositories.</p>
     
   
 
+<div id="constructor_details" class="method_details_list">
+  <h2>Constructor Details</h2>
+  
+    <div class="method_details first">
+  <h3 class="signature first" id="initialize-instance_method">
+  
+    #<strong>initialize</strong>(client = nil)  &#x21d2; <tt><span class='object_link'><a href="" title="Lich::Util::Update::TrackedScripts (class)">TrackedScripts</a></span></tt> 
+  
+
+  
+
+  
+</h3><div class="docstring">
+  <div class="discussion">
+    <p>Returns a new instance of TrackedScripts.</p>
+
+  </div>
+</div>
+<div class="tags">
+  <p class="tag_title">Parameters:</p>
+<ul class="param">
+  
+    <li>
+      
+        <span class='name'>client</span>
+      
+      
+        <span class='type'>(<tt><span class='object_link'><a href="GitHubClient.html" title="Lich::Util::Update::GitHubClient (class)">GitHubClient</a></span></tt>, <tt>nil</tt>)</span>
+      
+      
+        <em class="default">(defaults to: <tt>nil</tt>)</em>
+      
+      
+        &mdash;
+        <div class='inline'><p>reads GitHub file lists for the
+checks --track runs (an :all-mode repo's list for a clash, and the
+same checks behind a refused track's suggestion); built on first
+use when not given</p></div>
+      
+    </li>
+  
+</ul>
+
+
+</div><table class="source_code">
+  <tr>
+    <td>
+      <pre class="lines">
+
+
+47
+48
+49</pre>
+    </td>
+    <td>
+      <pre class="code"><span class="info file"># File 'documented/common/update/tracked_scripts.rb', line 47</span>
+
+<span class='kw'>def</span> <span class='id identifier rubyid_initialize'>initialize</span><span class='lparen'>(</span><span class='id identifier rubyid_client'>client</span> <span class='op'>=</span> <span class='kw'>nil</span><span class='rparen'>)</span>
+  <span class='ivar'>@client</span> <span class='op'>=</span> <span class='id identifier rubyid_client'>client</span>
+<span class='kw'>end</span></pre>
+    </td>
+  </tr>
+</table>
+</div>
+  
+</div>
 
 
   <div id="instance_method_details" class="method_details_list">
@@ -284,6 +390,15 @@ and user-registered custom repositories.</p>
 </h3><div class="docstring">
   <div class="discussion">
     <p>Checks for filename collisions across all repos.</p>
+<p>A custom repo installs into scripts/custom/<owner-repo>/, which Lich
+searches before scripts/, so it would shadow any script in scripts/:
+one already there, whatever repo it came from, or one an :all-mode
+repo will install at its next sync. A built-in repo installs into
+scripts/ itself, so its only clash with an :all-mode repo is a file
+that repo really ships: both syncs would then write the same path.
+What an :all-mode repo ships is read from its GitHub file list. A
+built-in repo that does not sync for the current game installs
+nothing here, so it cannot clash and is skipped.</p>
 
   </div>
 </div>
@@ -315,7 +430,7 @@ and user-registered custom repositories.</p>
       
       
         &mdash;
-        <div class='inline'><p>repo key to exclude from check</p></div>
+        <div class='inline'><p>repo key to exclude from check (the target repo)</p></div>
       
     </li>
   
@@ -332,7 +447,11 @@ and user-registered custom repositories.</p>
       
       
         &mdash;
-        <div class='inline'><p>warning message if collision found, nil otherwise</p></div>
+        <div class='inline'><p>a refusal, or nil when the name can be added.
+A refusal is either an &quot;Error: ...&quot; collision message or, when an
+:all-mode repo's file list could not be read, a GitHub-failure
+sentence (StatusReporter.github_failure_message). Callers that
+need to tell the two apart check for the &quot;Error: &quot; prefix.</p></div>
       
     </li>
   
@@ -344,49 +463,61 @@ and user-registered custom repositories.</p>
       <pre class="lines">
 
 
-55
-56
-57
-58
-59
-60
-61
-62
-63
-64
-65
-66
-67
-68
-69
-70
-71
-72
-73
-74
-75
-76
-77
-78
-79
-80
-81
-82
-83
-84</pre>
+96
+97
+98
+99
+100
+101
+102
+103
+104
+105
+106
+107
+108
+109
+110
+111
+112
+113
+114
+115
+116
+117
+118
+119
+120
+121
+122
+123
+124
+125
+126
+127
+128
+129
+130
+131</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'documented/common/update/tracked_scripts.rb', line 55</span>
+      <pre class="code"><span class="info file"># File 'documented/common/update/tracked_scripts.rb', line 96</span>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_check_collision'>check_collision</span><span class='lparen'>(</span><span class='id identifier rubyid_script_name'>script_name</span><span class='comma'>,</span> <span class='id identifier rubyid_exclude_repo'>exclude_repo</span><span class='rparen'>)</span>
+  <span class='id identifier rubyid_custom_target'>custom_target</span> <span class='op'>=</span> <span class='op'>!</span><span class='const'><span class='object_link'><a href="../Update.html#SCRIPT_REPOS-constant" title="Lich::Util::Update::SCRIPT_REPOS (constant)">SCRIPT_REPOS</a></span></span><span class='period'>.</span><span class='id identifier rubyid_key?'>key?</span><span class='lparen'>(</span><span class='id identifier rubyid_exclude_repo'>exclude_repo</span><span class='rparen'>)</span>
+  <span class='kw'>if</span> <span class='id identifier rubyid_custom_target'>custom_target</span> <span class='op'>&amp;&amp;</span> <span class='const'>File</span><span class='period'>.</span><span class='id identifier rubyid_exist?'>exist?</span><span class='lparen'>(</span><span class='const'>File</span><span class='period'>.</span><span class='id identifier rubyid_join'>join</span><span class='lparen'>(</span><span class='const'>SCRIPT_DIR</span><span class='comma'>,</span> <span class='id identifier rubyid_script_name'>script_name</span><span class='rparen'>)</span><span class='rparen'>)</span>
+    <span class='kw'>return</span> <span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>Error: &#39;</span><span class='embexpr_beg'>#{</span><span class='id identifier rubyid_script_name'>script_name</span><span class='embexpr_end'>}</span><span class='tstring_content'>&#39; is already installed in scripts/. The custom version would shadow it at runtime.</span><span class='tstring_end'>&quot;</span></span>
+  <span class='kw'>end</span>
+
   <span class='comment'># Check built-in repos
 </span>  <span class='const'><span class='object_link'><a href="../Update.html#SCRIPT_REPOS-constant" title="Lich::Util::Update::SCRIPT_REPOS (constant)">SCRIPT_REPOS</a></span></span><span class='period'>.</span><span class='id identifier rubyid_each'>each</span> <span class='kw'>do</span> <span class='op'>|</span><span class='id identifier rubyid_key'>key</span><span class='comma'>,</span> <span class='id identifier rubyid_config'>config</span><span class='op'>|</span>
     <span class='kw'>next</span> <span class='kw'>if</span> <span class='id identifier rubyid_key'>key</span> <span class='op'>==</span> <span class='id identifier rubyid_exclude_repo'>exclude_repo</span>
+    <span class='kw'>next</span> <span class='kw'>unless</span> <span class='id identifier rubyid_syncs_for_this_game?'>syncs_for_this_game?</span><span class='lparen'>(</span><span class='id identifier rubyid_config'>config</span><span class='rparen'>)</span>
 
     <span class='kw'>if</span> <span class='id identifier rubyid_config'>config</span><span class='lbracket'>[</span><span class='symbol'>:tracking_mode</span><span class='rbracket'>]</span> <span class='op'>==</span> <span class='symbol'>:all</span>
-      <span class='kw'>if</span> <span class='const'>File</span><span class='period'>.</span><span class='id identifier rubyid_exist?'>exist?</span><span class='lparen'>(</span><span class='const'>File</span><span class='period'>.</span><span class='id identifier rubyid_join'>join</span><span class='lparen'>(</span><span class='const'>SCRIPT_DIR</span><span class='comma'>,</span> <span class='id identifier rubyid_script_name'>script_name</span><span class='rparen'>)</span><span class='rparen'>)</span>
-        <span class='kw'>return</span> <span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>Error: &#39;</span><span class='embexpr_beg'>#{</span><span class='id identifier rubyid_script_name'>script_name</span><span class='embexpr_end'>}</span><span class='tstring_content'>&#39; is already installed from </span><span class='embexpr_beg'>#{</span><span class='id identifier rubyid_config'>config</span><span class='lbracket'>[</span><span class='symbol'>:display_name</span><span class='rbracket'>]</span><span class='embexpr_end'>}</span><span class='tstring_content'>. The custom version would shadow it at runtime.</span><span class='tstring_end'>&quot;</span></span>
-      <span class='kw'>end</span>
+      <span class='id identifier rubyid_clash'>clash</span> <span class='op'>=</span> <span class='id identifier rubyid_all_mode_clash'>all_mode_clash</span><span class='lparen'>(</span><span class='id identifier rubyid_config'>config</span><span class='comma'>,</span> <span class='id identifier rubyid_script_name'>script_name</span><span class='comma'>,</span> <span class='label'>custom_target:</span> <span class='id identifier rubyid_custom_target'>custom_target</span><span class='rparen'>)</span>
+      <span class='kw'>return</span> <span class='id identifier rubyid_clash'>clash</span> <span class='kw'>if</span> <span class='id identifier rubyid_clash'>clash</span>
+
       <span class='kw'>next</span>
     <span class='kw'>end</span>
 
@@ -471,18 +602,18 @@ and user-registered custom repositories.</p>
       <pre class="lines">
 
 
-40
-41
-42
-43
-44
-45
-46
-47
-48</pre>
+67
+68
+69
+70
+71
+72
+73
+74
+75</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'documented/common/update/tracked_scripts.rb', line 40</span>
+      <pre class="code"><span class="info file"># File 'documented/common/update/tracked_scripts.rb', line 67</span>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_resolve_config'>resolve_config</span><span class='lparen'>(</span><span class='id identifier rubyid_repo_key'>repo_key</span><span class='rparen'>)</span>
   <span class='id identifier rubyid_config'>config</span> <span class='op'>=</span> <span class='const'><span class='object_link'><a href="../Update.html#SCRIPT_REPOS-constant" title="Lich::Util::Update::SCRIPT_REPOS (constant)">SCRIPT_REPOS</a></span></span><span class='lbracket'>[</span><span class='id identifier rubyid_repo_key'>repo_key</span><span class='rbracket'>]</span>
@@ -542,47 +673,6 @@ and user-registered custom repositories.</p>
       <pre class="lines">
 
 
-152
-153
-154
-155
-156
-157
-158
-159
-160
-161
-162
-163
-164
-165
-166
-167
-168
-169
-170
-171
-172
-173
-174
-175
-176
-177
-178
-179
-180
-181
-182
-183
-184
-185
-186
-187
-188
-189
-190
-191
-192
 193
 194
 195
@@ -615,10 +705,58 @@ and user-registered custom repositories.</p>
 222
 223
 224
-225</pre>
+225
+226
+227
+228
+229
+230
+231
+232
+233
+234
+235
+236
+237
+238
+239
+240
+241
+242
+243
+244
+245
+246
+247
+248
+249
+250
+251
+252
+253
+254
+255
+256
+257
+258
+259
+260
+261
+262
+263
+264
+265
+266
+267
+268
+269
+270
+271
+272
+273</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'documented/common/update/tracked_scripts.rb', line 152</span>
+      <pre class="code"><span class="info file"># File 'documented/common/update/tracked_scripts.rb', line 193</span>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_show_tracked'>show_tracked</span><span class='lparen'>(</span><span class='id identifier rubyid_repo_key'>repo_key</span> <span class='op'>=</span> <span class='kw'>nil</span><span class='rparen'>)</span>
   <span class='id identifier rubyid_table_rows'>table_rows</span> <span class='op'>=</span> <span class='lbracket'>[</span><span class='rbracket'>]</span>
@@ -635,9 +773,16 @@ and user-registered custom repositories.</p>
     <span class='id identifier rubyid_table_rows'>table_rows</span> <span class='op'>&lt;&lt;</span> <span class='lbracket'>[</span><span class='lbrace'>{</span> <span class='label'>value:</span> <span class='tstring'><span class='tstring_beg'>&quot;</span><span class='embexpr_beg'>#{</span><span class='id identifier rubyid_name'>name</span><span class='embexpr_end'>}</span><span class='tstring_content'> (</span><span class='embexpr_beg'>#{</span><span class='id identifier rubyid_key'>key</span><span class='embexpr_end'>}</span><span class='tstring_content'>)</span><span class='tstring_end'>&quot;</span></span><span class='comma'>,</span> <span class='label'>colspan:</span> <span class='int'>3</span><span class='comma'>,</span> <span class='label'>alignment:</span> <span class='symbol'>:center</span> <span class='rbrace'>}</span><span class='rbracket'>]</span>
     <span class='id identifier rubyid_table_rows'>table_rows</span> <span class='op'>&lt;&lt;</span> <span class='symbol'>:separator</span>
 
+    <span class='id identifier rubyid_not_synced'>not_synced</span> <span class='op'>=</span> <span class='lbracket'>[</span><span class='lbrace'>{</span> <span class='label'>value:</span> <span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>Not synced for </span><span class='embexpr_beg'>#{</span><span class='id identifier rubyid_game_label'>game_label</span><span class='embexpr_end'>}</span><span class='tstring_end'>&quot;</span></span><span class='comma'>,</span> <span class='label'>colspan:</span> <span class='int'>3</span> <span class='rbrace'>}</span><span class='rbracket'>]</span> <span class='kw'>unless</span> <span class='id identifier rubyid_syncs_for_this_game?'>syncs_for_this_game?</span><span class='lparen'>(</span><span class='id identifier rubyid_config'>config</span><span class='rparen'>)</span>
     <span class='kw'>if</span> <span class='id identifier rubyid_config'>config</span><span class='lbracket'>[</span><span class='symbol'>:tracking_mode</span><span class='rbracket'>]</span> <span class='op'>==</span> <span class='symbol'>:all</span>
-      <span class='id identifier rubyid_table_rows'>table_rows</span> <span class='op'>&lt;&lt;</span> <span class='lbracket'>[</span><span class='lbrace'>{</span> <span class='label'>value:</span> <span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>All .lic files synced automatically</span><span class='tstring_end'>&quot;</span></span><span class='comma'>,</span> <span class='label'>colspan:</span> <span class='int'>3</span> <span class='rbrace'>}</span><span class='rbracket'>]</span>
+      <span class='id identifier rubyid_table_rows'>table_rows</span> <span class='op'>&lt;&lt;</span> <span class='lparen'>(</span><span class='id identifier rubyid_not_synced'>not_synced</span> <span class='op'>||</span> <span class='lbracket'>[</span><span class='lbrace'>{</span> <span class='label'>value:</span> <span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>Scripts synced automatically (all except -setup files)</span><span class='tstring_end'>&quot;</span></span><span class='comma'>,</span> <span class='label'>colspan:</span> <span class='int'>3</span> <span class='rbrace'>}</span><span class='rbracket'>]</span><span class='rparen'>)</span>
+      <span class='id identifier rubyid_leftover'>leftover</span> <span class='op'>=</span> <span class='lparen'>(</span><span class='const'>UserVars</span><span class='period'>.</span><span class='id identifier rubyid_tracked_scripts'>tracked_scripts</span><span class='op'>&amp;.</span><span class='id identifier rubyid_dig'>dig</span><span class='lparen'>(</span><span class='id identifier rubyid_key'>key</span><span class='rparen'>)</span> <span class='op'>||</span> <span class='lbracket'>[</span><span class='rbracket'>]</span> <span class='kw'>rescue</span> <span class='lbracket'>[</span><span class='rbracket'>]</span><span class='rparen'>)</span>
+      <span class='kw'>unless</span> <span class='id identifier rubyid_leftover'>leftover</span><span class='period'>.</span><span class='id identifier rubyid_empty?'>empty?</span>
+        <span class='id identifier rubyid_table_rows'>table_rows</span> <span class='op'>&lt;&lt;</span> <span class='lbracket'>[</span><span class='lbrace'>{</span> <span class='label'>value:</span> <span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>Ignored leftover entries: </span><span class='embexpr_beg'>#{</span><span class='id identifier rubyid_leftover'>leftover</span><span class='period'>.</span><span class='id identifier rubyid_sort'>sort</span><span class='period'>.</span><span class='id identifier rubyid_join'>join</span><span class='lparen'>(</span><span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_content'>, </span><span class='tstring_end'>&#39;</span></span><span class='rparen'>)</span><span class='embexpr_end'>}</span><span class='tstring_end'>&quot;</span></span><span class='comma'>,</span> <span class='label'>colspan:</span> <span class='int'>3</span> <span class='rbrace'>}</span><span class='rbracket'>]</span>
+        <span class='id identifier rubyid_table_rows'>table_rows</span> <span class='op'>&lt;&lt;</span> <span class='lbracket'>[</span><span class='lbrace'>{</span> <span class='label'>value:</span> <span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>Remove with --untrack=</span><span class='embexpr_beg'>#{</span><span class='id identifier rubyid_key'>key</span><span class='embexpr_end'>}</span><span class='tstring_content'>:&lt;script&gt;</span><span class='tstring_end'>&quot;</span></span><span class='comma'>,</span> <span class='label'>colspan:</span> <span class='int'>3</span> <span class='rbrace'>}</span><span class='rbracket'>]</span>
+      <span class='kw'>end</span>
     <span class='kw'>else</span>
+      <span class='id identifier rubyid_table_rows'>table_rows</span> <span class='op'>&lt;&lt;</span> <span class='id identifier rubyid_not_synced'>not_synced</span> <span class='kw'>if</span> <span class='id identifier rubyid_not_synced'>not_synced</span>
       <span class='id identifier rubyid_table_rows'>table_rows</span> <span class='op'>&lt;&lt;</span> <span class='lbracket'>[</span><span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_content'>Script</span><span class='tstring_end'>&#39;</span></span><span class='comma'>,</span> <span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_content'>Type</span><span class='tstring_end'>&#39;</span></span><span class='comma'>,</span> <span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_content'>Status</span><span class='tstring_end'>&#39;</span></span><span class='rbracket'>]</span>
       <span class='id identifier rubyid_table_rows'>table_rows</span> <span class='op'>&lt;&lt;</span> <span class='symbol'>:separator</span>
       <span class='id identifier rubyid_scripts'>scripts</span> <span class='op'>=</span> <span class='id identifier rubyid_tracked_scripts'>tracked_scripts</span><span class='lparen'>(</span><span class='id identifier rubyid_config'>config</span><span class='rparen'>)</span>
@@ -755,31 +900,29 @@ and user-registered custom repositories.</p>
       <pre class="lines">
 
 
-91
-92
-93
-94
-95
-96
-97
-98
-99
-100
-101
-102
-103
-104
-105
-106
-107
-108
-109
-110
-111
-112</pre>
+138
+139
+140
+141
+142
+143
+144
+145
+146
+147
+148
+149
+150
+151
+152
+153
+154
+155
+156
+157</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'documented/common/update/tracked_scripts.rb', line 91</span>
+      <pre class="code"><span class="info file"># File 'documented/common/update/tracked_scripts.rb', line 138</span>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_track_script'>track_script</span><span class='lparen'>(</span><span class='id identifier rubyid_repo_key'>repo_key</span><span class='comma'>,</span> <span class='id identifier rubyid_script_name'>script_name</span><span class='rparen'>)</span>
   <span class='id identifier rubyid_config'>config</span> <span class='op'>=</span> <span class='id identifier rubyid_resolve_config'>resolve_config</span><span class='lparen'>(</span><span class='id identifier rubyid_repo_key'>repo_key</span><span class='rparen'>)</span>
@@ -787,21 +930,19 @@ and user-registered custom repositories.</p>
     <span class='id identifier rubyid_respond'><span class='object_link'><a href="../../../top-level-namespace.html#respond-instance_method" title="#respond (method)">respond</a></span></span> <span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>[lich5-update: Unknown repository &#39;</span><span class='embexpr_beg'>#{</span><span class='id identifier rubyid_repo_key'>repo_key</span><span class='embexpr_end'>}</span><span class='tstring_content'>&#39;.]</span><span class='tstring_end'>&quot;</span></span>
     <span class='kw'>return</span>
   <span class='kw'>end</span>
-  <span class='const'>UserVars</span><span class='period'>.</span><span class='id identifier rubyid_tracked_scripts'>tracked_scripts</span> <span class='op'>||=</span> <span class='lbrace'>{</span><span class='rbrace'>}</span>
-  <span class='const'>UserVars</span><span class='period'>.</span><span class='id identifier rubyid_tracked_scripts'>tracked_scripts</span><span class='lbracket'>[</span><span class='id identifier rubyid_repo_key'>repo_key</span><span class='rbracket'>]</span> <span class='op'>||=</span> <span class='lbracket'>[</span><span class='rbracket'>]</span>
   <span class='id identifier rubyid_name'>name</span> <span class='op'>=</span> <span class='id identifier rubyid_config'>config</span><span class='lbracket'>[</span><span class='symbol'>:display_name</span><span class='rbracket'>]</span> <span class='op'>||</span> <span class='id identifier rubyid_repo_key'>repo_key</span>
-  <span class='kw'>if</span> <span class='const'>UserVars</span><span class='period'>.</span><span class='id identifier rubyid_tracked_scripts'>tracked_scripts</span><span class='lbracket'>[</span><span class='id identifier rubyid_repo_key'>repo_key</span><span class='rbracket'>]</span><span class='period'>.</span><span class='id identifier rubyid_include?'>include?</span><span class='lparen'>(</span><span class='id identifier rubyid_script_name'>script_name</span><span class='rparen'>)</span>
-    <span class='const'><span class='object_link'><a href="StatusReporter.html" title="Lich::Util::Update::StatusReporter (module)">StatusReporter</a></span></span><span class='period'>.</span><span class='id identifier rubyid_respond_mono'><span class='object_link'><a href="StatusReporter.html#respond_mono-class_method" title="Lich::Util::Update::StatusReporter.respond_mono (method)">respond_mono</a></span></span><span class='lparen'>(</span><span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>[lich5-update: &#39;</span><span class='embexpr_beg'>#{</span><span class='id identifier rubyid_script_name'>script_name</span><span class='embexpr_end'>}</span><span class='tstring_content'>&#39; is already tracked in </span><span class='embexpr_beg'>#{</span><span class='id identifier rubyid_name'>name</span><span class='embexpr_end'>}</span><span class='tstring_content'>.]</span><span class='tstring_end'>&quot;</span></span><span class='rparen'>)</span>
-  <span class='kw'>else</span>
-    <span class='id identifier rubyid_collision'>collision</span> <span class='op'>=</span> <span class='id identifier rubyid_check_collision'>check_collision</span><span class='lparen'>(</span><span class='id identifier rubyid_script_name'>script_name</span><span class='comma'>,</span> <span class='id identifier rubyid_repo_key'>repo_key</span><span class='rparen'>)</span>
-    <span class='kw'>if</span> <span class='id identifier rubyid_collision'>collision</span>
-      <span class='const'><span class='object_link'><a href="StatusReporter.html" title="Lich::Util::Update::StatusReporter (module)">StatusReporter</a></span></span><span class='period'>.</span><span class='id identifier rubyid_respond_mono'><span class='object_link'><a href="StatusReporter.html#respond_mono-class_method" title="Lich::Util::Update::StatusReporter.respond_mono (method)">respond_mono</a></span></span><span class='lparen'>(</span><span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>[lich5-update: </span><span class='embexpr_beg'>#{</span><span class='id identifier rubyid_collision'>collision</span><span class='embexpr_end'>}</span><span class='tstring_content'>]</span><span class='tstring_end'>&quot;</span></span><span class='rparen'>)</span>
-      <span class='kw'>return</span>
-    <span class='kw'>end</span>
-    <span class='const'>UserVars</span><span class='period'>.</span><span class='id identifier rubyid_tracked_scripts'>tracked_scripts</span><span class='lbracket'>[</span><span class='id identifier rubyid_repo_key'>repo_key</span><span class='rbracket'>]</span><span class='period'>.</span><span class='id identifier rubyid_push'>push</span><span class='lparen'>(</span><span class='id identifier rubyid_script_name'>script_name</span><span class='rparen'>)</span>
-    <span class='const'>Vars</span><span class='period'>.</span><span class='id identifier rubyid_save'>save</span>
-    <span class='const'><span class='object_link'><a href="StatusReporter.html" title="Lich::Util::Update::StatusReporter (module)">StatusReporter</a></span></span><span class='period'>.</span><span class='id identifier rubyid_respond_mono'><span class='object_link'><a href="StatusReporter.html#respond_mono-class_method" title="Lich::Util::Update::StatusReporter.respond_mono (method)">respond_mono</a></span></span><span class='lparen'>(</span><span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>[lich5-update: Added &#39;</span><span class='embexpr_beg'>#{</span><span class='id identifier rubyid_script_name'>script_name</span><span class='embexpr_end'>}</span><span class='tstring_content'>&#39; to </span><span class='embexpr_beg'>#{</span><span class='id identifier rubyid_name'>name</span><span class='embexpr_end'>}</span><span class='tstring_content'> tracked list.]</span><span class='tstring_end'>&quot;</span></span><span class='rparen'>)</span>
+  <span class='id identifier rubyid_refusal'>refusal</span> <span class='op'>=</span> <span class='id identifier rubyid_never_installs_here'>never_installs_here</span><span class='lparen'>(</span><span class='id identifier rubyid_config'>config</span><span class='comma'>,</span> <span class='id identifier rubyid_repo_key'>repo_key</span><span class='comma'>,</span> <span class='id identifier rubyid_script_name'>script_name</span><span class='rparen'>)</span> <span class='op'>||</span> <span class='id identifier rubyid_install_refusal'>install_refusal</span><span class='lparen'>(</span><span class='id identifier rubyid_config'>config</span><span class='comma'>,</span> <span class='id identifier rubyid_repo_key'>repo_key</span><span class='comma'>,</span> <span class='id identifier rubyid_script_name'>script_name</span><span class='rparen'>)</span>
+  <span class='kw'>if</span> <span class='id identifier rubyid_refusal'>refusal</span>
+    <span class='const'><span class='object_link'><a href="StatusReporter.html" title="Lich::Util::Update::StatusReporter (module)">StatusReporter</a></span></span><span class='period'>.</span><span class='id identifier rubyid_respond_mono'><span class='object_link'><a href="StatusReporter.html#respond_mono-class_method" title="Lich::Util::Update::StatusReporter.respond_mono (method)">respond_mono</a></span></span><span class='lparen'>(</span><span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>[lich5-update: </span><span class='embexpr_beg'>#{</span><span class='id identifier rubyid_refusal'>refusal</span><span class='embexpr_end'>}</span><span class='tstring_content'>]</span><span class='tstring_end'>&quot;</span></span><span class='rparen'>)</span>
+    <span class='kw'>return</span>
   <span class='kw'>end</span>
+  <span class='comment'># Created only now: the autosave thread would otherwise persist an
+</span>  <span class='comment'># empty list for a refused track.
+</span>  <span class='const'>UserVars</span><span class='period'>.</span><span class='id identifier rubyid_tracked_scripts'>tracked_scripts</span> <span class='op'>||=</span> <span class='lbrace'>{</span><span class='rbrace'>}</span>
+  <span class='const'>UserVars</span><span class='period'>.</span><span class='id identifier rubyid_tracked_scripts'>tracked_scripts</span><span class='lbracket'>[</span><span class='id identifier rubyid_repo_key'>repo_key</span><span class='rbracket'>]</span> <span class='op'>||=</span> <span class='lbracket'>[</span><span class='rbracket'>]</span>
+  <span class='const'>UserVars</span><span class='period'>.</span><span class='id identifier rubyid_tracked_scripts'>tracked_scripts</span><span class='lbracket'>[</span><span class='id identifier rubyid_repo_key'>repo_key</span><span class='rbracket'>]</span><span class='period'>.</span><span class='id identifier rubyid_push'>push</span><span class='lparen'>(</span><span class='id identifier rubyid_script_name'>script_name</span><span class='rparen'>)</span>
+  <span class='const'>Vars</span><span class='period'>.</span><span class='id identifier rubyid_save'>save</span>
+  <span class='const'><span class='object_link'><a href="StatusReporter.html" title="Lich::Util::Update::StatusReporter (module)">StatusReporter</a></span></span><span class='period'>.</span><span class='id identifier rubyid_respond_mono'><span class='object_link'><a href="StatusReporter.html#respond_mono-class_method" title="Lich::Util::Update::StatusReporter.respond_mono (method)">respond_mono</a></span></span><span class='lparen'>(</span><span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>[lich5-update: Added &#39;</span><span class='embexpr_beg'>#{</span><span class='id identifier rubyid_script_name'>script_name</span><span class='embexpr_end'>}</span><span class='tstring_content'>&#39; to </span><span class='embexpr_beg'>#{</span><span class='id identifier rubyid_name'>name</span><span class='embexpr_end'>}</span><span class='tstring_content'> tracked list.</span><span class='embexpr_beg'>#{</span><span class='id identifier rubyid_replaces_local_note'>replaces_local_note</span><span class='lparen'>(</span><span class='id identifier rubyid_config'>config</span><span class='comma'>,</span> <span class='id identifier rubyid_script_name'>script_name</span><span class='rparen'>)</span><span class='embexpr_end'>}</span><span class='tstring_content'>]</span><span class='tstring_end'>&quot;</span></span><span class='rparen'>)</span>
 <span class='kw'>end</span></pre>
     </td>
   </tr>
@@ -882,15 +1023,15 @@ and user-registered custom repositories.</p>
       <pre class="lines">
 
 
-29
-30
-31
-32
-33
-34</pre>
+56
+57
+58
+59
+60
+61</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'documented/common/update/tracked_scripts.rb', line 29</span>
+      <pre class="code"><span class="info file"># File 'documented/common/update/tracked_scripts.rb', line 56</span>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_tracked_scripts'>tracked_scripts</span><span class='lparen'>(</span><span class='id identifier rubyid_config'>config</span><span class='comma'>,</span> <span class='label'>repo_key:</span> <span class='kw'>nil</span><span class='rparen'>)</span>
   <span class='id identifier rubyid_defaults'>defaults</span> <span class='op'>=</span> <span class='id identifier rubyid_config'>config</span><span class='lbracket'>[</span><span class='symbol'>:default_tracked</span><span class='rbracket'>]</span> <span class='op'>||</span> <span class='lbracket'>[</span><span class='rbracket'>]</span>
@@ -959,37 +1100,33 @@ and user-registered custom repositories.</p>
       <pre class="lines">
 
 
-119
-120
-121
-122
-123
-124
-125
-126
-127
-128
-129
-130
-131
-132
-133
-134
-135
-136
-137
-138
-139
-140
-141
-142
-143
-144
-145
-146</pre>
+164
+165
+166
+167
+168
+169
+170
+171
+172
+173
+174
+175
+176
+177
+178
+179
+180
+181
+182
+183
+184
+185
+186
+187</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'documented/common/update/tracked_scripts.rb', line 119</span>
+      <pre class="code"><span class="info file"># File 'documented/common/update/tracked_scripts.rb', line 164</span>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_untrack_script'>untrack_script</span><span class='lparen'>(</span><span class='id identifier rubyid_repo_key'>repo_key</span><span class='comma'>,</span> <span class='id identifier rubyid_script_name'>script_name</span><span class='rparen'>)</span>
   <span class='id identifier rubyid_config'>config</span> <span class='op'>=</span> <span class='id identifier rubyid_resolve_config'>resolve_config</span><span class='lparen'>(</span><span class='id identifier rubyid_repo_key'>repo_key</span><span class='rparen'>)</span>
@@ -998,6 +1135,10 @@ and user-registered custom repositories.</p>
     <span class='kw'>return</span>
   <span class='kw'>end</span>
   <span class='id identifier rubyid_name'>name</span> <span class='op'>=</span> <span class='id identifier rubyid_config'>config</span><span class='lbracket'>[</span><span class='symbol'>:display_name</span><span class='rbracket'>]</span> <span class='op'>||</span> <span class='id identifier rubyid_repo_key'>repo_key</span>
+  <span class='kw'>if</span> <span class='id identifier rubyid_config'>config</span><span class='lbracket'>[</span><span class='symbol'>:tracking_mode</span><span class='rbracket'>]</span> <span class='op'>==</span> <span class='symbol'>:all</span>
+    <span class='id identifier rubyid_untrack_leftover'>untrack_leftover</span><span class='lparen'>(</span><span class='id identifier rubyid_config'>config</span><span class='comma'>,</span> <span class='id identifier rubyid_repo_key'>repo_key</span><span class='comma'>,</span> <span class='id identifier rubyid_script_name'>script_name</span><span class='rparen'>)</span>
+    <span class='kw'>return</span>
+  <span class='kw'>end</span>
   <span class='kw'>if</span> <span class='lparen'>(</span><span class='id identifier rubyid_config'>config</span><span class='lbracket'>[</span><span class='symbol'>:default_tracked</span><span class='rbracket'>]</span> <span class='op'>||</span> <span class='lbracket'>[</span><span class='rbracket'>]</span><span class='rparen'>)</span><span class='period'>.</span><span class='id identifier rubyid_include?'>include?</span><span class='lparen'>(</span><span class='id identifier rubyid_script_name'>script_name</span><span class='rparen'>)</span>
     <span class='const'><span class='object_link'><a href="StatusReporter.html" title="Lich::Util::Update::StatusReporter (module)">StatusReporter</a></span></span><span class='period'>.</span><span class='id identifier rubyid_respond_mono'><span class='object_link'><a href="StatusReporter.html#respond_mono-class_method" title="Lich::Util::Update::StatusReporter.respond_mono (method)">respond_mono</a></span></span><span class='lparen'>(</span><span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>[lich5-update: &#39;</span><span class='embexpr_beg'>#{</span><span class='id identifier rubyid_script_name'>script_name</span><span class='embexpr_end'>}</span><span class='tstring_content'>&#39; is a default script and cannot be removed.]</span><span class='tstring_end'>&quot;</span></span><span class='rparen'>)</span>
     <span class='kw'>return</span>
@@ -1005,16 +1146,8 @@ and user-registered custom repositories.</p>
   <span class='kw'>if</span> <span class='const'>UserVars</span><span class='period'>.</span><span class='id identifier rubyid_tracked_scripts'>tracked_scripts</span><span class='op'>&amp;.</span><span class='id identifier rubyid_dig'>dig</span><span class='lparen'>(</span><span class='id identifier rubyid_repo_key'>repo_key</span><span class='rparen'>)</span><span class='op'>&amp;.</span><span class='id identifier rubyid_delete'>delete</span><span class='lparen'>(</span><span class='id identifier rubyid_script_name'>script_name</span><span class='rparen'>)</span>
     <span class='const'>Vars</span><span class='period'>.</span><span class='id identifier rubyid_save'>save</span>
     <span class='const'><span class='object_link'><a href="StatusReporter.html" title="Lich::Util::Update::StatusReporter (module)">StatusReporter</a></span></span><span class='period'>.</span><span class='id identifier rubyid_respond_mono'><span class='object_link'><a href="StatusReporter.html#respond_mono-class_method" title="Lich::Util::Update::StatusReporter.respond_mono (method)">respond_mono</a></span></span><span class='lparen'>(</span><span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>[lich5-update: Removed &#39;</span><span class='embexpr_beg'>#{</span><span class='id identifier rubyid_script_name'>script_name</span><span class='embexpr_end'>}</span><span class='tstring_content'>&#39; from </span><span class='embexpr_beg'>#{</span><span class='id identifier rubyid_name'>name</span><span class='embexpr_end'>}</span><span class='tstring_content'> tracked list.]</span><span class='tstring_end'>&quot;</span></span><span class='rparen'>)</span>
-
-    <span class='comment'># Check the appropriate directory for the installed file
-</span>    <span class='kw'>if</span> <span class='id identifier rubyid_config'>config</span><span class='lbracket'>[</span><span class='symbol'>:custom</span><span class='rbracket'>]</span>
-      <span class='id identifier rubyid_install_path'>install_path</span> <span class='op'>=</span> <span class='const'>File</span><span class='period'>.</span><span class='id identifier rubyid_join'>join</span><span class='lparen'>(</span><span class='id identifier rubyid_config'>config</span><span class='lbracket'>[</span><span class='symbol'>:dest_dir</span><span class='rbracket'>]</span><span class='comma'>,</span> <span class='id identifier rubyid_script_name'>script_name</span><span class='rparen'>)</span>
-    <span class='kw'>else</span>
-      <span class='id identifier rubyid_install_path'>install_path</span> <span class='op'>=</span> <span class='const'>File</span><span class='period'>.</span><span class='id identifier rubyid_join'>join</span><span class='lparen'>(</span><span class='const'>SCRIPT_DIR</span><span class='comma'>,</span> <span class='id identifier rubyid_script_name'>script_name</span><span class='rparen'>)</span>
-    <span class='kw'>end</span>
-    <span class='kw'>if</span> <span class='const'>File</span><span class='period'>.</span><span class='id identifier rubyid_exist?'>exist?</span><span class='lparen'>(</span><span class='id identifier rubyid_install_path'>install_path</span><span class='rparen'>)</span>
-      <span class='const'><span class='object_link'><a href="StatusReporter.html" title="Lich::Util::Update::StatusReporter (module)">StatusReporter</a></span></span><span class='period'>.</span><span class='id identifier rubyid_respond_mono'><span class='object_link'><a href="StatusReporter.html#respond_mono-class_method" title="Lich::Util::Update::StatusReporter.respond_mono (method)">respond_mono</a></span></span><span class='lparen'>(</span><span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>[lich5-update: Note: </span><span class='embexpr_beg'>#{</span><span class='id identifier rubyid_script_name'>script_name</span><span class='embexpr_end'>}</span><span class='tstring_content'> is still installed. Delete manually if no longer needed.]</span><span class='tstring_end'>&quot;</span></span><span class='rparen'>)</span>
-    <span class='kw'>end</span>
+    <span class='id identifier rubyid_note'>note</span> <span class='op'>=</span> <span class='id identifier rubyid_installed_file_note'>installed_file_note</span><span class='lparen'>(</span><span class='id identifier rubyid_config'>config</span><span class='comma'>,</span> <span class='id identifier rubyid_repo_key'>repo_key</span><span class='comma'>,</span> <span class='id identifier rubyid_script_name'>script_name</span><span class='rparen'>)</span>
+    <span class='const'><span class='object_link'><a href="StatusReporter.html" title="Lich::Util::Update::StatusReporter (module)">StatusReporter</a></span></span><span class='period'>.</span><span class='id identifier rubyid_respond_mono'><span class='object_link'><a href="StatusReporter.html#respond_mono-class_method" title="Lich::Util::Update::StatusReporter.respond_mono (method)">respond_mono</a></span></span><span class='lparen'>(</span><span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>[lich5-update: </span><span class='embexpr_beg'>#{</span><span class='id identifier rubyid_note'>note</span><span class='embexpr_end'>}</span><span class='tstring_content'>]</span><span class='tstring_end'>&quot;</span></span><span class='rparen'>)</span> <span class='kw'>if</span> <span class='id identifier rubyid_note'>note</span>
   <span class='kw'>else</span>
     <span class='const'><span class='object_link'><a href="StatusReporter.html" title="Lich::Util::Update::StatusReporter (module)">StatusReporter</a></span></span><span class='period'>.</span><span class='id identifier rubyid_respond_mono'><span class='object_link'><a href="StatusReporter.html#respond_mono-class_method" title="Lich::Util::Update::StatusReporter.respond_mono (method)">respond_mono</a></span></span><span class='lparen'>(</span><span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>[lich5-update: &#39;</span><span class='embexpr_beg'>#{</span><span class='id identifier rubyid_script_name'>script_name</span><span class='embexpr_end'>}</span><span class='tstring_content'>&#39; was not in your </span><span class='embexpr_beg'>#{</span><span class='id identifier rubyid_name'>name</span><span class='embexpr_end'>}</span><span class='tstring_content'> tracked list.]</span><span class='tstring_end'>&quot;</span></span><span class='rparen'>)</span>
   <span class='kw'>end</span>
@@ -1029,9 +1162,9 @@ and user-registered custom repositories.</p>
 </div>
 
       <div id="footer">
-  Generated on Wed Oct 28 05:27:28 2026 by
+  Generated on Sun Dec  6 03:46:22 2026 by
   <a href="https://yardoc.org" title="Yay! A Ruby Documentation Tool" target="_parent">yard</a>
-  0.9.45 (ruby-3.2.11).
+  0.9.46 (ruby-3.2.11).
 </div>
 
     </div>

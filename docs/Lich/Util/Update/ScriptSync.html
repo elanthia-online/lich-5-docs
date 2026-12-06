@@ -64,7 +64,7 @@
       <div id="content"><h1>Class: Lich::Util::Update::ScriptSync
   
   
-  <span class="private note title">Private</span>
+  
 </h1>
 <div class="box_info">
   
@@ -104,20 +104,26 @@
 
 <h2>Overview</h2><div class="docstring">
   <div class="discussion">
-    <p class="note private">
-  <strong>This class is part of a private API.</strong>
-  You should avoid using this class if possible, as it may be removed or be changed in the future.
-</p>
-<p>Bulk SHA-based repository sync manager for script repositories.</p>
-<p>Downloads scripts and data files from configured SCRIPT_REPOS and user-registered
-custom repos, skipping files whose local SHA1 matches the remote. Supports both
-:all (auto-sync all .lic) and :explicit (tracked list) tracking modes.</p>
+    <p>Syncs scripts and data files from configured repositories using SHA-based change detection.</p>
+<p>Supports both :all mode (auto-sync all .lic files) and :explicit mode (tracked list only).
+For repos that check Lich version requirements, installs the newest version compatible with
+the running Lich; keeps local copies that work rather than failing on version mismatches,
+and remembers decisions across syncs to avoid redundant history searches.</p>
 
   </div>
 </div>
 <div class="tags">
   
 
+  <p class="tag_title">See Also:</p>
+  <ul class="see">
+    
+      <li><span class='object_link'><a href="ScriptFloor.html" title="Lich::Util::Update::ScriptFloor (class)">ScriptFloor</a></span></li>
+    
+      <li><span class='object_link'><a href="HeldScripts.html" title="Lich::Util::Update::HeldScripts (class)">HeldScripts</a></span></li>
+    
+  </ul>
+
 </div>
 
 
@@ -125,6 +131,60 @@ custom repos, skipping files whose local SHA1 matches the remote. Supports both
 
 
 
+  
+    <h2>
+      Class Method Summary
+      <small><a href="#" class="summary_toggle">collapse</a></small>
+    </h2>
+
+    <ul class="summary">
+      
+        <li class="public ">
+  <span class="summary_signature">
+    
+      <a href="#auto_synced_entries-class_method" title="auto_synced_entries (class method)">.<strong>auto_synced_entries</strong>(tree, config)  &#x21d2; Array&lt;Hash&gt; </a>
+    
+
+    
+  </span>
+  
+  
+  
+  
+  
+  
+  
+
+  
+    <span class="summary_desc"><div class='inline'><p>Tree entries an :all-mode repo's sync installs: every script except -setup files.</p></div></span>
+  
+</li>
+
+      
+        <li class="public ">
+  <span class="summary_signature">
+    
+      <a href="#script_entries-class_method" title="script_entries (class method)">.<strong>script_entries</strong>(tree, config)  &#x21d2; Array&lt;Hash&gt; </a>
+    
+
+    
+  </span>
+  
+  
+  
+  
+  
+  
+  
+
+  
+    <span class="summary_desc"><div class='inline'><p>Tree entries that are scripts of this repo, before any tracking filter: the files a --track for this repo may name.</p></div></span>
+  
+</li>
+
+      
+    </ul>
+    
   
     <h2>
       Instance Method Summary
@@ -147,7 +207,7 @@ custom repos, skipping files whose local SHA1 matches the remote. Supports both
   
   
   
-  <span class="private note title">private</span>
+  
 
   
     <span class="summary_desc"><div class='inline'><p>Filters tree entries to syncable scripts based on tracking mode.</p></div></span>
@@ -171,7 +231,7 @@ custom repos, skipping files whose local SHA1 matches the remote. Supports both
   
   
   
-  <span class="private note title">private</span>
+  
 
   
     <span class="summary_desc"><div class='inline'><p>A new instance of ScriptSync.</p></div></span>
@@ -182,7 +242,29 @@ custom repos, skipping files whose local SHA1 matches the remote. Supports both
         <li class="public ">
   <span class="summary_signature">
     
-      <a href="#sync_all_repos-instance_method" title="#sync_all_repos (instance method)">#<strong>sync_all_repos</strong>  &#x21d2; void </a>
+      <a href="#missing_tracked-instance_method" title="#missing_tracked (instance method)">#<strong>missing_tracked</strong>(tree, config, repo_key)  &#x21d2; Array&lt;Array(String, String)&gt; </a>
+    
+
+    
+  </span>
+  
+  
+  
+  
+  
+  
+  
+
+  
+    <span class="summary_desc"><div class='inline'><p>Tracked names of an :explicit repo that its file list does not contain, so the sync can never install them: entries stored before --track checked the repo, and scripts later renamed or removed upstream.</p></div></span>
+  
+</li>
+
+      
+        <li class="public ">
+  <span class="summary_signature">
+    
+      <a href="#read_local-instance_method" title="#read_local (instance method)">#<strong>read_local</strong>(dest, filename)  &#x21d2; String<sup>?</sup> </a>
     
 
     
@@ -194,6 +276,72 @@ custom repos, skipping files whose local SHA1 matches the remote. Supports both
   
   
   <span class="private note title">private</span>
+
+  
+    <span class="summary_desc"><div class='inline'><p>The local copy's bytes, or nil when it cannot be read.</p></div></span>
+  
+</li>
+
+      
+        <li class="public ">
+  <span class="summary_signature">
+    
+      <a href="#remembered_row-instance_method" title="#remembered_row (instance method)">#<strong>remembered_row</strong>(filename, known)  &#x21d2; Array </a>
+    
+
+    
+  </span>
+  
+  
+  
+  
+  
+  
+  <span class="private note title">private</span>
+
+  
+    <span class="summary_desc"><div class='inline'><p>The summary row for a script whose remembered decision still stands.</p></div></span>
+  
+</li>
+
+      
+        <li class="public ">
+  <span class="summary_signature">
+    
+      <a href="#resolve_unmet_floor-instance_method" title="#resolve_unmet_floor (instance method)">#<strong>resolve_unmet_floor</strong>(entry, config, repo_key, dest, local_sha, required, remember: true)  &#x21d2; Array(Array, ScriptFloor::Result) </a>
+    
+
+    
+  </span>
+  
+  
+  
+  
+  
+  
+  <span class="private note title">private</span>
+
+  
+    <span class="summary_desc"><div class='inline'><p>Decides what the sync does with a script whose newest version needs a newer Lich than the one running.</p></div></span>
+  
+</li>
+
+      
+        <li class="public ">
+  <span class="summary_signature">
+    
+      <a href="#sync_all_repos-instance_method" title="#sync_all_repos (instance method)">#<strong>sync_all_repos</strong>  &#x21d2; Symbol<sup>?</sup> </a>
+    
+
+    
+  </span>
+  
+  
+  
+  
+  
+  
+  
 
   
     <span class="summary_desc"><div class='inline'><p>Syncs all registered repositories (built-in + custom) for current game.</p></div></span>
@@ -215,7 +363,7 @@ custom repos, skipping files whose local SHA1 matches the remote. Supports both
   
   
   
-  <span class="private note title">private</span>
+  
 
   
     <span class="summary_desc"><div class='inline'><p>Syncs a single repository by key (built-in or custom).</p></div></span>
@@ -237,7 +385,7 @@ custom repos, skipping files whose local SHA1 matches the remote. Supports both
   
   
   
-  <span class="private note title">private</span>
+  
 
   
     <span class="summary_desc"><div class='inline'><p>Syncs a subdirectory (profiles, data) from repository.</p></div></span>
@@ -263,11 +411,7 @@ custom repos, skipping files whose local SHA1 matches the remote. Supports both
   
 </h3><div class="docstring">
   <div class="discussion">
-    <p class="note private">
-  <strong>This method is part of a private API.</strong>
-  You should avoid using this method if possible, as it may be removed or be changed in the future.
-</p>
-<p>Returns a new instance of ScriptSync.</p>
+    <p>Returns a new instance of ScriptSync.</p>
 
   </div>
 </div>
@@ -298,15 +442,19 @@ custom repos, skipping files whose local SHA1 matches the remote. Supports both
       <pre class="lines">
 
 
-23
-24
-25</pre>
+30
+31
+32
+33
+34</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'documented/common/update/script_sync.rb', line 23</span>
+      <pre class="code"><span class="info file"># File 'documented/common/update/script_sync.rb', line 30</span>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_initialize'>initialize</span><span class='lparen'>(</span><span class='id identifier rubyid_client'>client</span><span class='rparen'>)</span>
   <span class='ivar'>@client</span> <span class='op'>=</span> <span class='id identifier rubyid_client'>client</span>
+  <span class='ivar'>@floor</span> <span class='op'>=</span> <span class='const'><span class='object_link'><a href="ScriptFloor.html" title="Lich::Util::Update::ScriptFloor (class)">ScriptFloor</a></span></span><span class='period'>.</span><span class='id identifier rubyid_new'><span class='object_link'><a href="ScriptFloor.html#initialize-instance_method" title="Lich::Util::Update::ScriptFloor#initialize (method)">new</a></span></span><span class='lparen'>(</span><span class='id identifier rubyid_client'>client</span><span class='rparen'>)</span>
+  <span class='ivar'>@held</span> <span class='op'>=</span> <span class='const'><span class='object_link'><a href="HeldScripts.html" title="Lich::Util::Update::HeldScripts (class)">HeldScripts</a></span></span><span class='period'>.</span><span class='id identifier rubyid_new'><span class='object_link'><a href="HeldScripts.html#initialize-instance_method" title="Lich::Util::Update::HeldScripts#initialize (method)">new</a></span></span>
 <span class='kw'>end</span></pre>
     </td>
   </tr>
@@ -315,6 +463,188 @@ custom repos, skipping files whose local SHA1 matches the remote. Supports both
   
 </div>
 
+
+  <div id="class_method_details" class="method_details_list">
+    <h2>Class Method Details</h2>
+
+    
+      <div class="method_details first">
+  <h3 class="signature first" id="auto_synced_entries-class_method">
+  
+    .<strong>auto_synced_entries</strong>(tree, config)  &#x21d2; <tt>Array&lt;<span class='object_link'><a href="../../../Hash.html" title="Hash (class)">Hash</a></span>&gt;</tt> 
+  
+
+  
+
+  
+</h3><div class="docstring">
+  <div class="discussion">
+    <p>Tree entries an :all-mode repo's sync installs: every script except
+-setup files.</p>
+
+  </div>
+</div>
+<div class="tags">
+  <p class="tag_title">Parameters:</p>
+<ul class="param">
+  
+    <li>
+      
+        <span class='name'>tree</span>
+      
+      
+        <span class='type'>(<tt>Array&lt;<span class='object_link'><a href="../../../Hash.html" title="Hash (class)">Hash</a></span>&gt;</tt>)</span>
+      
+      
+      
+        &mdash;
+        <div class='inline'><p>GitHub tree API response</p></div>
+      
+    </li>
+  
+    <li>
+      
+        <span class='name'>config</span>
+      
+      
+        <span class='type'>(<tt><span class='object_link'><a href="../../../Hash.html" title="Hash (class)">Hash</a></span></tt>)</span>
+      
+      
+      
+        &mdash;
+        <div class='inline'><p>the :all-mode repo's config</p></div>
+      
+    </li>
+  
+</ul>
+
+<p class="tag_title">Returns:</p>
+<ul class="return">
+  
+    <li>
+      
+      
+        <span class='type'>(<tt>Array&lt;<span class='object_link'><a href="../../../Hash.html" title="Hash (class)">Hash</a></span>&gt;</tt>)</span>
+      
+      
+      
+        &mdash;
+        <div class='inline'><p>script blob entries</p></div>
+      
+    </li>
+  
+</ul>
+
+</div><table class="source_code">
+  <tr>
+    <td>
+      <pre class="lines">
+
+
+262
+263
+264</pre>
+    </td>
+    <td>
+      <pre class="code"><span class="info file"># File 'documented/common/update/script_sync.rb', line 262</span>
+
+<span class='kw'>def</span> <span class='kw'>self</span><span class='period'>.</span><span class='id identifier rubyid_auto_synced_entries'>auto_synced_entries</span><span class='lparen'>(</span><span class='id identifier rubyid_tree'>tree</span><span class='comma'>,</span> <span class='id identifier rubyid_config'>config</span><span class='rparen'>)</span>
+  <span class='id identifier rubyid_script_entries'>script_entries</span><span class='lparen'>(</span><span class='id identifier rubyid_tree'>tree</span><span class='comma'>,</span> <span class='id identifier rubyid_config'>config</span><span class='rparen'>)</span><span class='period'>.</span><span class='id identifier rubyid_reject'>reject</span> <span class='lbrace'>{</span> <span class='op'>|</span><span class='id identifier rubyid_e'><span class='object_link'><a href="../../../top-level-namespace.html#e-instance_method" title="#e (method)">e</a></span></span><span class='op'>|</span> <span class='const'>File</span><span class='period'>.</span><span class='id identifier rubyid_basename'>basename</span><span class='lparen'>(</span><span class='id identifier rubyid_e'><span class='object_link'><a href="../../../top-level-namespace.html#e-instance_method" title="#e (method)">e</a></span></span><span class='lbracket'>[</span><span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_content'>path</span><span class='tstring_end'>&#39;</span></span><span class='rbracket'>]</span><span class='rparen'>)</span><span class='period'>.</span><span class='id identifier rubyid_include?'>include?</span><span class='lparen'>(</span><span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_content'>-setup</span><span class='tstring_end'>&#39;</span></span><span class='rparen'>)</span> <span class='rbrace'>}</span>
+<span class='kw'>end</span></pre>
+    </td>
+  </tr>
+</table>
+</div>
+    
+      <div class="method_details ">
+  <h3 class="signature " id="script_entries-class_method">
+  
+    .<strong>script_entries</strong>(tree, config)  &#x21d2; <tt>Array&lt;<span class='object_link'><a href="../../../Hash.html" title="Hash (class)">Hash</a></span>&gt;</tt> 
+  
+
+  
+
+  
+</h3><div class="docstring">
+  <div class="discussion">
+    <p>Tree entries that are scripts of this repo, before any tracking
+filter: the files a --track for this repo may name.</p>
+
+  </div>
+</div>
+<div class="tags">
+  <p class="tag_title">Parameters:</p>
+<ul class="param">
+  
+    <li>
+      
+        <span class='name'>tree</span>
+      
+      
+        <span class='type'>(<tt>Array&lt;<span class='object_link'><a href="../../../Hash.html" title="Hash (class)">Hash</a></span>&gt;</tt>)</span>
+      
+      
+      
+        &mdash;
+        <div class='inline'><p>GitHub tree API response</p></div>
+      
+    </li>
+  
+    <li>
+      
+        <span class='name'>config</span>
+      
+      
+        <span class='type'>(<tt><span class='object_link'><a href="../../../Hash.html" title="Hash (class)">Hash</a></span></tt>)</span>
+      
+      
+      
+        &mdash;
+        <div class='inline'><p>repository config from SCRIPT_REPOS or custom repo</p></div>
+      
+    </li>
+  
+</ul>
+
+<p class="tag_title">Returns:</p>
+<ul class="return">
+  
+    <li>
+      
+      
+        <span class='type'>(<tt>Array&lt;<span class='object_link'><a href="../../../Hash.html" title="Hash (class)">Hash</a></span>&gt;</tt>)</span>
+      
+      
+      
+        &mdash;
+        <div class='inline'><p>script blob entries</p></div>
+      
+    </li>
+  
+</ul>
+
+</div><table class="source_code">
+  <tr>
+    <td>
+      <pre class="lines">
+
+
+252
+253
+254</pre>
+    </td>
+    <td>
+      <pre class="code"><span class="info file"># File 'documented/common/update/script_sync.rb', line 252</span>
+
+<span class='kw'>def</span> <span class='kw'>self</span><span class='period'>.</span><span class='id identifier rubyid_script_entries'>script_entries</span><span class='lparen'>(</span><span class='id identifier rubyid_tree'>tree</span><span class='comma'>,</span> <span class='id identifier rubyid_config'>config</span><span class='rparen'>)</span>
+  <span class='id identifier rubyid_tree'>tree</span><span class='period'>.</span><span class='id identifier rubyid_select'>select</span> <span class='lbrace'>{</span> <span class='op'>|</span><span class='id identifier rubyid_e'><span class='object_link'><a href="../../../top-level-namespace.html#e-instance_method" title="#e (method)">e</a></span></span><span class='op'>|</span> <span class='id identifier rubyid_e'><span class='object_link'><a href="../../../top-level-namespace.html#e-instance_method" title="#e (method)">e</a></span></span><span class='lbracket'>[</span><span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_content'>path</span><span class='tstring_end'>&#39;</span></span><span class='rbracket'>]</span> <span class='op'>=~</span> <span class='id identifier rubyid_config'>config</span><span class='lbracket'>[</span><span class='symbol'>:script_pattern</span><span class='rbracket'>]</span> <span class='op'>&amp;&amp;</span> <span class='id identifier rubyid_e'><span class='object_link'><a href="../../../top-level-namespace.html#e-instance_method" title="#e (method)">e</a></span></span><span class='lbracket'>[</span><span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_content'>type</span><span class='tstring_end'>&#39;</span></span><span class='rbracket'>]</span> <span class='op'>==</span> <span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_content'>blob</span><span class='tstring_end'>&#39;</span></span> <span class='rbrace'>}</span>
+<span class='kw'>end</span></pre>
+    </td>
+  </tr>
+</table>
+</div>
+    
+  </div>
 
   <div id="instance_method_details" class="method_details_list">
     <h2>Instance Method Details</h2>
@@ -331,11 +661,7 @@ custom repos, skipping files whose local SHA1 matches the remote. Supports both
   
 </h3><div class="docstring">
   <div class="discussion">
-    <p class="note private">
-  <strong>This method is part of a private API.</strong>
-  You should avoid using this method if possible, as it may be removed or be changed in the future.
-</p>
-<p>Filters tree entries to syncable scripts based on tracking mode.</p>
+    <p>Filters tree entries to syncable scripts based on tracking mode.</p>
 
   </div>
 </div>
@@ -412,31 +738,31 @@ custom repos, skipping files whose local SHA1 matches the remote. Supports both
       <pre class="lines">
 
 
-178
-179
-180
-181
-182
-183
-184
-185
-186
-187
-188
-189
-190</pre>
+370
+371
+372
+373
+374
+375
+376
+377
+378
+379
+380
+381
+382</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'documented/common/update/script_sync.rb', line 178</span>
+      <pre class="code"><span class="info file"># File 'documented/common/update/script_sync.rb', line 370</span>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_filter_syncable_scripts'>filter_syncable_scripts</span><span class='lparen'>(</span><span class='id identifier rubyid_tree'>tree</span><span class='comma'>,</span> <span class='id identifier rubyid_config'>config</span><span class='comma'>,</span> <span class='id identifier rubyid_repo_key'>repo_key</span> <span class='op'>=</span> <span class='kw'>nil</span><span class='rparen'>)</span>
-  <span class='id identifier rubyid_candidates'>candidates</span> <span class='op'>=</span> <span class='id identifier rubyid_tree'>tree</span><span class='period'>.</span><span class='id identifier rubyid_select'>select</span> <span class='lbrace'>{</span> <span class='op'>|</span><span class='id identifier rubyid_e'><span class='object_link'><a href="../../../top-level-namespace.html#e-instance_method" title="#e (method)">e</a></span></span><span class='op'>|</span> <span class='id identifier rubyid_e'><span class='object_link'><a href="../../../top-level-namespace.html#e-instance_method" title="#e (method)">e</a></span></span><span class='lbracket'>[</span><span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_content'>path</span><span class='tstring_end'>&#39;</span></span><span class='rbracket'>]</span> <span class='op'>=~</span> <span class='id identifier rubyid_config'>config</span><span class='lbracket'>[</span><span class='symbol'>:script_pattern</span><span class='rbracket'>]</span> <span class='op'>&amp;&amp;</span> <span class='id identifier rubyid_e'><span class='object_link'><a href="../../../top-level-namespace.html#e-instance_method" title="#e (method)">e</a></span></span><span class='lbracket'>[</span><span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_content'>type</span><span class='tstring_end'>&#39;</span></span><span class='rbracket'>]</span> <span class='op'>==</span> <span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_content'>blob</span><span class='tstring_end'>&#39;</span></span> <span class='rbrace'>}</span>
+  <span class='id identifier rubyid_candidates'>candidates</span> <span class='op'>=</span> <span class='kw'>self</span><span class='period'>.</span><span class='id identifier rubyid_class'>class</span><span class='period'>.</span><span class='id identifier rubyid_script_entries'>script_entries</span><span class='lparen'>(</span><span class='id identifier rubyid_tree'>tree</span><span class='comma'>,</span> <span class='id identifier rubyid_config'>config</span><span class='rparen'>)</span>
 
   <span class='kw'>case</span> <span class='id identifier rubyid_config'>config</span><span class='lbracket'>[</span><span class='symbol'>:tracking_mode</span><span class='rbracket'>]</span>
   <span class='kw'>when</span> <span class='symbol'>:all</span>
-    <span class='id identifier rubyid_candidates'>candidates</span><span class='period'>.</span><span class='id identifier rubyid_reject'>reject</span> <span class='lbrace'>{</span> <span class='op'>|</span><span class='id identifier rubyid_e'><span class='object_link'><a href="../../../top-level-namespace.html#e-instance_method" title="#e (method)">e</a></span></span><span class='op'>|</span> <span class='const'>File</span><span class='period'>.</span><span class='id identifier rubyid_basename'>basename</span><span class='lparen'>(</span><span class='id identifier rubyid_e'><span class='object_link'><a href="../../../top-level-namespace.html#e-instance_method" title="#e (method)">e</a></span></span><span class='lbracket'>[</span><span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_content'>path</span><span class='tstring_end'>&#39;</span></span><span class='rbracket'>]</span><span class='rparen'>)</span><span class='period'>.</span><span class='id identifier rubyid_include?'>include?</span><span class='lparen'>(</span><span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_content'>-setup</span><span class='tstring_end'>&#39;</span></span><span class='rparen'>)</span> <span class='rbrace'>}</span>
+    <span class='kw'>self</span><span class='period'>.</span><span class='id identifier rubyid_class'>class</span><span class='period'>.</span><span class='id identifier rubyid_auto_synced_entries'>auto_synced_entries</span><span class='lparen'>(</span><span class='id identifier rubyid_tree'>tree</span><span class='comma'>,</span> <span class='id identifier rubyid_config'>config</span><span class='rparen'>)</span>
   <span class='kw'>when</span> <span class='symbol'>:explicit</span>
-    <span class='id identifier rubyid_tracked'>tracked</span> <span class='op'>=</span> <span class='const'><span class='object_link'><a href="TrackedScripts.html" title="Lich::Util::Update::TrackedScripts (class)">TrackedScripts</a></span></span><span class='period'>.</span><span class='id identifier rubyid_new'>new</span><span class='period'>.</span><span class='id identifier rubyid_tracked_scripts'><span class='object_link'><a href="TrackedScripts.html#tracked_scripts-instance_method" title="Lich::Util::Update::TrackedScripts#tracked_scripts (method)">tracked_scripts</a></span></span><span class='lparen'>(</span><span class='id identifier rubyid_config'>config</span><span class='comma'>,</span> <span class='label'>repo_key:</span> <span class='id identifier rubyid_repo_key'>repo_key</span><span class='rparen'>)</span>
+    <span class='id identifier rubyid_tracked'>tracked</span> <span class='op'>=</span> <span class='const'><span class='object_link'><a href="TrackedScripts.html" title="Lich::Util::Update::TrackedScripts (class)">TrackedScripts</a></span></span><span class='period'>.</span><span class='id identifier rubyid_new'><span class='object_link'><a href="TrackedScripts.html#initialize-instance_method" title="Lich::Util::Update::TrackedScripts#initialize (method)">new</a></span></span><span class='period'>.</span><span class='id identifier rubyid_tracked_scripts'><span class='object_link'><a href="TrackedScripts.html#tracked_scripts-instance_method" title="Lich::Util::Update::TrackedScripts#tracked_scripts (method)">tracked_scripts</a></span></span><span class='lparen'>(</span><span class='id identifier rubyid_config'>config</span><span class='comma'>,</span> <span class='label'>repo_key:</span> <span class='id identifier rubyid_repo_key'>repo_key</span><span class='rparen'>)</span>
     <span class='id identifier rubyid_candidates'>candidates</span><span class='period'>.</span><span class='id identifier rubyid_select'>select</span> <span class='lbrace'>{</span> <span class='op'>|</span><span class='id identifier rubyid_e'><span class='object_link'><a href="../../../top-level-namespace.html#e-instance_method" title="#e (method)">e</a></span></span><span class='op'>|</span> <span class='id identifier rubyid_tracked'>tracked</span><span class='period'>.</span><span class='id identifier rubyid_include?'>include?</span><span class='lparen'>(</span><span class='const'>File</span><span class='period'>.</span><span class='id identifier rubyid_basename'>basename</span><span class='lparen'>(</span><span class='id identifier rubyid_e'><span class='object_link'><a href="../../../top-level-namespace.html#e-instance_method" title="#e (method)">e</a></span></span><span class='lbracket'>[</span><span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_content'>path</span><span class='tstring_end'>&#39;</span></span><span class='rbracket'>]</span><span class='rparen'>)</span><span class='rparen'>)</span> <span class='rbrace'>}</span>
   <span class='kw'>else</span>
     <span class='id identifier rubyid_candidates'>candidates</span>
@@ -448,9 +774,135 @@ custom repos, skipping files whose local SHA1 matches the remote. Supports both
 </div>
     
       <div class="method_details ">
-  <h3 class="signature " id="sync_all_repos-instance_method">
+  <h3 class="signature " id="missing_tracked-instance_method">
   
-    #<strong>sync_all_repos</strong>  &#x21d2; <tt>void</tt> 
+    #<strong>missing_tracked</strong>(tree, config, repo_key)  &#x21d2; <tt>Array&lt;Array(<span class='object_link'><a href="../../../String.html" title="String (class)">String</a></span>, <span class='object_link'><a href="../../../String.html" title="String (class)">String</a></span>)&gt;</tt> 
+  
+
+  
+
+  
+</h3><div class="docstring">
+  <div class="discussion">
+    <p>Tracked names of an :explicit repo that its file list does not
+contain, so the sync can never install them: entries stored before
+--track checked the repo, and scripts later renamed or removed
+upstream. Each comes with the status line the summary shows.</p>
+<p>The status says the script is not synced rather than never installed,
+since a script removed upstream may still be on disk from an earlier
+sync. An entry that differs from a repo file only in case or the .lic
+suffix also names that file.</p>
+
+  </div>
+</div>
+<div class="tags">
+  <p class="tag_title">Parameters:</p>
+<ul class="param">
+  
+    <li>
+      
+        <span class='name'>tree</span>
+      
+      
+        <span class='type'>(<tt>Array&lt;<span class='object_link'><a href="../../../Hash.html" title="Hash (class)">Hash</a></span>&gt;</tt>)</span>
+      
+      
+      
+        &mdash;
+        <div class='inline'><p>GitHub tree API response</p></div>
+      
+    </li>
+  
+    <li>
+      
+        <span class='name'>config</span>
+      
+      
+        <span class='type'>(<tt><span class='object_link'><a href="../../../Hash.html" title="Hash (class)">Hash</a></span></tt>)</span>
+      
+      
+      
+        &mdash;
+        <div class='inline'><p>repository config from SCRIPT_REPOS or custom repo</p></div>
+      
+    </li>
+  
+    <li>
+      
+        <span class='name'>repo_key</span>
+      
+      
+        <span class='type'>(<tt><span class='object_link'><a href="../../../String.html" title="String (class)">String</a></span></tt>)</span>
+      
+      
+      
+        &mdash;
+        <div class='inline'><p>repository key, used in the --untrack hint</p></div>
+      
+    </li>
+  
+</ul>
+
+<p class="tag_title">Returns:</p>
+<ul class="return">
+  
+    <li>
+      
+      
+        <span class='type'>(<tt>Array&lt;Array(<span class='object_link'><a href="../../../String.html" title="String (class)">String</a></span>, <span class='object_link'><a href="../../../String.html" title="String (class)">String</a></span>)&gt;</tt>)</span>
+      
+      
+      
+        &mdash;
+        <div class='inline'><p>[filename, status] pairs</p></div>
+      
+    </li>
+  
+</ul>
+
+</div><table class="source_code">
+  <tr>
+    <td>
+      <pre class="lines">
+
+
+280
+281
+282
+283
+284
+285
+286
+287
+288
+289
+290
+291</pre>
+    </td>
+    <td>
+      <pre class="code"><span class="info file"># File 'documented/common/update/script_sync.rb', line 280</span>
+
+<span class='kw'>def</span> <span class='id identifier rubyid_missing_tracked'>missing_tracked</span><span class='lparen'>(</span><span class='id identifier rubyid_tree'>tree</span><span class='comma'>,</span> <span class='id identifier rubyid_config'>config</span><span class='comma'>,</span> <span class='id identifier rubyid_repo_key'>repo_key</span><span class='rparen'>)</span>
+  <span class='kw'>return</span> <span class='lbracket'>[</span><span class='rbracket'>]</span> <span class='kw'>unless</span> <span class='id identifier rubyid_config'>config</span><span class='lbracket'>[</span><span class='symbol'>:tracking_mode</span><span class='rbracket'>]</span> <span class='op'>==</span> <span class='symbol'>:explicit</span>
+
+  <span class='id identifier rubyid_names'>names</span> <span class='op'>=</span> <span class='kw'>self</span><span class='period'>.</span><span class='id identifier rubyid_class'>class</span><span class='period'>.</span><span class='id identifier rubyid_script_entries'>script_entries</span><span class='lparen'>(</span><span class='id identifier rubyid_tree'>tree</span><span class='comma'>,</span> <span class='id identifier rubyid_config'>config</span><span class='rparen'>)</span><span class='period'>.</span><span class='id identifier rubyid_map'>map</span> <span class='lbrace'>{</span> <span class='op'>|</span><span class='id identifier rubyid_e'><span class='object_link'><a href="../../../top-level-namespace.html#e-instance_method" title="#e (method)">e</a></span></span><span class='op'>|</span> <span class='const'>File</span><span class='period'>.</span><span class='id identifier rubyid_basename'>basename</span><span class='lparen'>(</span><span class='id identifier rubyid_e'><span class='object_link'><a href="../../../top-level-namespace.html#e-instance_method" title="#e (method)">e</a></span></span><span class='lbracket'>[</span><span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_content'>path</span><span class='tstring_end'>&#39;</span></span><span class='rbracket'>]</span><span class='rparen'>)</span> <span class='rbrace'>}</span>
+  <span class='id identifier rubyid_defaults'>defaults</span> <span class='op'>=</span> <span class='id identifier rubyid_config'>config</span><span class='lbracket'>[</span><span class='symbol'>:default_tracked</span><span class='rbracket'>]</span> <span class='op'>||</span> <span class='lbracket'>[</span><span class='rbracket'>]</span>
+  <span class='const'><span class='object_link'><a href="TrackedScripts.html" title="Lich::Util::Update::TrackedScripts (class)">TrackedScripts</a></span></span><span class='period'>.</span><span class='id identifier rubyid_new'><span class='object_link'><a href="TrackedScripts.html#initialize-instance_method" title="Lich::Util::Update::TrackedScripts#initialize (method)">new</a></span></span><span class='period'>.</span><span class='id identifier rubyid_tracked_scripts'><span class='object_link'><a href="TrackedScripts.html#tracked_scripts-instance_method" title="Lich::Util::Update::TrackedScripts#tracked_scripts (method)">tracked_scripts</a></span></span><span class='lparen'>(</span><span class='id identifier rubyid_config'>config</span><span class='comma'>,</span> <span class='label'>repo_key:</span> <span class='id identifier rubyid_repo_key'>repo_key</span><span class='rparen'>)</span><span class='period'>.</span><span class='id identifier rubyid_reject'>reject</span> <span class='lbrace'>{</span> <span class='op'>|</span><span class='id identifier rubyid_f'>f</span><span class='op'>|</span> <span class='id identifier rubyid_names'>names</span><span class='period'>.</span><span class='id identifier rubyid_include?'>include?</span><span class='lparen'>(</span><span class='id identifier rubyid_f'>f</span><span class='rparen'>)</span> <span class='rbrace'>}</span><span class='period'>.</span><span class='id identifier rubyid_map'>map</span> <span class='kw'>do</span> <span class='op'>|</span><span class='id identifier rubyid_f'>f</span><span class='op'>|</span>
+    <span class='id identifier rubyid_how'>how</span> <span class='op'>=</span> <span class='id identifier rubyid_defaults'>defaults</span><span class='period'>.</span><span class='id identifier rubyid_include?'>include?</span><span class='lparen'>(</span><span class='id identifier rubyid_f'>f</span><span class='rparen'>)</span> <span class='op'>?</span> <span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_content'>default script</span><span class='tstring_end'>&#39;</span></span> <span class='op'>:</span> <span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>remove with </span><span class='embexpr_beg'>#{</span><span class='gvar'>$clean_lich_char</span><span class='embexpr_end'>}</span><span class='tstring_content'>lich5-update --untrack=</span><span class='embexpr_beg'>#{</span><span class='id identifier rubyid_repo_key'>repo_key</span><span class='embexpr_end'>}</span><span class='tstring_content'>:</span><span class='embexpr_beg'>#{</span><span class='id identifier rubyid_f'>f</span><span class='embexpr_end'>}</span><span class='tstring_end'>&quot;</span></span>
+    <span class='id identifier rubyid_guess'>guess</span> <span class='op'>=</span> <span class='id identifier rubyid_names'>names</span><span class='period'>.</span><span class='id identifier rubyid_find'>find</span> <span class='lbrace'>{</span> <span class='op'>|</span><span class='id identifier rubyid_n'><span class='object_link'><a href="../../../top-level-namespace.html#n-instance_method" title="#n (method)">n</a></span></span><span class='op'>|</span> <span class='id identifier rubyid_n'><span class='object_link'><a href="../../../top-level-namespace.html#n-instance_method" title="#n (method)">n</a></span></span><span class='period'>.</span><span class='id identifier rubyid_casecmp?'>casecmp?</span><span class='lparen'>(</span><span class='id identifier rubyid_f'>f</span><span class='rparen'>)</span> <span class='op'>||</span> <span class='id identifier rubyid_n'><span class='object_link'><a href="../../../top-level-namespace.html#n-instance_method" title="#n (method)">n</a></span></span><span class='period'>.</span><span class='id identifier rubyid_casecmp?'>casecmp?</span><span class='lparen'>(</span><span class='tstring'><span class='tstring_beg'>&quot;</span><span class='embexpr_beg'>#{</span><span class='id identifier rubyid_f'>f</span><span class='embexpr_end'>}</span><span class='tstring_content'>.lic</span><span class='tstring_end'>&quot;</span></span><span class='rparen'>)</span> <span class='rbrace'>}</span>
+    <span class='id identifier rubyid_how'>how</span> <span class='op'>=</span> <span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>the repo has &#39;</span><span class='embexpr_beg'>#{</span><span class='id identifier rubyid_guess'>guess</span><span class='embexpr_end'>}</span><span class='tstring_content'>&#39;; </span><span class='embexpr_beg'>#{</span><span class='id identifier rubyid_how'>how</span><span class='embexpr_end'>}</span><span class='tstring_end'>&quot;</span></span> <span class='kw'>if</span> <span class='id identifier rubyid_guess'>guess</span>
+    <span class='lbracket'>[</span><span class='id identifier rubyid_f'>f</span><span class='comma'>,</span> <span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>not in repo, not synced (</span><span class='embexpr_beg'>#{</span><span class='id identifier rubyid_how'>how</span><span class='embexpr_end'>}</span><span class='tstring_content'>)</span><span class='tstring_end'>&quot;</span></span><span class='rbracket'>]</span>
+  <span class='kw'>end</span>
+<span class='kw'>end</span></pre>
+    </td>
+  </tr>
+</table>
+</div>
+    
+      <div class="method_details ">
+  <h3 class="signature " id="read_local-instance_method">
+  
+    #<strong>read_local</strong>(dest, filename)  &#x21d2; <tt><span class='object_link'><a href="../../../String.html" title="String (class)">String</a></span></tt><sup>?</sup> 
   
 
   
@@ -462,14 +914,60 @@ custom repos, skipping files whose local SHA1 matches the remote. Supports both
   <strong>This method is part of a private API.</strong>
   You should avoid using this method if possible, as it may be removed or be changed in the future.
 </p>
-<p class="note returns_void">This method returns an undefined value.</p><p>Syncs all registered repositories (built-in + custom) for current game.
-Stops at the first GitHub-wide failure: the remaining repos would
-fail the same way, and one message is enough.</p>
+<p>Returns the local copy's bytes, or nil when it cannot be read.</p>
 
   </div>
 </div>
 <div class="tags">
+  <p class="tag_title">Parameters:</p>
+<ul class="param">
   
+    <li>
+      
+        <span class='name'>dest</span>
+      
+      
+        <span class='type'>(<tt><span class='object_link'><a href="../../../String.html" title="String (class)">String</a></span></tt>)</span>
+      
+      
+      
+        &mdash;
+        <div class='inline'><p>directory the repository installs into</p></div>
+      
+    </li>
+  
+    <li>
+      
+        <span class='name'>filename</span>
+      
+      
+        <span class='type'>(<tt><span class='object_link'><a href="../../../String.html" title="String (class)">String</a></span></tt>)</span>
+      
+      
+      
+        &mdash;
+        <div class='inline'><p>script filename</p></div>
+      
+    </li>
+  
+</ul>
+
+<p class="tag_title">Returns:</p>
+<ul class="return">
+  
+    <li>
+      
+      
+        <span class='type'>(<tt><span class='object_link'><a href="../../../String.html" title="String (class)">String</a></span></tt>, <tt>nil</tt>)</span>
+      
+      
+      
+        &mdash;
+        <div class='inline'><p>the local copy's bytes, or nil when it cannot be read</p></div>
+      
+    </li>
+  
+</ul>
 
 </div><table class="source_code">
   <tr>
@@ -477,27 +975,400 @@ fail the same way, and one message is enough.</p>
       <pre class="lines">
 
 
-32
-33
-34
-35
-36
-37
-38
-39
-40</pre>
+358
+359
+360
+361
+362</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'documented/common/update/script_sync.rb', line 32</span>
+      <pre class="code"><span class="info file"># File 'documented/common/update/script_sync.rb', line 358</span>
+
+<span class='kw'>def</span> <span class='id identifier rubyid_read_local'>read_local</span><span class='lparen'>(</span><span class='id identifier rubyid_dest'>dest</span><span class='comma'>,</span> <span class='id identifier rubyid_filename'>filename</span><span class='rparen'>)</span>
+  <span class='const'>File</span><span class='period'>.</span><span class='id identifier rubyid_binread'>binread</span><span class='lparen'>(</span><span class='const'>File</span><span class='period'>.</span><span class='id identifier rubyid_join'>join</span><span class='lparen'>(</span><span class='id identifier rubyid_dest'>dest</span><span class='comma'>,</span> <span class='id identifier rubyid_filename'>filename</span><span class='rparen'>)</span><span class='rparen'>)</span>
+<span class='kw'>rescue</span> <span class='const'>SystemCallError</span>
+  <span class='kw'>nil</span>
+<span class='kw'>end</span></pre>
+    </td>
+  </tr>
+</table>
+</div>
+    
+      <div class="method_details ">
+  <h3 class="signature " id="remembered_row-instance_method">
+  
+    #<strong>remembered_row</strong>(filename, known)  &#x21d2; <tt>Array</tt> 
+  
+
+  
+
+  
+</h3><div class="docstring">
+  <div class="discussion">
+    <p class="note private">
+  <strong>This method is part of a private API.</strong>
+  You should avoid using this method if possible, as it may be removed or be changed in the future.
+</p>
+<p>The summary row for a script whose remembered decision still
+stands. A script with no version this Lich can run says so; the
+others read as any script kept back for a newer Lich.</p>
+
+  </div>
+</div>
+<div class="tags">
+  <p class="tag_title">Parameters:</p>
+<ul class="param">
+  
+    <li>
+      
+        <span class='name'>filename</span>
+      
+      
+        <span class='type'>(<tt><span class='object_link'><a href="../../../String.html" title="String (class)">String</a></span></tt>)</span>
+      
+      
+      
+        &mdash;
+        <div class='inline'><p>script filename</p></div>
+      
+    </li>
+  
+    <li>
+      
+        <span class='name'>known</span>
+      
+      
+        <span class='type'>(<tt><span class='object_link'><a href="../../../Hash.html" title="Hash (class)">Hash</a></span></tt>)</span>
+      
+      
+      
+        &mdash;
+        <div class='inline'><p>the entry HeldScripts#lookup returned</p></div>
+      
+    </li>
+  
+</ul>
+
+<p class="tag_title">Returns:</p>
+<ul class="return">
+  
+    <li>
+      
+      
+        <span class='type'>(<tt>Array</tt>)</span>
+      
+      
+      
+        &mdash;
+        <div class='inline'><p>[file, required Lich version] with an outcome when
+there is one, as StatusReporter.render_sync_summary takes them</p></div>
+      
+    </li>
+  
+</ul>
+
+</div><table class="source_code">
+  <tr>
+    <td>
+      <pre class="lines">
+
+
+348
+349
+350
+351
+352</pre>
+    </td>
+    <td>
+      <pre class="code"><span class="info file"># File 'documented/common/update/script_sync.rb', line 348</span>
+
+<span class='kw'>def</span> <span class='id identifier rubyid_remembered_row'>remembered_row</span><span class='lparen'>(</span><span class='id identifier rubyid_filename'>filename</span><span class='comma'>,</span> <span class='id identifier rubyid_known'>known</span><span class='rparen'>)</span>
+  <span class='id identifier rubyid_row'>row</span> <span class='op'>=</span> <span class='lbracket'>[</span><span class='id identifier rubyid_filename'>filename</span><span class='comma'>,</span> <span class='id identifier rubyid_known'>known</span><span class='lbracket'>[</span><span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_content'>required</span><span class='tstring_end'>&#39;</span></span><span class='rbracket'>]</span><span class='rbracket'>]</span>
+  <span class='id identifier rubyid_row'>row</span> <span class='op'>&lt;&lt;</span> <span class='symbol'>:none_compatible</span> <span class='kw'>if</span> <span class='id identifier rubyid_known'>known</span><span class='lbracket'>[</span><span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_content'>outcome</span><span class='tstring_end'>&#39;</span></span><span class='rbracket'>]</span> <span class='op'>==</span> <span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_content'>none</span><span class='tstring_end'>&#39;</span></span>
+  <span class='id identifier rubyid_row'>row</span>
+<span class='kw'>end</span></pre>
+    </td>
+  </tr>
+</table>
+</div>
+    
+      <div class="method_details ">
+  <h3 class="signature " id="resolve_unmet_floor-instance_method">
+  
+    #<strong>resolve_unmet_floor</strong>(entry, config, repo_key, dest, local_sha, required, remember: true)  &#x21d2; <tt>Array(Array, <span class='object_link'><a href="ScriptFloor/Result.html" title="Lich::Util::Update::ScriptFloor::Result (class)">ScriptFloor::Result</a></span>)</tt> 
+  
+
+  
+
+  
+</h3><div class="docstring">
+  <div class="discussion">
+    <p class="note private">
+  <strong>This method is part of a private API.</strong>
+  You should avoid using this method if possible, as it may be removed or be changed in the future.
+</p>
+<p>Decides what the sync does with a script whose newest version
+needs a newer Lich than the one running.</p>
+<p>A local copy that runs on this Lich is kept. Without one (the
+script is not installed, or the installed copy has an unmet floor
+of its own), the file's history is searched for the newest version
+this Lich can run. Decisions that leave the files as they are get
+remembered here when <code>remember</code> allows it; the caller remembers an
+install once it is written.</p>
+
+  </div>
+</div>
+<div class="tags">
+  <p class="tag_title">Parameters:</p>
+<ul class="param">
+  
+    <li>
+      
+        <span class='name'>entry</span>
+      
+      
+        <span class='type'>(<tt><span class='object_link'><a href="../../../Hash.html" title="Hash (class)">Hash</a></span></tt>)</span>
+      
+      
+      
+        &mdash;
+        <div class='inline'><p>the script's GitHub tree entry</p></div>
+      
+    </li>
+  
+    <li>
+      
+        <span class='name'>config</span>
+      
+      
+        <span class='type'>(<tt><span class='object_link'><a href="../../../Hash.html" title="Hash (class)">Hash</a></span></tt>)</span>
+      
+      
+      
+        &mdash;
+        <div class='inline'><p>repository config</p></div>
+      
+    </li>
+  
+    <li>
+      
+        <span class='name'>repo_key</span>
+      
+      
+        <span class='type'>(<tt><span class='object_link'><a href="../../../String.html" title="String (class)">String</a></span></tt>)</span>
+      
+      
+      
+        &mdash;
+        <div class='inline'><p>repository key</p></div>
+      
+    </li>
+  
+    <li>
+      
+        <span class='name'>dest</span>
+      
+      
+        <span class='type'>(<tt><span class='object_link'><a href="../../../String.html" title="String (class)">String</a></span></tt>)</span>
+      
+      
+      
+        &mdash;
+        <div class='inline'><p>directory the repository installs into</p></div>
+      
+    </li>
+  
+    <li>
+      
+        <span class='name'>local_sha</span>
+      
+      
+        <span class='type'>(<tt><span class='object_link'><a href="../../../String.html" title="String (class)">String</a></span></tt>, <tt>nil</tt>)</span>
+      
+      
+      
+        &mdash;
+        <div class='inline'><p>blob SHA of the local copy, nil if absent</p></div>
+      
+    </li>
+  
+    <li>
+      
+        <span class='name'>required</span>
+      
+      
+        <span class='type'>(<tt><span class='object_link'><a href="../../../String.html" title="String (class)">String</a></span></tt>)</span>
+      
+      
+      
+        &mdash;
+        <div class='inline'><p>the floor of the repository's newest version</p></div>
+      
+    </li>
+  
+    <li>
+      
+        <span class='name'>remember</span>
+      
+      
+        <span class='type'>(<tt>Boolean</tt>)</span>
+      
+      
+        <em class="default">(defaults to: <tt>true</tt>)</em>
+      
+      
+        &mdash;
+        <div class='inline'><p>whether the floor was read from the version
+the file list names; false for a stale raw download, so a kept copy
+or a fruitless search is decided again at the next sync</p></div>
+      
+    </li>
+  
+</ul>
+
+<p class="tag_title">Returns:</p>
+<ul class="return">
+  
+    <li>
+      
+      
+        <span class='type'>(<tt>Array(Array, <span class='object_link'><a href="ScriptFloor/Result.html" title="Lich::Util::Update::ScriptFloor::Result (class)">ScriptFloor::Result</a></span>)</tt>)</span>
+      
+      
+      
+        &mdash;
+        <div class='inline'><p>the summary row for the
+script, and the history search's result (nil when a local copy
+was kept without searching). A :found result is the version to
+install; the row then reports it as installed, with its commit.</p></div>
+      
+    </li>
+  
+</ul>
+
+</div><table class="source_code">
+  <tr>
+    <td>
+      <pre class="lines">
+
+
+317
+318
+319
+320
+321
+322
+323
+324
+325
+326
+327
+328
+329
+330
+331
+332
+333
+334
+335
+336
+337</pre>
+    </td>
+    <td>
+      <pre class="code"><span class="info file"># File 'documented/common/update/script_sync.rb', line 317</span>
+
+<span class='kw'>def</span> <span class='id identifier rubyid_resolve_unmet_floor'>resolve_unmet_floor</span><span class='lparen'>(</span><span class='id identifier rubyid_entry'>entry</span><span class='comma'>,</span> <span class='id identifier rubyid_config'>config</span><span class='comma'>,</span> <span class='id identifier rubyid_repo_key'>repo_key</span><span class='comma'>,</span> <span class='id identifier rubyid_dest'>dest</span><span class='comma'>,</span> <span class='id identifier rubyid_local_sha'>local_sha</span><span class='comma'>,</span> <span class='id identifier rubyid_required'>required</span><span class='comma'>,</span> <span class='label'>remember:</span> <span class='kw'>true</span><span class='rparen'>)</span>
+  <span class='id identifier rubyid_filename'>filename</span> <span class='op'>=</span> <span class='const'>File</span><span class='period'>.</span><span class='id identifier rubyid_basename'>basename</span><span class='lparen'>(</span><span class='id identifier rubyid_entry'>entry</span><span class='lbracket'>[</span><span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_content'>path</span><span class='tstring_end'>&#39;</span></span><span class='rbracket'>]</span><span class='rparen'>)</span>
+  <span class='kw'>if</span> <span class='id identifier rubyid_local_sha'>local_sha</span> <span class='op'>&amp;&amp;</span> <span class='id identifier rubyid_local_sha'>local_sha</span> <span class='op'>!=</span> <span class='id identifier rubyid_entry'>entry</span><span class='lbracket'>[</span><span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_content'>sha</span><span class='tstring_end'>&#39;</span></span><span class='rbracket'>]</span>
+    <span class='id identifier rubyid_local'>local</span> <span class='op'>=</span> <span class='id identifier rubyid_read_local'>read_local</span><span class='lparen'>(</span><span class='id identifier rubyid_dest'>dest</span><span class='comma'>,</span> <span class='id identifier rubyid_filename'>filename</span><span class='rparen'>)</span>
+    <span class='kw'>if</span> <span class='id identifier rubyid_local'>local</span> <span class='op'>&amp;&amp;</span> <span class='const'><span class='object_link'><a href="ScriptFloor.html" title="Lich::Util::Update::ScriptFloor (class)">ScriptFloor</a></span></span><span class='period'>.</span><span class='id identifier rubyid_unmet'><span class='object_link'><a href="ScriptFloor.html#unmet-class_method" title="Lich::Util::Update::ScriptFloor.unmet (method)">unmet</a></span></span><span class='lparen'>(</span><span class='id identifier rubyid_local'>local</span><span class='rparen'>)</span><span class='period'>.</span><span class='id identifier rubyid_nil?'>nil?</span>
+      <span class='ivar'>@held</span><span class='period'>.</span><span class='id identifier rubyid_remember'>remember</span><span class='lparen'>(</span><span class='id identifier rubyid_repo_key'>repo_key</span><span class='comma'>,</span> <span class='id identifier rubyid_filename'>filename</span><span class='comma'>,</span> <span class='label'>remote_sha:</span> <span class='id identifier rubyid_entry'>entry</span><span class='lbracket'>[</span><span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_content'>sha</span><span class='tstring_end'>&#39;</span></span><span class='rbracket'>]</span><span class='comma'>,</span> <span class='label'>local_sha:</span> <span class='id identifier rubyid_local_sha'>local_sha</span><span class='comma'>,</span> <span class='label'>required:</span> <span class='id identifier rubyid_required'>required</span><span class='comma'>,</span> <span class='label'>outcome:</span> <span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_content'>held</span><span class='tstring_end'>&#39;</span></span><span class='rparen'>)</span> <span class='kw'>if</span> <span class='id identifier rubyid_remember'>remember</span>
+      <span class='kw'>return</span> <span class='lbracket'>[</span><span class='lbracket'>[</span><span class='id identifier rubyid_filename'>filename</span><span class='comma'>,</span> <span class='id identifier rubyid_required'>required</span><span class='rbracket'>]</span><span class='comma'>,</span> <span class='kw'>nil</span><span class='rbracket'>]</span>
+    <span class='kw'>end</span>
+  <span class='kw'>end</span>
+
+  <span class='id identifier rubyid_result'>result</span> <span class='op'>=</span> <span class='ivar'>@floor</span><span class='period'>.</span><span class='id identifier rubyid_newest_compatible'>newest_compatible</span><span class='lparen'>(</span><span class='const'><span class='object_link'><a href="ScriptFloor.html" title="Lich::Util::Update::ScriptFloor (class)">ScriptFloor</a></span></span><span class='period'>.</span><span class='id identifier rubyid_source_for'><span class='object_link'><a href="ScriptFloor.html#source_for-class_method" title="Lich::Util::Update::ScriptFloor.source_for (method)">source_for</a></span></span><span class='lparen'>(</span><span class='id identifier rubyid_config'>config</span><span class='rparen'>)</span><span class='comma'>,</span> <span class='id identifier rubyid_entry'>entry</span><span class='lbracket'>[</span><span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_content'>path</span><span class='tstring_end'>&#39;</span></span><span class='rbracket'>]</span><span class='rparen'>)</span>
+  <span class='kw'>case</span> <span class='id identifier rubyid_result'>result</span><span class='period'>.</span><span class='id identifier rubyid_status'>status</span>
+  <span class='kw'>when</span> <span class='symbol'>:found</span>
+    <span class='lbracket'>[</span><span class='lbracket'>[</span><span class='id identifier rubyid_filename'>filename</span><span class='comma'>,</span> <span class='id identifier rubyid_required'>required</span><span class='comma'>,</span> <span class='symbol'>:installed_compatible</span><span class='comma'>,</span> <span class='id identifier rubyid_result'>result</span><span class='period'>.</span><span class='id identifier rubyid_commit'>commit</span><span class='rbracket'>]</span><span class='comma'>,</span> <span class='id identifier rubyid_result'>result</span><span class='rbracket'>]</span>
+  <span class='kw'>when</span> <span class='symbol'>:none</span>
+    <span class='ivar'>@held</span><span class='period'>.</span><span class='id identifier rubyid_remember'>remember</span><span class='lparen'>(</span><span class='id identifier rubyid_repo_key'>repo_key</span><span class='comma'>,</span> <span class='id identifier rubyid_filename'>filename</span><span class='comma'>,</span> <span class='label'>remote_sha:</span> <span class='id identifier rubyid_entry'>entry</span><span class='lbracket'>[</span><span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_content'>sha</span><span class='tstring_end'>&#39;</span></span><span class='rbracket'>]</span><span class='comma'>,</span> <span class='label'>local_sha:</span> <span class='id identifier rubyid_local_sha'>local_sha</span><span class='comma'>,</span> <span class='label'>required:</span> <span class='id identifier rubyid_required'>required</span><span class='comma'>,</span> <span class='label'>outcome:</span> <span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_content'>none</span><span class='tstring_end'>&#39;</span></span><span class='rparen'>)</span> <span class='kw'>if</span> <span class='id identifier rubyid_remember'>remember</span>
+    <span class='lbracket'>[</span><span class='lbracket'>[</span><span class='id identifier rubyid_filename'>filename</span><span class='comma'>,</span> <span class='id identifier rubyid_required'>required</span><span class='comma'>,</span> <span class='symbol'>:none_compatible</span><span class='rbracket'>]</span><span class='comma'>,</span> <span class='id identifier rubyid_result'>result</span><span class='rbracket'>]</span>
+  <span class='kw'>else</span>
+    <span class='lbracket'>[</span><span class='lbracket'>[</span><span class='id identifier rubyid_filename'>filename</span><span class='comma'>,</span> <span class='id identifier rubyid_required'>required</span><span class='comma'>,</span> <span class='symbol'>:history_unavailable</span><span class='rbracket'>]</span><span class='comma'>,</span> <span class='id identifier rubyid_result'>result</span><span class='rbracket'>]</span>
+  <span class='kw'>end</span>
+<span class='kw'>end</span></pre>
+    </td>
+  </tr>
+</table>
+</div>
+    
+      <div class="method_details ">
+  <h3 class="signature " id="sync_all_repos-instance_method">
+  
+    #<strong>sync_all_repos</strong>  &#x21d2; <tt>Symbol</tt><sup>?</sup> 
+  
+
+  
+
+  
+</h3><div class="docstring">
+  <div class="discussion">
+    <p>Syncs all registered repositories (built-in + custom) for current game.
+Stops at the first GitHub-wide failure: the remaining repos would
+fail the same way, and one message is enough.</p>
+
+  </div>
+</div>
+<div class="tags">
+  
+<p class="tag_title">Returns:</p>
+<ul class="return">
+  
+    <li>
+      
+      
+        <span class='type'>(<tt>Symbol</tt>, <tt>nil</tt>)</span>
+      
+      
+      
+        &mdash;
+        <div class='inline'><p>:github_unavailable when the sync stopped on a
+GitHub-wide failure, else nil</p></div>
+      
+    </li>
+  
+</ul>
+
+</div><table class="source_code">
+  <tr>
+    <td>
+      <pre class="lines">
+
+
+42
+43
+44
+45
+46
+47
+48
+49
+50
+51</pre>
+    </td>
+    <td>
+      <pre class="code"><span class="info file"># File 'documented/common/update/script_sync.rb', line 42</span>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_sync_all_repos'>sync_all_repos</span>
   <span class='id identifier rubyid_synced'>synced</span> <span class='op'>=</span> <span class='kw'>false</span>
   <span class='lparen'>(</span><span class='const'><span class='object_link'><a href="../Update.html#SCRIPT_REPOS-constant" title="Lich::Util::Update::SCRIPT_REPOS (constant)">SCRIPT_REPOS</a></span></span><span class='period'>.</span><span class='id identifier rubyid_keys'>keys</span> <span class='op'>+</span> <span class='const'><span class='object_link'><a href="CustomRepos.html" title="Lich::Util::Update::CustomRepos (class)">CustomRepos</a></span></span><span class='period'>.</span><span class='id identifier rubyid_all'><span class='object_link'><a href="CustomRepos.html#all-class_method" title="Lich::Util::Update::CustomRepos.all (method)">all</a></span></span><span class='period'>.</span><span class='id identifier rubyid_keys'>keys</span><span class='rparen'>)</span><span class='period'>.</span><span class='id identifier rubyid_each'>each</span> <span class='kw'>do</span> <span class='op'>|</span><span class='id identifier rubyid_repo_key'>repo_key</span><span class='op'>|</span>
     <span class='id identifier rubyid_result'>result</span> <span class='op'>=</span> <span class='id identifier rubyid_sync_repo'>sync_repo</span><span class='lparen'>(</span><span class='id identifier rubyid_repo_key'>repo_key</span><span class='comma'>,</span> <span class='label'>after_synced_repo:</span> <span class='id identifier rubyid_synced'>synced</span><span class='rparen'>)</span>
-    <span class='kw'>break</span> <span class='kw'>if</span> <span class='id identifier rubyid_result'>result</span> <span class='op'>==</span> <span class='symbol'>:github_unavailable</span>
+    <span class='kw'>return</span> <span class='symbol'>:github_unavailable</span> <span class='kw'>if</span> <span class='id identifier rubyid_result'>result</span> <span class='op'>==</span> <span class='symbol'>:github_unavailable</span>
 
     <span class='id identifier rubyid_synced'>synced</span> <span class='op'>||=</span> <span class='id identifier rubyid_result'>result</span> <span class='op'>==</span> <span class='symbol'>:synced</span>
   <span class='kw'>end</span>
+  <span class='kw'>nil</span>
 <span class='kw'>end</span></pre>
     </td>
   </tr>
@@ -515,11 +1386,16 @@ fail the same way, and one message is enough.</p>
   
 </h3><div class="docstring">
   <div class="discussion">
-    <p class="note private">
-  <strong>This method is part of a private API.</strong>
-  You should avoid using this method if possible, as it may be removed or be changed in the future.
-</p>
-<p>Syncs a single repository by key (built-in or custom).</p>
+    <p>Syncs a single repository by key (built-in or custom).</p>
+<p>In a repo that checks Lich version floors, a script whose newest
+version needs a newer Lich is never installed at that version. A
+local copy that runs on this Lich is kept; otherwise the newest
+version this Lich can run is installed from the file's history
+(see #resolve_unmet_floor), including over an installed copy of
+the newest version. The decision is remembered (HeldScripts), so
+later syncs repeat neither the download nor the history search
+until the repository's version, the running Lich or the local copy
+changes. <code>force</code> ignores what was remembered.</p>
 
   </div>
 </div>
@@ -600,27 +1476,6 @@ failed, or nil when the repo was skipped</p></div>
       <pre class="lines">
 
 
-50
-51
-52
-53
-54
-55
-56
-57
-58
-59
-60
-61
-62
-63
-64
-65
-66
-67
-68
-69
-70
 71
 72
 73
@@ -680,10 +1535,84 @@ failed, or nil when the repo was skipped</p></div>
 127
 128
 129
-130</pre>
+130
+131
+132
+133
+134
+135
+136
+137
+138
+139
+140
+141
+142
+143
+144
+145
+146
+147
+148
+149
+150
+151
+152
+153
+154
+155
+156
+157
+158
+159
+160
+161
+162
+163
+164
+165
+166
+167
+168
+169
+170
+171
+172
+173
+174
+175
+176
+177
+178
+179
+180
+181
+182
+183
+184
+185
+186
+187
+188
+189
+190
+191
+192
+193
+194
+195
+196
+197
+198
+199
+200
+201
+202
+203
+204</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'documented/common/update/script_sync.rb', line 50</span>
+      <pre class="code"><span class="info file"># File 'documented/common/update/script_sync.rb', line 71</span>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_sync_repo'>sync_repo</span><span class='lparen'>(</span><span class='id identifier rubyid_repo_key'>repo_key</span><span class='comma'>,</span> <span class='label'>force:</span> <span class='kw'>false</span><span class='comma'>,</span> <span class='label'>after_synced_repo:</span> <span class='kw'>false</span><span class='rparen'>)</span>
   <span class='id identifier rubyid_config'>config</span> <span class='op'>=</span> <span class='const'><span class='object_link'><a href="../Update.html#SCRIPT_REPOS-constant" title="Lich::Util::Update::SCRIPT_REPOS (constant)">SCRIPT_REPOS</a></span></span><span class='lbracket'>[</span><span class='id identifier rubyid_repo_key'>repo_key</span><span class='rbracket'>]</span>
@@ -718,6 +1647,7 @@ failed, or nil when the repo was skipped</p></div>
   <span class='id identifier rubyid_tree'>tree</span> <span class='op'>=</span> <span class='id identifier rubyid_tree_data'>tree_data</span><span class='lbracket'>[</span><span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_content'>tree</span><span class='tstring_end'>&#39;</span></span><span class='rbracket'>]</span>
 
   <span class='id identifier rubyid_syncable'>syncable</span> <span class='op'>=</span> <span class='id identifier rubyid_filter_syncable_scripts'>filter_syncable_scripts</span><span class='lparen'>(</span><span class='id identifier rubyid_tree'>tree</span><span class='comma'>,</span> <span class='id identifier rubyid_config'>config</span><span class='comma'>,</span> <span class='id identifier rubyid_repo_key'>repo_key</span><span class='rparen'>)</span>
+  <span class='id identifier rubyid_missing'>missing</span> <span class='op'>=</span> <span class='id identifier rubyid_missing_tracked'>missing_tracked</span><span class='lparen'>(</span><span class='id identifier rubyid_tree'>tree</span><span class='comma'>,</span> <span class='id identifier rubyid_config'>config</span><span class='comma'>,</span> <span class='id identifier rubyid_repo_key'>repo_key</span><span class='rparen'>)</span>
   <span class='const'><span class='object_link'><a href="StatusReporter.html" title="Lich::Util::Update::StatusReporter (module)">StatusReporter</a></span></span><span class='period'>.</span><span class='id identifier rubyid_respond_mono'><span class='object_link'><a href="StatusReporter.html#respond_mono-class_method" title="Lich::Util::Update::StatusReporter.respond_mono (method)">respond_mono</a></span></span><span class='lparen'>(</span><span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>[lich5-update: Syncing </span><span class='embexpr_beg'>#{</span><span class='id identifier rubyid_name'>name</span><span class='embexpr_end'>}</span><span class='tstring_content'> (</span><span class='embexpr_beg'>#{</span><span class='id identifier rubyid_syncable'>syncable</span><span class='period'>.</span><span class='id identifier rubyid_length'>length</span><span class='embexpr_end'>}</span><span class='tstring_content'> scripts)...]</span><span class='tstring_end'>&quot;</span></span><span class='rparen'>)</span>
 
   <span class='comment'># Custom repos write to their per-repo subdir; built-in repos to SCRIPT_DIR
@@ -728,31 +1658,82 @@ failed, or nil when the repo was skipped</p></div>
   <span class='id identifier rubyid_downloaded_scripts'>downloaded_scripts</span> <span class='op'>=</span> <span class='lbracket'>[</span><span class='rbracket'>]</span>
   <span class='id identifier rubyid_failed_scripts'>failed_scripts</span> <span class='op'>=</span> <span class='lbracket'>[</span><span class='rbracket'>]</span>
   <span class='id identifier rubyid_held_scripts'>held_scripts</span> <span class='op'>=</span> <span class='lbracket'>[</span><span class='rbracket'>]</span>
+  <span class='id identifier rubyid_history_error'>history_error</span> <span class='op'>=</span> <span class='kw'>nil</span>
   <span class='id identifier rubyid_syncable'>syncable</span><span class='period'>.</span><span class='id identifier rubyid_each'>each</span> <span class='kw'>do</span> <span class='op'>|</span><span class='id identifier rubyid_entry'>entry</span><span class='op'>|</span>
     <span class='id identifier rubyid_filename'>filename</span> <span class='op'>=</span> <span class='const'>File</span><span class='period'>.</span><span class='id identifier rubyid_basename'>basename</span><span class='lparen'>(</span><span class='id identifier rubyid_entry'>entry</span><span class='lbracket'>[</span><span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_content'>path</span><span class='tstring_end'>&#39;</span></span><span class='rbracket'>]</span><span class='rparen'>)</span>
-    <span class='kw'>next</span> <span class='kw'>if</span> <span class='op'>!</span><span class='id identifier rubyid_force'>force</span> <span class='op'>&amp;&amp;</span> <span class='id identifier rubyid_local_shas'>local_shas</span><span class='lbracket'>[</span><span class='id identifier rubyid_filename'>filename</span><span class='rbracket'>]</span> <span class='op'>==</span> <span class='id identifier rubyid_entry'>entry</span><span class='lbracket'>[</span><span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_content'>sha</span><span class='tstring_end'>&#39;</span></span><span class='rbracket'>]</span>
+    <span class='id identifier rubyid_local_sha'>local_sha</span> <span class='op'>=</span> <span class='id identifier rubyid_local_shas'>local_shas</span><span class='lbracket'>[</span><span class='id identifier rubyid_filename'>filename</span><span class='rbracket'>]</span>
+    <span class='id identifier rubyid_content'>content</span> <span class='op'>=</span> <span class='kw'>nil</span>
+    <span class='kw'>if</span> <span class='op'>!</span><span class='id identifier rubyid_force'>force</span> <span class='op'>&amp;&amp;</span> <span class='id identifier rubyid_local_sha'>local_sha</span> <span class='op'>==</span> <span class='id identifier rubyid_entry'>entry</span><span class='lbracket'>[</span><span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_content'>sha</span><span class='tstring_end'>&#39;</span></span><span class='rbracket'>]</span>
+      <span class='comment'># The repository&#39;s newest version is installed. It stays unless
+</span>      <span class='comment'># the repo checks floors and the running Lich does not meet this
+</span>      <span class='comment'># one, as after Lich itself went back to an older release.
+</span>      <span class='kw'>next</span> <span class='kw'>unless</span> <span class='id identifier rubyid_config'>config</span><span class='lbracket'>[</span><span class='symbol'>:check_lich_requirement</span><span class='rbracket'>]</span>
 
-    <span class='id identifier rubyid_content'>content</span> <span class='op'>=</span> <span class='ivar'>@client</span><span class='period'>.</span><span class='id identifier rubyid_http_get'>http_get</span><span class='lparen'>(</span><span class='tstring'><span class='tstring_beg'>&quot;</span><span class='embexpr_beg'>#{</span><span class='id identifier rubyid_config'>config</span><span class='lbracket'>[</span><span class='symbol'>:raw_base_url</span><span class='rbracket'>]</span><span class='embexpr_end'>}</span><span class='tstring_content'>/</span><span class='embexpr_beg'>#{</span><span class='id identifier rubyid_entry'>entry</span><span class='lbracket'>[</span><span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_content'>path</span><span class='tstring_end'>&#39;</span></span><span class='rbracket'>]</span><span class='embexpr_end'>}</span><span class='tstring_end'>&quot;</span></span><span class='comma'>,</span> <span class='label'>auth:</span> <span class='kw'>false</span><span class='rparen'>)</span>
+      <span class='id identifier rubyid_content'>content</span> <span class='op'>=</span> <span class='id identifier rubyid_read_local'>read_local</span><span class='lparen'>(</span><span class='id identifier rubyid_dest'>dest</span><span class='comma'>,</span> <span class='id identifier rubyid_filename'>filename</span><span class='rparen'>)</span>
+      <span class='kw'>if</span> <span class='id identifier rubyid_content'>content</span><span class='period'>.</span><span class='id identifier rubyid_nil?'>nil?</span> <span class='op'>||</span> <span class='const'><span class='object_link'><a href="ScriptFloor.html" title="Lich::Util::Update::ScriptFloor (class)">ScriptFloor</a></span></span><span class='period'>.</span><span class='id identifier rubyid_unmet'><span class='object_link'><a href="ScriptFloor.html#unmet-class_method" title="Lich::Util::Update::ScriptFloor.unmet (method)">unmet</a></span></span><span class='lparen'>(</span><span class='id identifier rubyid_content'>content</span><span class='rparen'>)</span><span class='period'>.</span><span class='id identifier rubyid_nil?'>nil?</span>
+        <span class='ivar'>@held</span><span class='period'>.</span><span class='id identifier rubyid_forget'>forget</span><span class='lparen'>(</span><span class='id identifier rubyid_repo_key'>repo_key</span><span class='comma'>,</span> <span class='id identifier rubyid_filename'>filename</span><span class='rparen'>)</span>
+        <span class='kw'>next</span>
+      <span class='kw'>end</span>
+    <span class='kw'>end</span>
+
+    <span class='kw'>if</span> <span class='id identifier rubyid_config'>config</span><span class='lbracket'>[</span><span class='symbol'>:check_lich_requirement</span><span class='rbracket'>]</span> <span class='op'>&amp;&amp;</span> <span class='op'>!</span><span class='id identifier rubyid_force'>force</span>
+      <span class='id identifier rubyid_known'>known</span> <span class='op'>=</span> <span class='ivar'>@held</span><span class='period'>.</span><span class='id identifier rubyid_lookup'>lookup</span><span class='lparen'>(</span><span class='id identifier rubyid_repo_key'>repo_key</span><span class='comma'>,</span> <span class='id identifier rubyid_filename'>filename</span><span class='comma'>,</span> <span class='label'>remote_sha:</span> <span class='id identifier rubyid_entry'>entry</span><span class='lbracket'>[</span><span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_content'>sha</span><span class='tstring_end'>&#39;</span></span><span class='rbracket'>]</span><span class='comma'>,</span> <span class='label'>local_sha:</span> <span class='id identifier rubyid_local_sha'>local_sha</span><span class='rparen'>)</span>
+      <span class='kw'>if</span> <span class='id identifier rubyid_known'>known</span>
+        <span class='id identifier rubyid_held_scripts'>held_scripts</span> <span class='op'>&lt;&lt;</span> <span class='id identifier rubyid_remembered_row'>remembered_row</span><span class='lparen'>(</span><span class='id identifier rubyid_filename'>filename</span><span class='comma'>,</span> <span class='id identifier rubyid_known'>known</span><span class='rparen'>)</span>
+        <span class='kw'>next</span>
+      <span class='kw'>end</span>
+    <span class='kw'>end</span>
+
+    <span class='id identifier rubyid_content'>content</span> <span class='op'>||=</span> <span class='ivar'>@client</span><span class='period'>.</span><span class='id identifier rubyid_http_get'>http_get</span><span class='lparen'>(</span><span class='tstring'><span class='tstring_beg'>&quot;</span><span class='embexpr_beg'>#{</span><span class='id identifier rubyid_config'>config</span><span class='lbracket'>[</span><span class='symbol'>:raw_base_url</span><span class='rbracket'>]</span><span class='embexpr_end'>}</span><span class='tstring_content'>/</span><span class='embexpr_beg'>#{</span><span class='id identifier rubyid_entry'>entry</span><span class='lbracket'>[</span><span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_content'>path</span><span class='tstring_end'>&#39;</span></span><span class='rbracket'>]</span><span class='embexpr_end'>}</span><span class='tstring_end'>&quot;</span></span><span class='comma'>,</span> <span class='label'>auth:</span> <span class='kw'>false</span><span class='rparen'>)</span>
     <span class='kw'>unless</span> <span class='id identifier rubyid_content'>content</span>
       <span class='id identifier rubyid_failed_scripts'>failed_scripts</span> <span class='op'>&lt;&lt;</span> <span class='id identifier rubyid_filename'>filename</span>
       <span class='kw'>next</span>
     <span class='kw'>end</span>
 
+    <span class='id identifier rubyid_fallback'>fallback</span> <span class='op'>=</span> <span class='kw'>nil</span>
     <span class='kw'>if</span> <span class='id identifier rubyid_config'>config</span><span class='lbracket'>[</span><span class='symbol'>:check_lich_requirement</span><span class='rbracket'>]</span>
-      <span class='id identifier rubyid_required'>required</span> <span class='op'>=</span> <span class='const'><span class='object_link'><a href="../../../Lich.html" title="Lich (module)">Lich</a></span></span><span class='op'>::</span><span class='const'><span class='object_link'><a href="../../Common.html" title="Lich::Common (module)">Common</a></span></span><span class='op'>::</span><span class='const'><span class='object_link'><a href="../../Common/Script.html" title="Lich::Common::Script (class)">Script</a></span></span><span class='period'>.</span><span class='id identifier rubyid_required_lich_version_in'>required_lich_version_in</span><span class='lparen'>(</span><span class='id identifier rubyid_content'>content</span><span class='rparen'>)</span>
-      <span class='kw'>unless</span> <span class='const'><span class='object_link'><a href="../../../Lich.html" title="Lich (module)">Lich</a></span></span><span class='op'>::</span><span class='const'><span class='object_link'><a href="../../Common.html" title="Lich::Common (module)">Common</a></span></span><span class='op'>::</span><span class='const'><span class='object_link'><a href="../../Common/Script.html" title="Lich::Common::Script (class)">Script</a></span></span><span class='period'>.</span><span class='id identifier rubyid_lich_version_satisfied?'>lich_version_satisfied?</span><span class='lparen'>(</span><span class='id identifier rubyid_required'>required</span><span class='rparen'>)</span>
-        <span class='id identifier rubyid_held_scripts'>held_scripts</span> <span class='op'>&lt;&lt;</span> <span class='lbracket'>[</span><span class='id identifier rubyid_filename'>filename</span><span class='comma'>,</span> <span class='id identifier rubyid_required'>required</span><span class='rbracket'>]</span>
-        <span class='kw'>next</span>
+      <span class='id identifier rubyid_required'>required</span> <span class='op'>=</span> <span class='const'><span class='object_link'><a href="ScriptFloor.html" title="Lich::Util::Update::ScriptFloor (class)">ScriptFloor</a></span></span><span class='period'>.</span><span class='id identifier rubyid_unmet'><span class='object_link'><a href="ScriptFloor.html#unmet-class_method" title="Lich::Util::Update::ScriptFloor.unmet (method)">unmet</a></span></span><span class='lparen'>(</span><span class='id identifier rubyid_content'>content</span><span class='rparen'>)</span>
+      <span class='kw'>if</span> <span class='id identifier rubyid_required'>required</span>
+        <span class='comment'># The file list names the newest version by blob SHA, but its
+</span>        <span class='comment'># bytes come from raw.githubusercontent.com, which can serve a
+</span>        <span class='comment'># branch path from its cache for up to five minutes after a
+</span>        <span class='comment'># push. Bytes that are not the listed version are judged for
+</span>        <span class='comment'># this sync only, not remembered.
+</span>        <span class='id identifier rubyid_listed'>listed</span> <span class='op'>=</span> <span class='const'><span class='object_link'><a href="FileWriter.html" title="Lich::Util::Update::FileWriter (module)">FileWriter</a></span></span><span class='period'>.</span><span class='id identifier rubyid_blob_sha'><span class='object_link'><a href="FileWriter.html#blob_sha-class_method" title="Lich::Util::Update::FileWriter.blob_sha (method)">blob_sha</a></span></span><span class='lparen'>(</span><span class='id identifier rubyid_content'>content</span><span class='rparen'>)</span> <span class='op'>==</span> <span class='id identifier rubyid_entry'>entry</span><span class='lbracket'>[</span><span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_content'>sha</span><span class='tstring_end'>&#39;</span></span><span class='rbracket'>]</span>
+        <span class='id identifier rubyid_row'>row</span><span class='comma'>,</span> <span class='id identifier rubyid_result'>result</span> <span class='op'>=</span> <span class='id identifier rubyid_resolve_unmet_floor'>resolve_unmet_floor</span><span class='lparen'>(</span><span class='id identifier rubyid_entry'>entry</span><span class='comma'>,</span> <span class='id identifier rubyid_config'>config</span><span class='comma'>,</span> <span class='id identifier rubyid_repo_key'>repo_key</span><span class='comma'>,</span> <span class='id identifier rubyid_dest'>dest</span><span class='comma'>,</span> <span class='id identifier rubyid_local_sha'>local_sha</span><span class='comma'>,</span> <span class='id identifier rubyid_required'>required</span><span class='comma'>,</span> <span class='label'>remember:</span> <span class='id identifier rubyid_listed'>listed</span><span class='rparen'>)</span>
+        <span class='kw'>unless</span> <span class='id identifier rubyid_result'>result</span><span class='op'>&amp;.</span><span class='id identifier rubyid_status'>status</span> <span class='op'>==</span> <span class='symbol'>:found</span>
+          <span class='id identifier rubyid_history_error'>history_error</span> <span class='op'>||=</span> <span class='id identifier rubyid_result'>result</span> <span class='kw'>if</span> <span class='id identifier rubyid_result'>result</span><span class='op'>&amp;.</span><span class='id identifier rubyid_status'>status</span> <span class='op'>==</span> <span class='symbol'>:failed</span>
+          <span class='id identifier rubyid_held_scripts'>held_scripts</span> <span class='op'>&lt;&lt;</span> <span class='id identifier rubyid_row'>row</span>
+          <span class='kw'>next</span>
+        <span class='kw'>end</span>
+        <span class='id identifier rubyid_fallback'>fallback</span> <span class='op'>=</span> <span class='lbrace'>{</span> <span class='label'>row:</span> <span class='id identifier rubyid_row'>row</span><span class='comma'>,</span> <span class='label'>required:</span> <span class='id identifier rubyid_required'>required</span><span class='comma'>,</span> <span class='label'>commit:</span> <span class='id identifier rubyid_result'>result</span><span class='period'>.</span><span class='id identifier rubyid_commit'>commit</span> <span class='rbrace'>}</span>
+        <span class='id identifier rubyid_content'>content</span> <span class='op'>=</span> <span class='id identifier rubyid_result'>result</span><span class='period'>.</span><span class='id identifier rubyid_content'>content</span>
+      <span class='kw'>else</span>
+        <span class='ivar'>@held</span><span class='period'>.</span><span class='id identifier rubyid_forget'>forget</span><span class='lparen'>(</span><span class='id identifier rubyid_repo_key'>repo_key</span><span class='comma'>,</span> <span class='id identifier rubyid_filename'>filename</span><span class='rparen'>)</span>
       <span class='kw'>end</span>
     <span class='kw'>end</span>
 
     <span class='kw'>begin</span>
       <span class='const'><span class='object_link'><a href="FileWriter.html" title="Lich::Util::Update::FileWriter (module)">FileWriter</a></span></span><span class='period'>.</span><span class='id identifier rubyid_safe_write'><span class='object_link'><a href="FileWriter.html#safe_write-class_method" title="Lich::Util::Update::FileWriter.safe_write (method)">safe_write</a></span></span><span class='lparen'>(</span><span class='const'>File</span><span class='period'>.</span><span class='id identifier rubyid_join'>join</span><span class='lparen'>(</span><span class='id identifier rubyid_dest'>dest</span><span class='comma'>,</span> <span class='id identifier rubyid_filename'>filename</span><span class='rparen'>)</span><span class='comma'>,</span> <span class='id identifier rubyid_content'>content</span><span class='rparen'>)</span>
-      <span class='id identifier rubyid_downloaded_scripts'>downloaded_scripts</span> <span class='op'>&lt;&lt;</span> <span class='id identifier rubyid_filename'>filename</span>
+      <span class='kw'>if</span> <span class='id identifier rubyid_fallback'>fallback</span>
+        <span class='id identifier rubyid_held_scripts'>held_scripts</span> <span class='op'>&lt;&lt;</span> <span class='id identifier rubyid_fallback'>fallback</span><span class='lbracket'>[</span><span class='symbol'>:row</span><span class='rbracket'>]</span>
+        <span class='ivar'>@held</span><span class='period'>.</span><span class='id identifier rubyid_remember'>remember</span><span class='lparen'>(</span><span class='id identifier rubyid_repo_key'>repo_key</span><span class='comma'>,</span> <span class='id identifier rubyid_filename'>filename</span><span class='comma'>,</span> <span class='label'>remote_sha:</span> <span class='id identifier rubyid_entry'>entry</span><span class='lbracket'>[</span><span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_content'>sha</span><span class='tstring_end'>&#39;</span></span><span class='rbracket'>]</span><span class='comma'>,</span> <span class='label'>local_sha:</span> <span class='const'><span class='object_link'><a href="FileWriter.html" title="Lich::Util::Update::FileWriter (module)">FileWriter</a></span></span><span class='period'>.</span><span class='id identifier rubyid_blob_sha'><span class='object_link'><a href="FileWriter.html#blob_sha-class_method" title="Lich::Util::Update::FileWriter.blob_sha (method)">blob_sha</a></span></span><span class='lparen'>(</span><span class='id identifier rubyid_content'>content</span><span class='rparen'>)</span><span class='comma'>,</span>
+                                           <span class='label'>required:</span> <span class='id identifier rubyid_fallback'>fallback</span><span class='lbracket'>[</span><span class='symbol'>:required</span><span class='rbracket'>]</span><span class='comma'>,</span> <span class='label'>outcome:</span> <span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_content'>installed</span><span class='tstring_end'>&#39;</span></span><span class='comma'>,</span> <span class='label'>commit:</span> <span class='id identifier rubyid_fallback'>fallback</span><span class='lbracket'>[</span><span class='symbol'>:commit</span><span class='rbracket'>]</span><span class='rparen'>)</span>
+      <span class='kw'>else</span>
+        <span class='id identifier rubyid_downloaded_scripts'>downloaded_scripts</span> <span class='op'>&lt;&lt;</span> <span class='id identifier rubyid_filename'>filename</span>
+      <span class='kw'>end</span>
     <span class='kw'>rescue</span> <span class='const'>StandardError</span> <span class='op'>=&gt;</span> <span class='id identifier rubyid_e'><span class='object_link'><a href="../../../top-level-namespace.html#e-instance_method" title="#e (method)">e</a></span></span>
       <span class='id identifier rubyid_respond'><span class='object_link'><a href="../../../top-level-namespace.html#respond-instance_method" title="#respond (method)">respond</a></span></span> <span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>[lich5-update: write failed for </span><span class='embexpr_beg'>#{</span><span class='id identifier rubyid_filename'>filename</span><span class='embexpr_end'>}</span><span class='tstring_content'>: </span><span class='embexpr_beg'>#{</span><span class='id identifier rubyid_e'><span class='object_link'><a href="../../../top-level-namespace.html#e-instance_method" title="#e (method)">e</a></span></span><span class='period'>.</span><span class='id identifier rubyid_message'>message</span><span class='embexpr_end'>}</span><span class='tstring_content'>]</span><span class='tstring_end'>&quot;</span></span>
       <span class='id identifier rubyid_failed_scripts'>failed_scripts</span> <span class='op'>&lt;&lt;</span> <span class='id identifier rubyid_filename'>filename</span>
     <span class='kw'>end</span>
+  <span class='kw'>end</span>
+
+  <span class='kw'>if</span> <span class='id identifier rubyid_config'>config</span><span class='lbracket'>[</span><span class='symbol'>:check_lich_requirement</span><span class='rbracket'>]</span>
+    <span class='ivar'>@held</span><span class='period'>.</span><span class='id identifier rubyid_prune'>prune</span><span class='lparen'>(</span><span class='id identifier rubyid_repo_key'>repo_key</span><span class='comma'>,</span> <span class='id identifier rubyid_syncable'>syncable</span><span class='period'>.</span><span class='id identifier rubyid_map'>map</span> <span class='lbrace'>{</span> <span class='op'>|</span><span class='id identifier rubyid_entry'>entry</span><span class='op'>|</span> <span class='const'>File</span><span class='period'>.</span><span class='id identifier rubyid_basename'>basename</span><span class='lparen'>(</span><span class='id identifier rubyid_entry'>entry</span><span class='lbracket'>[</span><span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_content'>path</span><span class='tstring_end'>&#39;</span></span><span class='rbracket'>]</span><span class='rparen'>)</span> <span class='rbrace'>}</span><span class='rparen'>)</span>
+    <span class='ivar'>@held</span><span class='period'>.</span><span class='id identifier rubyid_save'>save</span>
+  <span class='kw'>end</span>
+  <span class='kw'>if</span> <span class='id identifier rubyid_history_error'>history_error</span>
+    <span class='const'><span class='object_link'><a href="StatusReporter.html" title="Lich::Util::Update::StatusReporter (module)">StatusReporter</a></span></span><span class='period'>.</span><span class='id identifier rubyid_respond_github_failure'><span class='object_link'><a href="StatusReporter.html#respond_github_failure-class_method" title="Lich::Util::Update::StatusReporter.respond_github_failure (method)">respond_github_failure</a></span></span><span class='lparen'>(</span><span class='id identifier rubyid_history_error'>history_error</span><span class='period'>.</span><span class='id identifier rubyid_error'>error</span><span class='comma'>,</span> <span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>Older versions of scripts in </span><span class='embexpr_beg'>#{</span><span class='id identifier rubyid_name'>name</span><span class='embexpr_end'>}</span><span class='tstring_content'> that need a newer Lich could not be checked.</span><span class='tstring_end'>&quot;</span></span><span class='rparen'>)</span>
   <span class='kw'>end</span>
 
   <span class='id identifier rubyid_downloaded_other'>downloaded_other</span> <span class='op'>=</span> <span class='lbrace'>{</span><span class='rbrace'>}</span>
@@ -763,7 +1744,8 @@ failed, or nil when the repo was skipped</p></div>
     <span class='id identifier rubyid_failed_other'>failed_other</span><span class='lbracket'>[</span><span class='id identifier rubyid_subdir_name'>subdir_name</span><span class='rbracket'>]</span> <span class='op'>=</span> <span class='id identifier rubyid_failures'>failures</span> <span class='kw'>unless</span> <span class='id identifier rubyid_failures'>failures</span><span class='period'>.</span><span class='id identifier rubyid_empty?'>empty?</span>
   <span class='kw'>end</span>
 
-  <span class='const'><span class='object_link'><a href="StatusReporter.html" title="Lich::Util::Update::StatusReporter (module)">StatusReporter</a></span></span><span class='period'>.</span><span class='id identifier rubyid_render_sync_summary'><span class='object_link'><a href="StatusReporter.html#render_sync_summary-class_method" title="Lich::Util::Update::StatusReporter.render_sync_summary (method)">render_sync_summary</a></span></span><span class='lparen'>(</span><span class='id identifier rubyid_name'>name</span><span class='comma'>,</span> <span class='id identifier rubyid_syncable'>syncable</span><span class='period'>.</span><span class='id identifier rubyid_length'>length</span><span class='comma'>,</span> <span class='id identifier rubyid_downloaded_scripts'>downloaded_scripts</span><span class='comma'>,</span> <span class='id identifier rubyid_downloaded_other'>downloaded_other</span><span class='comma'>,</span> <span class='id identifier rubyid_config'>config</span><span class='lbracket'>[</span><span class='symbol'>:subdirs</span><span class='rbracket'>]</span><span class='op'>&amp;.</span><span class='id identifier rubyid_keys'>keys</span> <span class='op'>||</span> <span class='lbracket'>[</span><span class='rbracket'>]</span><span class='comma'>,</span> <span class='id identifier rubyid_failed_scripts'>failed_scripts</span><span class='comma'>,</span> <span class='id identifier rubyid_failed_other'>failed_other</span><span class='comma'>,</span> <span class='id identifier rubyid_held_scripts'>held_scripts</span><span class='rparen'>)</span>
+  <span class='const'><span class='object_link'><a href="StatusReporter.html" title="Lich::Util::Update::StatusReporter (module)">StatusReporter</a></span></span><span class='period'>.</span><span class='id identifier rubyid_render_sync_summary'><span class='object_link'><a href="StatusReporter.html#render_sync_summary-class_method" title="Lich::Util::Update::StatusReporter.render_sync_summary (method)">render_sync_summary</a></span></span><span class='lparen'>(</span><span class='id identifier rubyid_name'>name</span><span class='comma'>,</span> <span class='id identifier rubyid_syncable'>syncable</span><span class='period'>.</span><span class='id identifier rubyid_length'>length</span><span class='comma'>,</span> <span class='id identifier rubyid_downloaded_scripts'>downloaded_scripts</span><span class='comma'>,</span> <span class='id identifier rubyid_downloaded_other'>downloaded_other</span><span class='comma'>,</span> <span class='id identifier rubyid_config'>config</span><span class='lbracket'>[</span><span class='symbol'>:subdirs</span><span class='rbracket'>]</span><span class='op'>&amp;.</span><span class='id identifier rubyid_keys'>keys</span> <span class='op'>||</span> <span class='lbracket'>[</span><span class='rbracket'>]</span><span class='comma'>,</span> <span class='id identifier rubyid_failed_scripts'>failed_scripts</span><span class='comma'>,</span> <span class='id identifier rubyid_failed_other'>failed_other</span><span class='comma'>,</span> <span class='id identifier rubyid_held_scripts'>held_scripts</span><span class='comma'>,</span>
+                                     <span class='label'>missing_tracked:</span> <span class='id identifier rubyid_missing'>missing</span><span class='rparen'>)</span>
   <span class='symbol'>:synced</span>
 <span class='kw'>end</span></pre>
     </td>
@@ -782,11 +1764,7 @@ failed, or nil when the repo was skipped</p></div>
   
 </h3><div class="docstring">
   <div class="discussion">
-    <p class="note private">
-  <strong>This method is part of a private API.</strong>
-  You should avoid using this method if possible, as it may be removed or be changed in the future.
-</p>
-<p>Syncs a subdirectory (profiles, data) from repository.</p>
+    <p>Syncs a subdirectory (profiles, data) from repository.</p>
 
   </div>
 </div>
@@ -875,41 +1853,41 @@ failed, or nil when the repo was skipped</p></div>
       <pre class="lines">
 
 
-139
-140
-141
-142
-143
-144
-145
-146
-147
-148
-149
-150
-151
-152
-153
-154
-155
-156
-157
-158
-159
-160
-161
-162
-163
-164
-165
-166
-167
-168
-169
-170</pre>
+213
+214
+215
+216
+217
+218
+219
+220
+221
+222
+223
+224
+225
+226
+227
+228
+229
+230
+231
+232
+233
+234
+235
+236
+237
+238
+239
+240
+241
+242
+243
+244</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'documented/common/update/script_sync.rb', line 139</span>
+      <pre class="code"><span class="info file"># File 'documented/common/update/script_sync.rb', line 213</span>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_sync_subdir'>sync_subdir</span><span class='lparen'>(</span><span class='id identifier rubyid_tree'>tree</span><span class='comma'>,</span> <span class='id identifier rubyid_config'>config</span><span class='comma'>,</span> <span class='id identifier rubyid__subdir_name'>_subdir_name</span><span class='comma'>,</span> <span class='id identifier rubyid_subconfig'>subconfig</span><span class='rparen'>)</span>
   <span class='id identifier rubyid_pattern'>pattern</span> <span class='op'>=</span> <span class='id identifier rubyid_subconfig'>subconfig</span><span class='lbracket'>[</span><span class='symbol'>:pattern</span><span class='rbracket'>]</span>
@@ -953,9 +1931,9 @@ failed, or nil when the repo was skipped</p></div>
 </div>
 
       <div id="footer">
-  Generated on Wed Oct 28 05:27:27 2026 by
+  Generated on Sun Dec  6 03:46:20 2026 by
   <a href="https://yardoc.org" title="Yay! A Ruby Documentation Tool" target="_parent">yard</a>
-  0.9.45 (ruby-3.2.11).
+  0.9.46 (ruby-3.2.11).
 </div>
 
     </div>

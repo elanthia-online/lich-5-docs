@@ -127,7 +127,7 @@
   <span class="private note title">private</span>
 
   
-    <span class="summary_desc"><div class='inline'><p>Repairs nested quotes inside XML attribute values.</p></div></span>
+    <span class="summary_desc"><div class='inline'><p>Escapes nested single and double quotes in XML attributes to prevent parse errors.</p></div></span>
   
 </li>
 
@@ -149,7 +149,7 @@
   <span class="private note title">private</span>
 
   
-    <span class="summary_desc"><div class='inline'><p>Strips invalid characters that break XML parsing.</p></div></span>
+    <span class="summary_desc"><div class='inline'><p>Removes invalid control characters that break XML parsing.</p></div></span>
   
 </li>
 
@@ -171,7 +171,7 @@
   <span class="private note title">private</span>
 
   
-    <span class="summary_desc"><div class='inline'><p>Repairs common XML tag malformations from the game stream.</p></div></span>
+    <span class="summary_desc"><div class='inline'><p>Repairs malformed or incomplete XML tags in server output.</p></div></span>
   
 </li>
 
@@ -201,12 +201,10 @@
   <strong>This method is part of a private API.</strong>
   You should avoid using this method if possible, as it may be removed or be changed in the future.
 </p>
-<p>Repairs nested quotes inside XML attribute values.</p>
-<p>The server occasionally sends attributes with nested quotes (e.g.,
-title='Tsetem's Items', or the settingsInfo space-not-found bug)
-that break XML parsers. This method escapes the inner quotes as ' or &quot;
-and logs the repair.</p>
-<p>Modifies server_string in place.</p>
+<p>Escapes nested single and double quotes in XML attributes to prevent parse errors.</p>
+<p>Detects malformed attributes where a quoted value contains the same quote character
+(e.g., title='Tsetem's Items' has an unescaped apostrophe) and escapes inner quotes
+to ' or &quot;, then logs both the detection and the fix.</p>
 
   </div>
 </div>
@@ -224,7 +222,7 @@ and logs the repair.</p>
       
       
         &mdash;
-        <div class='inline'><p>the malformed server line</p></div>
+        <div class='inline'><p>the XML line, modified in place</p></div>
       
     </li>
   
@@ -241,7 +239,7 @@ and logs the repair.</p>
       
       
         &mdash;
-        <div class='inline'><p>the repaired line</p></div>
+        <div class='inline'><p>the modified string</p></div>
       
     </li>
   
@@ -253,6 +251,14 @@ and logs the repair.</p>
       <pre class="lines">
 
 
+378
+379
+380
+381
+382
+383
+384
+385
 386
 387
 388
@@ -265,18 +271,10 @@ and logs the repair.</p>
 395
 396
 397
-398
-399
-400
-401
-402
-403
-404
-405
-406</pre>
+398</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'documented/games.rb', line 386</span>
+      <pre class="code"><span class="info file"># File 'documented/games.rb', line 378</span>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_clean_nested_quotes'>clean_nested_quotes</span><span class='lparen'>(</span><span class='id identifier rubyid_server_string'>server_string</span><span class='rparen'>)</span>
   <span class='comment'># Fix nested single quotes
@@ -319,10 +317,9 @@ and logs the repair.</p>
   <strong>This method is part of a private API.</strong>
   You should avoid using this method if possible, as it may be removed or be changed in the future.
 </p>
-<p>Strips invalid characters that break XML parsing.</p>
-<p>Removes bell characters (\a) and other encodings that Ox cannot tolerate.
-Logs each detected and repaired instance.</p>
-<p>Modifies server_string in place.</p>
+<p>Removes invalid control characters that break XML parsing.</p>
+<p>Strips bell characters (\a) which cause Ox parser errors. No other characters
+are escaped (bare &amp; is intentionally left for the permissive Ox parser).</p>
 
   </div>
 </div>
@@ -340,7 +337,7 @@ Logs each detected and repaired instance.</p>
       
       
         &mdash;
-        <div class='inline'><p>the server line</p></div>
+        <div class='inline'><p>the XML line, modified in place</p></div>
       
     </li>
   
@@ -357,7 +354,7 @@ Logs each detected and repaired instance.</p>
       
       
         &mdash;
-        <div class='inline'><p>the cleaned line</p></div>
+        <div class='inline'><p>the modified string</p></div>
       
     </li>
   
@@ -369,23 +366,23 @@ Logs each detected and repaired instance.</p>
       <pre class="lines">
 
 
+408
+409
+410
+411
+412
+413
+414
+415
+416
+417
 418
 419
 420
-421
-422
-423
-424
-425
-426
-427
-428
-429
-430
-431</pre>
+421</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'documented/games.rb', line 418</span>
+      <pre class="code"><span class="info file"># File 'documented/games.rb', line 408</span>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_fix_invalid_characters'>fix_invalid_characters</span><span class='lparen'>(</span><span class='id identifier rubyid_server_string'>server_string</span><span class='rparen'>)</span>
   <span class='comment'># Note: a bare &#39;&amp;&#39; is intentionally not escaped here. REXML raised on it
@@ -421,10 +418,10 @@ Logs each detected and repaired instance.</p>
   <strong>This method is part of a private API.</strong>
   You should avoid using this method if possible, as it may be removed or be changed in the future.
 </p>
-<p>Repairs common XML tag malformations from the game stream.</p>
-<p>Fixes open-ended dynaStream and component tags, removes dangling closing tags,
-and strips unclosed tags in long empath-appraisal strings. Logs each repair.</p>
-<p>Modifies server_string in place.</p>
+<p>Repairs malformed or incomplete XML tags in server output.</p>
+<p>Handles three cases: open-ended dynaStream/component tags (adds closing tag at \r\n),
+dangling closing tags (removes them), and unclosed tags in long empath appraisal strings
+(truncates gracefully).</p>
 
   </div>
 </div>
@@ -442,7 +439,7 @@ and strips unclosed tags in long empath-appraisal strings. Logs each repair.</p>
       
       
         &mdash;
-        <div class='inline'><p>the server line</p></div>
+        <div class='inline'><p>the XML line, modified in place</p></div>
       
     </li>
   
@@ -459,7 +456,7 @@ and strips unclosed tags in long empath-appraisal strings. Logs each repair.</p>
       
       
         &mdash;
-        <div class='inline'><p>the repaired line</p></div>
+        <div class='inline'><p>the modified string</p></div>
       
     </li>
   
@@ -471,6 +468,17 @@ and strips unclosed tags in long empath-appraisal strings. Logs each repair.</p>
       <pre class="lines">
 
 
+432
+433
+434
+435
+436
+437
+438
+439
+440
+441
+442
 443
 444
 445
@@ -481,21 +489,10 @@ and strips unclosed tags in long empath-appraisal strings. Logs each repair.</p>
 450
 451
 452
-453
-454
-455
-456
-457
-458
-459
-460
-461
-462
-463
-464</pre>
+453</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'documented/games.rb', line 443</span>
+      <pre class="code"><span class="info file"># File 'documented/games.rb', line 432</span>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_fix_xml_tags'>fix_xml_tags</span><span class='lparen'>(</span><span class='id identifier rubyid_server_string'>server_string</span><span class='rparen'>)</span>
   <span class='comment'># Fix open-ended XML tags
@@ -529,9 +526,9 @@ and strips unclosed tags in long empath-appraisal strings. Logs each repair.</p>
 </div>
 
       <div id="footer">
-  Generated on Wed Oct 28 05:27:09 2026 by
+  Generated on Sun Dec  6 03:45:48 2026 by
   <a href="https://yardoc.org" title="Yay! A Ruby Documentation Tool" target="_parent">yard</a>
-  0.9.45 (ruby-3.2.11).
+  0.9.46 (ruby-3.2.11).
 </div>
 
     </div>

@@ -104,17 +104,29 @@
 
 <h2>Overview</h2><div class="docstring">
   <div class="discussion">
-    <p>Manages Lich5 installation from GitHub releases (stable and beta).</p>
-<p>Fetches release metadata, checks Ruby compatibility, downloads tarballs,
-extracts archives, validates structure, and coordinates library/script updates
-via FileUpdater and backup management via SnapshotManager. Synchronizes multiple
-concurrent commands (announcement, update, beta install) through class-level
-mutexes to prevent race conditions.</p>
+    <p>Installs and manages Lich5 releases from GitHub (stable and beta).</p>
+<p>Handles release announcements, tarball downloads, Ruby compatibility checks,
+and file extraction. Delegates to FileUpdater for data/script updates and
+SnapshotManager for backups. Maintains class-level locks (RELEASE_LOCK,
+BETA_LOCK) to coordinate concurrent operations across the session.</p>
 
   </div>
 </div>
 <div class="tags">
   
+
+  <p class="tag_title">See Also:</p>
+  <ul class="see">
+    
+      <li><span class='object_link'><a href="GitHubClient.html" title="Lich::Util::Update::GitHubClient (class)">GitHubClient</a></span></li>
+    
+      <li><span class='object_link'><a href="ChannelResolver.html" title="Lich::Util::Update::ChannelResolver (class)">ChannelResolver</a></span></li>
+    
+      <li><span class='object_link'><a href="SnapshotManager.html" title="Lich::Util::Update::SnapshotManager (class)">SnapshotManager</a></span></li>
+    
+      <li><span class='object_link'><a href="FileUpdater.html" title="Lich::Util::Update::FileUpdater (class)">FileUpdater</a></span></li>
+    
+  </ul>
 
 </div>
   
@@ -166,9 +178,10 @@ release tarballs may omit) never gates an update.</p>
         <dt id="REQUIRED_RUBY_PATTERN-constant" class="">REQUIRED_RUBY_PATTERN =
           <div class="docstring">
   <div class="discussion">
-    <p>Regex that extracts the REQUIRED_RUBY version string from version.rb.</p>
-<p>Matches lines like <code>REQUIRED_RUBY = &quot;3.1.0&quot;</code> or <code>REQUIRED_RUBY = '3.1.0'</code>
-and captures the version number (group 1).</p>
+    <p>Regexp pattern that matches the REQUIRED_RUBY constant in version.rb files.</p>
+<p>Captures the version string from lines like:</p>
+<pre class="code ruby"><code class="ruby"><span class='const'><span class='object_link'><a href="../../../top-level-namespace.html#REQUIRED_RUBY-constant" title="REQUIRED_RUBY (constant)">REQUIRED_RUBY</a></span></span> <span class='op'>=</span> <span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>3.0.0</span><span class='tstring_end'>&quot;</span></span>
+<span class='const'><span class='object_link'><a href="../../../top-level-namespace.html#REQUIRED_RUBY-constant" title="REQUIRED_RUBY (constant)">REQUIRED_RUBY</a></span></span> <span class='op'>=</span> <span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_content'>2.7.0</span><span class='tstring_end'>&#39;</span></span></code></pre>
 
   </div>
 </div>
@@ -178,8 +191,8 @@ and captures the version number (group 1).</p>
     <h4 class="tag_title">Examples:</h4>
     
       
-      <pre class="example code"><code><span class='id identifier rubyid_match'><span class='object_link'><a href="../../../top-level-namespace.html#match-instance_method" title="#match (method)">match</a></span></span> <span class='op'>=</span> <span class='tstring'><span class='regexp_beg'>/</span><span class='tstring_content'>REQUIRED_RUBY\s*=\s*[&quot;&#39;]([^&quot;&#39;]+)[&quot;&#39;]</span><span class='regexp_end'>/</span></span><span class='period'>.</span><span class='id identifier rubyid_match'><span class='object_link'><a href="../../../top-level-namespace.html#match-instance_method" title="#match (method)">match</a></span></span><span class='lparen'>(</span><span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>REQUIRED_RUBY = \&quot;3.1.0\&quot;</span><span class='tstring_end'>&quot;</span></span><span class='rparen'>)</span>
-<span class='id identifier rubyid_match'><span class='object_link'><a href="../../../top-level-namespace.html#match-instance_method" title="#match (method)">match</a></span></span><span class='lbracket'>[</span><span class='int'>1</span><span class='rbracket'>]</span> <span class='comment'>#=&gt; &quot;3.1.0&quot;</span></code></pre>
+      <pre class="example code"><code><span class='id identifier rubyid_version_content'>version_content</span> <span class='op'>=</span> <span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>REQUIRED_RUBY = \&quot;3.1.0\&quot;</span><span class='tstring_end'>&quot;</span></span>
+<span class='const'>REQUIRED_RUBY_PATTERN</span><span class='period'>.</span><span class='id identifier rubyid_match'>match</span><span class='lparen'>(</span><span class='id identifier rubyid_version_content'>version_content</span><span class='rparen'>)</span><span class='lbracket'>[</span><span class='int'>1</span><span class='rbracket'>]</span> <span class='comment'>#=&gt; &quot;3.1.0&quot;</span></code></pre>
     
   </div>
 
@@ -200,9 +213,8 @@ and captures the version number (group 1).</p>
         <dt id="GEMSTONE_INSTALL_URL-constant" class="">GEMSTONE_INSTALL_URL =
           <div class="docstring">
   <div class="discussion">
-    <p>URL to GemStone IV Lich installation and upgrade documentation.</p>
-<p>Linked in error messages when the current Ruby version is too old for the
-target Lich release.</p>
+    <p>URL to the GemStone IV Lich installation and upgrade documentation.</p>
+<p>Shown to players when a Ruby version upgrade is required before updating Lich.</p>
 
   </div>
 </div>
@@ -263,6 +275,20 @@ Class-level for the same reload reason as BETA_LOCK.</p>
 </div>
         </dt>
         <dd><pre class="code"><span class='const'>Monitor</span><span class='period'>.</span><span class='id identifier rubyid_new'>new</span></pre></dd>
+      
+        <dt id="CHANGELOG_HEADING-constant" class="">CHANGELOG_HEADING =
+          <div class="docstring">
+  <div class="discussion">
+    <p>Where GitHub's generated changelog starts in a release body.</p>
+
+  </div>
+</div>
+<div class="tags">
+  
+
+</div>
+        </dt>
+        <dd><pre class="code"><span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>## What&#39;s Changed</span><span class='tstring_end'>&quot;</span></span></pre></dd>
       
     </dl>
   
@@ -624,10 +650,6 @@ Class-level for the same reload reason as BETA_LOCK.</p>
       <pre class="lines">
 
 
-78
-79
-80
-81
 82
 83
 84
@@ -636,10 +658,14 @@ Class-level for the same reload reason as BETA_LOCK.</p>
 87
 88
 89
-90</pre>
+90
+91
+92
+93
+94</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'documented/common/update/release_installer.rb', line 78</span>
+      <pre class="code"><span class="info file"># File 'documented/common/update/release_installer.rb', line 82</span>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_initialize'>initialize</span><span class='lparen'>(</span><span class='id identifier rubyid_client'>client</span><span class='comma'>,</span> <span class='id identifier rubyid_resolver'>resolver</span><span class='comma'>,</span> <span class='id identifier rubyid_snapshot_manager'>snapshot_manager</span><span class='rparen'>)</span>
   <span class='ivar'>@client</span> <span class='op'>=</span> <span class='id identifier rubyid_client'>client</span>
@@ -691,12 +717,12 @@ install in progress to finish first.</p>
       <pre class="lines">
 
 
-96
-97
-98</pre>
+100
+101
+102</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'documented/common/update/release_installer.rb', line 96</span>
+      <pre class="code"><span class="info file"># File 'documented/common/update/release_installer.rb', line 100</span>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_announce'>announce</span>
   <span class='const'><span class='object_link'><a href="#RELEASE_LOCK-constant" title="Lich::Util::Update::ReleaseInstaller::RELEASE_LOCK (constant)">RELEASE_LOCK</a></span></span><span class='period'>.</span><span class='id identifier rubyid_synchronize'>synchronize</span> <span class='lbrace'>{</span> <span class='id identifier rubyid_announce_release'>announce_release</span> <span class='rbrace'>}</span>
@@ -778,6 +804,15 @@ install in progress to finish first.</p>
       <pre class="lines">
 
 
+401
+402
+403
+404
+405
+406
+407
+408
+409
 410
 411
 412
@@ -793,19 +828,10 @@ install in progress to finish first.</p>
 422
 423
 424
-425
-426
-427
-428
-429
-430
-431
-432
-433
-434</pre>
+425</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'documented/common/update/release_installer.rb', line 410</span>
+      <pre class="code"><span class="info file"># File 'documented/common/update/release_installer.rb', line 401</span>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_check_ruby_compatibility'>check_ruby_compatibility</span><span class='lparen'>(</span><span class='id identifier rubyid_source_dir'>source_dir</span><span class='comma'>,</span> <span class='id identifier rubyid_version'>version</span><span class='rparen'>)</span>
   <span class='id identifier rubyid_version_file_path'>version_file_path</span> <span class='op'>=</span> <span class='const'>File</span><span class='period'>.</span><span class='id identifier rubyid_join'>join</span><span class='lparen'>(</span><span class='id identifier rubyid_source_dir'>source_dir</span><span class='comma'>,</span> <span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>lib</span><span class='tstring_end'>&quot;</span></span><span class='comma'>,</span> <span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>version.rb</span><span class='tstring_end'>&quot;</span></span><span class='rparen'>)</span>
@@ -850,7 +876,9 @@ install in progress to finish first.</p>
   <div class="discussion">
     <p class="note returns_void">This method returns an undefined value.</p><p>Installs the latest beta if the notice from #prep_betatest was shown
 within the last BETA_CONFIRM_WINDOW seconds. A notice can be confirmed
-only once; a second confirmation needs a fresh notice.</p>
+only once; a second confirmation needs a fresh notice. The check that
+this computer can open the beta's windows runs again first, so the
+install never starts on one that cannot.</p>
 
   </div>
 </div>
@@ -863,19 +891,6 @@ only once; a second confirmation needs a fresh notice.</p>
       <pre class="lines">
 
 
-237
-238
-239
-240
-241
-242
-243
-244
-245
-246
-247
-248
-249
 250
 251
 252
@@ -889,10 +904,25 @@ only once; a second confirmation needs a fresh notice.</p>
 260
 261
 262
-263</pre>
+263
+264
+265
+266
+267
+268
+269
+270
+271
+272
+273
+274
+275
+276
+277
+278</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'documented/common/update/release_installer.rb', line 237</span>
+      <pre class="code"><span class="info file"># File 'documented/common/update/release_installer.rb', line 250</span>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_confirm_betatest'>confirm_betatest</span>
   <span class='id identifier rubyid_prompted_at'>prompted_at</span> <span class='op'>=</span> <span class='const'><span class='object_link'><a href="#BETA_LOCK-constant" title="Lich::Util::Update::ReleaseInstaller::BETA_LOCK (constant)">BETA_LOCK</a></span></span><span class='period'>.</span><span class='id identifier rubyid_synchronize'>synchronize</span> <span class='kw'>do</span>
@@ -910,6 +940,8 @@ only once; a second confirmation needs a fresh notice.</p>
     <span class='id identifier rubyid_respond'><span class='object_link'><a href="../../../top-level-namespace.html#respond-instance_method" title="#respond (method)">respond</a></span></span> <span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>Your beta test request expired after </span><span class='embexpr_beg'>#{</span><span class='const'><span class='object_link'><a href="#BETA_CONFIRM_WINDOW-constant" title="Lich::Util::Update::ReleaseInstaller::BETA_CONFIRM_WINDOW (constant)">BETA_CONFIRM_WINDOW</a></span></span><span class='embexpr_end'>}</span><span class='tstring_content'> seconds.  Run </span><span class='embexpr_beg'>#{</span><span class='gvar'>$clean_lich_char</span><span class='embexpr_end'>}</span><span class='tstring_content'>lich5-update --beta again to start over.</span><span class='tstring_end'>&quot;</span></span>
     <span class='kw'>return</span>
   <span class='kw'>end</span>
+
+  <span class='kw'>return</span> <span class='kw'>if</span> <span class='id identifier rubyid_beta_windows_unavailable?'>beta_windows_unavailable?</span><span class='lparen'>(</span><span class='label'>warn_headless:</span> <span class='kw'>false</span><span class='rparen'>)</span>
 
   <span class='id identifier rubyid_respond'><span class='object_link'><a href="../../../top-level-namespace.html#respond-instance_method" title="#respond (method)">respond</a></span></span> <span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_content'>Beta test installation accepted.  Thank you for considering!</span><span class='tstring_end'>&#39;</span></span>
   <span class='comment'># Held from setting the beta target until the install clears it. The
@@ -971,18 +1003,18 @@ updates cleanly instead of aborting.</p>
       <pre class="lines">
 
 
-386
-387
-388
-389
-390
-391
-392
-393
-394</pre>
+377
+378
+379
+380
+381
+382
+383
+384
+385</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'documented/common/update/release_installer.rb', line 386</span>
+      <pre class="code"><span class="info file"># File 'documented/common/update/release_installer.rb', line 377</span>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_copy_top_level_files'>copy_top_level_files</span><span class='lparen'>(</span><span class='id identifier rubyid_source_dir'>source_dir</span><span class='rparen'>)</span>
   <span class='const'><span class='object_link'><a href="#TOP_LEVEL_FILES-constant" title="Lich::Util::Update::ReleaseInstaller::TOP_LEVEL_FILES (constant)">TOP_LEVEL_FILES</a></span></span><span class='period'>.</span><span class='id identifier rubyid_each'>each</span> <span class='kw'>do</span> <span class='op'>|</span><span class='id identifier rubyid_filename'>filename</span><span class='op'>|</span>
@@ -1027,12 +1059,12 @@ waits rather than clearing the target mid-download.</p>
       <pre class="lines">
 
 
-274
-275
-276</pre>
+289
+290
+291</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'documented/common/update/release_installer.rb', line 274</span>
+      <pre class="code"><span class="info file"># File 'documented/common/update/release_installer.rb', line 289</span>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_download_release_update'>download_release_update</span>
   <span class='const'><span class='object_link'><a href="#RELEASE_LOCK-constant" title="Lich::Util::Update::ReleaseInstaller::RELEASE_LOCK (constant)">RELEASE_LOCK</a></span></span><span class='period'>.</span><span class='id identifier rubyid_synchronize'>synchronize</span> <span class='lbrace'>{</span> <span class='id identifier rubyid_install_release'>install_release</span> <span class='rbrace'>}</span>
@@ -1100,27 +1132,15 @@ waits rather than clearing the target mid-download.</p>
       <pre class="lines">
 
 
-440
-441
-442
-443
-444
-445
-446
-447
-448</pre>
+431
+432
+433</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'documented/common/update/release_installer.rb', line 440</span>
+      <pre class="code"><span class="info file"># File 'documented/common/update/release_installer.rb', line 431</span>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_extract_version_from_file'>extract_version_from_file</span><span class='lparen'>(</span><span class='id identifier rubyid_version_file_path'>version_file_path</span><span class='rparen'>)</span>
-  <span class='kw'>return</span> <span class='kw'>nil</span> <span class='kw'>unless</span> <span class='const'>File</span><span class='period'>.</span><span class='id identifier rubyid_exist?'>exist?</span><span class='lparen'>(</span><span class='id identifier rubyid_version_file_path'>version_file_path</span><span class='rparen'>)</span>
-
-  <span class='id identifier rubyid_version_file_content'>version_file_content</span> <span class='op'>=</span> <span class='const'>File</span><span class='period'>.</span><span class='id identifier rubyid_read'>read</span><span class='lparen'>(</span><span class='id identifier rubyid_version_file_path'>version_file_path</span><span class='rparen'>)</span>
-  <span class='kw'>if</span> <span class='id identifier rubyid_version_file_content'>version_file_content</span> <span class='op'>=~</span> <span class='tstring'><span class='regexp_beg'>/</span><span class='tstring_content'>LICH_VERSION\s*=\s*[&#39;&quot;]([^&#39;&quot;]+)[&#39;&quot;]</span><span class='regexp_end'>/</span></span>
-    <span class='kw'>return</span> <span class='backref'>$1</span>
-  <span class='kw'>end</span>
-  <span class='kw'>nil</span>
+  <span class='const'><span class='object_link'><a href="SnapshotManager.html" title="Lich::Util::Update::SnapshotManager (class)">SnapshotManager</a></span></span><span class='period'>.</span><span class='id identifier rubyid_declared_version'><span class='object_link'><a href="SnapshotManager.html#declared_version-class_method" title="Lich::Util::Update::SnapshotManager.declared_version (method)">declared_version</a></span></span><span class='lparen'>(</span><span class='id identifier rubyid_version_file_path'>version_file_path</span><span class='rparen'>)</span>
 <span class='kw'>end</span></pre>
     </td>
   </tr>
@@ -1216,6 +1236,15 @@ update run, reused for data-file backups instead of creating a new one</p></div>
       <pre class="lines">
 
 
+343
+344
+345
+346
+347
+348
+349
+350
+351
 352
 353
 354
@@ -1232,19 +1261,10 @@ update run, reused for data-file backups instead of creating a new one</p></div>
 365
 366
 367
-368
-369
-370
-371
-372
-373
-374
-375
-376
-377</pre>
+368</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'documented/common/update/release_installer.rb', line 352</span>
+      <pre class="code"><span class="info file"># File 'documented/common/update/release_installer.rb', line 343</span>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_perform_update'>perform_update</span><span class='lparen'>(</span><span class='id identifier rubyid_source_dir'>source_dir</span><span class='comma'>,</span> <span class='id identifier rubyid_version'>version</span><span class='comma'>,</span> <span class='id identifier rubyid_snapshot_dir'>snapshot_dir</span> <span class='op'>=</span> <span class='kw'>nil</span><span class='rparen'>)</span>
   <span class='kw'>unless</span> <span class='id identifier rubyid_validate_lich_structure'>validate_lich_structure</span><span class='lparen'>(</span><span class='id identifier rubyid_source_dir'>source_dir</span><span class='rparen'>)</span>
@@ -1292,6 +1312,10 @@ update run, reused for data-file backups instead of creating a new one</p></div>
 <p>A full beta install is a two-step command so that it never reads a
 client socket: this step only prints the notice and opens a
 confirmation window; #confirm_betatest performs the install.</p>
+<p>On a computer that cannot open the beta's windows, the full install
+is refused here, before the notice, and no confirmation window is
+opened; a session without windows is warned instead (see
+#beta_windows_unavailable?).</p>
 
   </div>
 </div>
@@ -1340,26 +1364,30 @@ confirmation window; #confirm_betatest performs the install.</p>
       <pre class="lines">
 
 
-217
-218
-219
-220
-221
-222
-223
-224
-225
 226
 227
 228
 229
-230</pre>
+230
+231
+232
+233
+234
+235
+236
+237
+238
+239
+240
+241</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'documented/common/update/release_installer.rb', line 217</span>
+      <pre class="code"><span class="info file"># File 'documented/common/update/release_installer.rb', line 226</span>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_prep_betatest'>prep_betatest</span><span class='lparen'>(</span><span class='id identifier rubyid_type'>type</span> <span class='op'>=</span> <span class='kw'>nil</span><span class='comma'>,</span> <span class='id identifier rubyid_requested_file'>requested_file</span> <span class='op'>=</span> <span class='kw'>nil</span><span class='rparen'>)</span>
   <span class='kw'>if</span> <span class='id identifier rubyid_type'>type</span><span class='period'>.</span><span class='id identifier rubyid_nil?'>nil?</span>
+    <span class='kw'>return</span> <span class='kw'>if</span> <span class='id identifier rubyid_beta_windows_unavailable?'>beta_windows_unavailable?</span>
+
     <span class='const'><span class='object_link'><a href="#BETA_LOCK-constant" title="Lich::Util::Update::ReleaseInstaller::BETA_LOCK (constant)">BETA_LOCK</a></span></span><span class='period'>.</span><span class='id identifier rubyid_synchronize'>synchronize</span> <span class='lbrace'>{</span> <span class='ivar'>@beta_prompted_at</span> <span class='op'>=</span> <span class='id identifier rubyid_monotonic_now'>monotonic_now</span> <span class='rbrace'>}</span>
     <span class='id identifier rubyid_respond'><span class='object_link'><a href="../../../top-level-namespace.html#respond-instance_method" title="#respond (method)">respond</a></span></span> <span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_content'>You are electing to participate in the beta testing of the next Lich release.</span><span class='tstring_end'>&#39;</span></span>
     <span class='id identifier rubyid_respond'><span class='object_link'><a href="../../../top-level-namespace.html#respond-instance_method" title="#respond (method)">respond</a></span></span> <span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_content'>This beta test will include only Lich code, and does not include Ruby updates.</span><span class='tstring_end'>&#39;</span></span>
@@ -1404,10 +1432,6 @@ target it sets is the one the calling command acts on.</p>
       <pre class="lines">
 
 
-146
-147
-148
-149
 150
 151
 152
@@ -1431,10 +1455,14 @@ target it sets is the one the calling command acts on.</p>
 170
 171
 172
-173</pre>
+173
+174
+175
+176
+177</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'documented/common/update/release_installer.rb', line 146</span>
+      <pre class="code"><span class="info file"># File 'documented/common/update/release_installer.rb', line 150</span>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_prep_update'>prep_update</span>
   <span class='const'><span class='object_link'><a href="#RELEASE_LOCK-constant" title="Lich::Util::Update::ReleaseInstaller::RELEASE_LOCK (constant)">RELEASE_LOCK</a></span></span><span class='period'>.</span><span class='id identifier rubyid_synchronize'>synchronize</span> <span class='kw'>do</span>
@@ -1460,7 +1488,7 @@ target it sets is the one the calling command acts on.</p>
     <span class='kw'>end</span>
     <span class='ivar'>@release_tag</span> <span class='op'>=</span> <span class='id identifier rubyid_latest'>latest</span><span class='lbracket'>[</span><span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_content'>tag_name</span><span class='tstring_end'>&#39;</span></span><span class='rbracket'>]</span><span class='period'>.</span><span class='id identifier rubyid_to_s'>to_s</span>
     <span class='ivar'>@update_to</span> <span class='op'>=</span> <span class='ivar'>@release_tag</span><span class='period'>.</span><span class='id identifier rubyid_sub'>sub</span><span class='lparen'>(</span><span class='tstring'><span class='regexp_beg'>/</span><span class='tstring_content'>^v</span><span class='regexp_end'>/</span></span><span class='comma'>,</span> <span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_end'>&#39;</span></span><span class='rparen'>)</span>
-    <span class='ivar'>@new_features</span> <span class='op'>=</span> <span class='id identifier rubyid_latest'>latest</span><span class='lbracket'>[</span><span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_content'>body</span><span class='tstring_end'>&#39;</span></span><span class='rbracket'>]</span><span class='period'>.</span><span class='id identifier rubyid_to_s'>to_s</span><span class='period'>.</span><span class='id identifier rubyid_gsub'>gsub</span><span class='lparen'>(</span><span class='tstring'><span class='regexp_beg'>/</span><span class='tstring_content'>\#\# What&#39;s Changed.+$</span><span class='regexp_end'>/m</span></span><span class='comma'>,</span> <span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_end'>&#39;</span></span><span class='rparen'>)</span><span class='period'>.</span><span class='id identifier rubyid_gsub'>gsub</span><span class='lparen'>(</span><span class='tstring'><span class='regexp_beg'>/</span><span class='tstring_content'>&lt;!--[\s\S]*?--&gt;</span><span class='regexp_end'>/</span></span><span class='comma'>,</span> <span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_end'>&#39;</span></span><span class='rparen'>)</span>
+    <span class='ivar'>@new_features</span> <span class='op'>=</span> <span class='id identifier rubyid_release_notes'>release_notes</span><span class='lparen'>(</span><span class='id identifier rubyid_latest'>latest</span><span class='lbracket'>[</span><span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_content'>body</span><span class='tstring_end'>&#39;</span></span><span class='rbracket'>]</span><span class='rparen'>)</span>
     <span class='ivar'>@zipfile</span> <span class='op'>=</span> <span class='id identifier rubyid_release_asset'>release_asset</span><span class='period'>.</span><span class='id identifier rubyid_fetch'>fetch</span><span class='lparen'>(</span><span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_content'>browser_download_url</span><span class='tstring_end'>&#39;</span></span><span class='rparen'>)</span>
   <span class='kw'>end</span>
 <span class='kw'>end</span></pre>
@@ -1510,10 +1538,6 @@ A failed metadata read must not suppress an otherwise valid update notice.</p>
       <pre class="lines">
 
 
-194
-195
-196
-197
 198
 199
 200
@@ -1522,10 +1546,14 @@ A failed metadata read must not suppress an otherwise valid update notice.</p>
 203
 204
 205
-206</pre>
+206
+207
+208
+209
+210</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'documented/common/update/release_installer.rb', line 194</span>
+      <pre class="code"><span class="info file"># File 'documented/common/update/release_installer.rb', line 198</span>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_ruby_upgrade_required?'>ruby_upgrade_required?</span>
   <span class='kw'>return</span> <span class='kw'>false</span> <span class='kw'>if</span> <span class='ivar'>@release_tag</span><span class='period'>.</span><span class='id identifier rubyid_nil?'>nil?</span> <span class='op'>||</span> <span class='ivar'>@release_tag</span><span class='period'>.</span><span class='id identifier rubyid_empty?'>empty?</span>
@@ -1604,12 +1632,12 @@ requires to install safely.</p>
       <pre class="lines">
 
 
-401
-402
-403</pre>
+392
+393
+394</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'documented/common/update/release_installer.rb', line 401</span>
+      <pre class="code"><span class="info file"># File 'documented/common/update/release_installer.rb', line 392</span>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_validate_lich_structure'>validate_lich_structure</span><span class='lparen'>(</span><span class='id identifier rubyid_dir'>dir</span><span class='rparen'>)</span>
   <span class='const'><span class='object_link'><a href="#REQUIRED_ARCHIVE_ITEMS-constant" title="Lich::Util::Update::ReleaseInstaller::REQUIRED_ARCHIVE_ITEMS (constant)">REQUIRED_ARCHIVE_ITEMS</a></span></span><span class='period'>.</span><span class='id identifier rubyid_all?'>all?</span> <span class='lbrace'>{</span> <span class='op'>|</span><span class='id identifier rubyid_item'>item</span><span class='op'>|</span> <span class='const'>File</span><span class='period'>.</span><span class='id identifier rubyid_exist?'>exist?</span><span class='lparen'>(</span><span class='const'>File</span><span class='period'>.</span><span class='id identifier rubyid_join'>join</span><span class='lparen'>(</span><span class='id identifier rubyid_dir'>dir</span><span class='comma'>,</span> <span class='id identifier rubyid_item'>item</span><span class='rparen'>)</span><span class='rparen'>)</span> <span class='rbrace'>}</span>
@@ -1624,9 +1652,9 @@ requires to install safely.</p>
 </div>
 
       <div id="footer">
-  Generated on Wed Oct 28 05:27:29 2026 by
+  Generated on Sun Dec  6 03:46:26 2026 by
   <a href="https://yardoc.org" title="Yay! A Ruby Documentation Tool" target="_parent">yard</a>
-  0.9.45 (ruby-3.2.11).
+  0.9.46 (ruby-3.2.11).
 </div>
 
     </div>
