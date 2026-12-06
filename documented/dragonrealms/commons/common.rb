@@ -3,14 +3,14 @@
 require_relative '../custom_substitutions'
 require_relative '../../common/wait_response'
 
-# Namespace for the Lich 5 scripting engine used in GemStone IV and DragonRealms.
+# Namespace for Lich 5, the scripting engine for GemStone IV and DragonRealms.
 module Lich
-  # Namespace for DragonRealms-specific Lich functionality.
+  # Namespace for DragonRealms-specific scripting utilities.
   module DragonRealms
-    # DragonRealms Commons: shared utility methods for scripts running in GemStone IV's
-    # DragonRealms shard. Methods here handle command-sending with intelligent retries,
-    # item manipulation, room parsing, stance, music, and orchestration of multiple scripts.
-    # All methods are module functions (class methods).
+    # Namespace and primary interface for DragonRealms common utilities.
+    #
+    # Provides methods for command execution, item manipulation, combat, music,
+    # and character state queries. Includes the Item class for item metadata.
     module DRC
       $pause_all_lock ||= Mutex.new
       $safe_pause_lock ||= Mutex.new
@@ -61,12 +61,13 @@ module Lich
         /There's no place to retreat to/
       ].freeze
 
-      # Patterns matched during a RETREAT command to detect a partial retreat
-      # (e.g. pushed back, attempt blocked), as opposed to escape patterns that
-      # indicate successful exit from combat.
+      # Pattern list for RETREAT command responses that indicate the character is
+      # held, rooted, or cannot currently retreat. Matched against RETREAT replies
+      # that did not match RETREAT_ESCAPE_MESSAGES.
       #
+      # @return [Array<Regexp>] ordered patterns for hold/grip/stand/motion states
       # @see RETREAT_ESCAPE_MESSAGES
-      # @return [Array<Regexp>] ordered patterns indicating retreat state changes
+      # @see #retreat
       RETREAT_MESSAGES = [
         /retreat/,
         /sneak/,
@@ -85,14 +86,17 @@ module Lich
 
       # Assess teach parsing patterns
       ASSESS_TEACH_TEACHER_PATTERN = /(?<teacher>.*) is teaching a class on (?<skill>.*) which is still open to new students/.freeze
-      # Pattern to extract the filtered skill name from an ASSESS TEACH line.
-      # Matches lines like "Magic (compared to what you already know) Sorcery".
+      # Pattern to extract the filtered skill name from ASSESS TEACH output.
       #
-      # @return [Regexp] pattern with a named capture (?<filtered_skill>) for the skill name
-      # @example Match and extract skill
-      #   line = "Advanced Magic (compared to what you already know) Sorcery"
-      #   match = line.match(ASSESS_TEACH_SKILL_FILTER_PATTERN)
-      #   match[:filtered_skill] #=> "Sorcery"
+      # Matches lines like "Expertise (compared to what you already know) Magic 100",
+      # capturing only the skill name after the parenthetical comparison.
+      #
+      # @return [Regexp] pattern with named capture group :filtered_skill
+      # @example
+      #   line = "Expertise (compared to what you already know) Magic 100"
+      #   line.match(ASSESS_TEACH_SKILL_FILTER_PATTERN)[:filtered_skill] #=> "Magic 100"
+      # @see ASSESS_TEACH_TEACHER_PATTERN
+      # @see #parse_assess_teach_lines
       ASSESS_TEACH_SKILL_FILTER_PATTERN = /.* \(compared to what you already know\) (?<filtered_skill>.*)/.freeze
 
       # Common ranged weapon nouns
@@ -105,7 +109,11 @@ module Lich
 
       # Flavor text pattern for item descriptions
       # https://regex101.com/r/4lGY6u/13
-      FLAVOR_TEXT_PATTERN = /\s?\b(?:(?:colorfully and )?(?:artfully|artistically|attractively|beautifully|bl?ack-|cleverly|clumsily|crudely|deeply|delicately|edged|elaborately|faintly|flamboyantly|front-|fully|gracefully|heavily|held|intricately|lavishly|masterfully|plentifully|prominantly|roughly|securely|sewn|shabbily|shadow-|simply|somberly|skillfully|sloppily|starkly|stitched|tied and|tightly|well-)\s?)?(?:accented|accentuated|acid-etched|adorned|affixed|appliqued|assembled|attached|augmented|awash|backed|back-laced|balanced|banded|batiked|beaded|bearded|bearing|bedazzled|bedecked|bejeweled|beset|bestrewn|blazoned|bordered|bound|braided|branded|brocaded|bristling|brushed|buckled|burned|buttoned|caked|camouflaged|capped|carved|caught|centered|chased|chiseled|cinched|circled|clasped|cloaked|closed|coated|cobbled together|coiled|colored|composed|concealed|connected|constructed|countoured|covered|crafted|crested|crisscrossed|crowded|crowned|cuffed|cut|dangling|dappled|decked|decorated|deformed|depicting|designed|detailed|discolored|displaying|divided|done|dotted|draped|drawn|dressed|drizzled|dusted|edged|elaborately|embedded|embell?ished|emblazed|emblazoned|embossed|embroidered(?: all over| painstakingly)?|enameled(?: across)?|encircled|encrusted|engraved|engulfed|enhanced|entwined|equipped|etched|fashioned(?: so)?|fastened|feathered|featuring|festooned|fettered|filed|filled|firestained|fit|fitted|fixed|flecked|fletched|forged|formed|framed|fringed|frosted|full|gathered|gleaming|glimmering|glittering|goldworked|growing|gypsy-set|hafted|hand-tooled|hanging|heavily(?:-beaded| covered)?|held fast|hemmed|hewn|hideously|highlighted|hilted|honed|hung|impressed|incised|ingeniously repurposed|inscribed|inlaid|inset|interlaced|interspersed|interwoven|jeweled|joined|laced(?: up)?|lacquered|laden|layered|limned|lined|linked|looped|knotted|made|marbled|marked|marred|meshed|mosaicked|mottled|mounted|oiled|oozing|outlined|ornamented|overlai(?:d|n)|padded|painted|paired|patched|pattern-welded|patterned|pinned|plumed|polished|printed|reinforced|reminiscent|rendered|revealing|riddled|ridged|rimed|ringed|riveted|sashed|scarred|scattered|scorched|sculpted|sealed|seamed|secured|securely|set|sewn|shaped|shimmering|shod|shot|shrouded|side-laced|slashed|slung|smeared|smudged|spangled|speckled|spiraled|splatter-dyed|splattered|spotted|sprinkled|stacked|surmounted|surrounded|suspended|stained|stamped|starred|stenciled|stippled|stitched(?: together)?|strapped|streaked|strengthened|strewn|striated|striped|strung|studded|swathed|swirled|tailored|tangled|tapered|tethered|textured|threaded|tied|tightly|tinged|tinted|tipped|tooled|topped|traced|trimmed|twined|veined|vivified|washed|webbed|weighted|whorled|worked|worn|woven|wrapped|wreathed|wrought)?\b ["]?\b(?:a hand-tooled|across|along|an|around|atop|bearing|belted|bright streaks|dangling|designed|detailing|down (?:each leg|one side)|dyed (?:a|and|deep|of|in|night|rust|shimmering|the|to|with)|engravings|entitled|errant pieces|featuring|flaunting|frescoed|from|Gnomish Pride|(?:encased |quartered )?in(?: the)?|into|labeled|leading|like|lining|matching|(?<!stick|slice|chunk|flask|hunk|series|set|pair|piece) of|on|out|overlayed gleaming silver|resembling|shades of color|sporting|surrounding|that|the|through|tinged somber black|titled|to|upon|WAR MONGER|with|within|\b(?:at|bearing|(?:accented |held |secured )?by|carrying|clutching|colored|cradling|dangling|depicting|(?:prominently )?displaying|embossed|etched|featuring|for(?:ming)?|holding|(?<!slice |chunk |flask |hunk |series |set |pair |piece )of|over|patterned|striped|suspending|textured|that)\b \b(?:a (?:band|beaded|brass|cascade|cluster|coral|crown|dead|.+ (?:ingot|boulder|stone|rock|nugget)|fierce|fanged|fringe|glowing|golden|grinning|howling|large|lotus|mosaic|pair|poorly|rainbow|roaring|row|silver(?:y|weave)?|small|snarling|spray|tailored|thick|tiny|trio|turquoise|yellowed)|(?:squared )?agonite (?:links|decorated)|alternating|an|(?:purple |blue )?and|ash|beaded fringe|blackened (?:steel(?: accents| bearing| with|$)|ironwood)|blue (?:gold|steel)|burnished golden|cascading layers|carved ivory|chain-lined|chitinous|(?:deep red|dull black|pale blue) cloth|cloudberry blossoms|colorful tightly|cotton candy|crimson steel|crisscrossed|curious design|curved|crystaline charm|dark (?:blue|green|grey|metals|windsteel) (?:and|exuding|glaes|hues|khor'vela|muracite|pennon|with)|dark supple|deepest|deeply blending|delicate|dusky (?:dreamweave|green-grey)|ebonwood$|emblazoned|enamel?led (?:steel|bronze)|etched|fine(?:-grained| black| crushed)|finely wrought|flame-kissed|forest|fused-together|fuzzy grey|gauze atop|gilded steel|glass eyeballs|glistening green|golden oak|grey fur|hammered|haralun|has|heavy (?:grey|pearl|silver)|horn|Ilithi cedar|inky black|interlocking silver|interwoven|iridescent|jagged interlocking plates|(?:soft dark|supple|thick|woven) (?:bolts|leather)|lightweight|long swaths|lustrous|kertig ravens|made|metal cogs|mirror-finished|mottled|multiple woods|naphtha|oak|oblong sanguine|one|onyx buttons|opposing images|overlapping|pale cerulean|pallid links|pastel-hued|pins|pitted (?:black iron|steel)|plush velvet|polished (?:bronze|hemlock|steel)|raccoon tails|ram's horns|rat pelts|raw|red and blue|rich (?:purple|golden)|riveted bindings|roughened|rowan|sanguine thornweave|scattered star|scorch marks|sculpted|shadows|shark cartilage|shifting (?:celadon|shades)|shipboard|(?:braided |cobalt |deep black |desert-tan |dusky red Taisidon |ebony |exquisite spider|fine leaf-green |flowing night|glimmering ebony |heavy |marigold |pale gold marquisette and virid |rich copper |spiral-braided |steel|unadorned black Musparan )?silk(?:cress)?|(?:coiled |shimmering )?silver(?:steel| and |y)?|sirese blue spun glitter|six crossed|slender|small bones|smoothly interlocking|snow leopard|soft brushed|somber black|sprawled|sun-bleached|steel links|stones|strips of|sunny yellow|teardrop plates|telothian|the|tiny (?:golden|indurium|scales|skull)|tightly braided|tomiek|torn|twists|two|undyed|vibrant multicolored|viscous|waves of|weighted|well-cured|white ironwood|windstorm gossamer|wintry faeweave|woven diamondwood))\b.*/.freeze
+      # Flavor also starts at "for a", "for an", "for some", "manifested as" and
+      # "carved/built/comprised/composed/crafted/made of" ("a deed for a
+      # mammoth-bone stack" is a deed). A bare "of" does not start it: the noun
+      # is often the word after it ("a pair of pliers", "a piece of amber").
+      FLAVOR_TEXT_PATTERN = /\s?\b(?:(?:colorfully and )?(?:artfully|artistically|attractively|beautifully|bl?ack-|cleverly|clumsily|crudely|deeply|delicately|edged|elaborately|faintly|flamboyantly|front-|fully|gracefully|heavily|held|intricately|lavishly|masterfully|plentifully|prominantly|roughly|securely|sewn|shabbily|shadow-|simply|somberly|skillfully|sloppily|starkly|stitched|tied and|tightly|well-)\s?)?(?:accented|accentuated|acid-etched|adorned|affixed|appliqued|assembled|attached|augmented|awash|backed|back-laced|balanced|banded|batiked|beaded|bearded|bearing|bedazzled|bedecked|bejeweled|beset|bestrewn|blazoned|bordered|bound|braided|branded|brocaded|bristling|brushed|buckled|burned|buttoned|caked|camouflaged|capped|carved|caught|centered|chased|chiseled|cinched|circled|clasped|cloaked|closed|coated|cobbled together|coiled|colored|composed|concealed|connected|constructed|countoured|covered|crafted|crested|crisscrossed|crowded|crowned|cuffed|cut|dangling|dappled|decked|decorated|deformed|depicting|designed|detailed|discolored|displaying|divided|done|dotted|draped|drawn|dressed|drizzled|dusted|edged|elaborately|embedded|embell?ished|emblazed|emblazoned|embossed|embroidered(?: all over| painstakingly)?|enameled(?: across)?|encircled|encrusted|engraved|engulfed|enhanced|entwined|equipped|etched|fashioned(?: so)?|fastened|feathered|featuring|festooned|fettered|filed|filled|firestained|fit|fitted|fixed|flecked|fletched|forged|formed|framed|fringed|frosted|full|gathered|gleaming|glimmering|glittering|goldworked|growing|gypsy-set|hafted|hand-tooled|hanging|heavily(?:-beaded| covered)?|held fast|hemmed|hewn|hideously|highlighted|hilted|honed|hung|impressed|incised|ingeniously repurposed|inscribed|inlaid|inset|interlaced|interspersed|interwoven|jeweled|joined|laced(?: up)?|lacquered|laden|layered|limned|lined|linked|looped|knotted|made|marbled|marked|marred|meshed|mosaicked|mottled|mounted|oiled|oozing|outlined|ornamented|overlai(?:d|n)|padded|painted|paired|patched|pattern-welded|patterned|pinned|plumed|polished|printed|reinforced|reminiscent|rendered|revealing|riddled|ridged|rimed|ringed|riveted|sashed|scarred|scattered|scorched|sculpted|sealed|seamed|secured|securely|set|sewn|shaped|shimmering|shod|shot|shrouded|side-laced|slashed|slung|smeared|smudged|spangled|speckled|spiraled|splatter-dyed|splattered|spotted|sprinkled|stacked|surmounted|surrounded|suspended|stained|stamped|starred|stenciled|stippled|stitched(?: together)?|strapped|streaked|strengthened|strewn|striated|striped|strung|studded|swathed|swirled|tailored|tangled|tapered|tethered|textured|threaded|tied|tightly|tinged|tinted|tipped|tooled|topped|traced|trimmed|twined|veined|vivified|washed|webbed|weighted|whorled|worked|worn|woven|wrapped|wreathed|wrought)?\b ["]?\b(?:a hand-tooled|across|along|an|around|atop|bearing|belted|bright streaks|dangling|designed|detailing|down (?:each leg|one side)|dyed (?:a|and|deep|of|in|night|rust|shimmering|the|to|with)|engravings|entitled|errant pieces|featuring|flaunting|frescoed|from|Gnomish Pride|(?:encased |quartered )?in(?: the)?|into|labeled|leading|like|lining|matching|(?<!stick|slice|chunk|flask|hunk|series|set|pair|piece) of|on|out|overlayed gleaming silver|resembling|shades of color|sporting|surrounding|that|the|through|tinged somber black|titled|to|upon|WAR MONGER|with|within|for (?:a|an|some) |manifested as|(?:carved|built|comprised|composed|crafted|made) of|\b(?:at|bearing|(?:accented |held |secured )?by|carrying|clutching|colored|cradling|dangling|depicting|(?:prominently )?displaying|embossed|etched|featuring|for(?:ming)?|holding|(?<!slice |chunk |flask |hunk |series |set |pair |piece )of|over|patterned|striped|suspending|textured|that)\b \b(?:a (?:band|beaded|brass|cascade|cluster|coral|crown|dead|.+ (?:ingot|boulder|stone|rock|nugget)|fierce|fanged|fringe|glowing|golden|grinning|howling|large|lotus|mosaic|pair|poorly|rainbow|roaring|row|silver(?:y|weave)?|small|snarling|spray|tailored|thick|tiny|trio|turquoise|yellowed)|(?:squared )?agonite (?:links|decorated)|alternating|an|(?:purple |blue )?and|ash|beaded fringe|blackened (?:steel(?: accents| bearing| with|$)|ironwood)|blue (?:gold|steel)|burnished golden|cascading layers|carved ivory|chain-lined|chitinous|(?:deep red|dull black|pale blue) cloth|cloudberry blossoms|colorful tightly|cotton candy|crimson steel|crisscrossed|curious design|curved|crystaline charm|dark (?:blue|green|grey|metals|windsteel) (?:and|exuding|glaes|hues|khor'vela|muracite|pennon|with)|dark supple|deepest|deeply blending|delicate|dusky (?:dreamweave|green-grey)|ebonwood$|emblazoned|enamel?led (?:steel|bronze)|etched|fine(?:-grained| black| crushed)|finely wrought|flame-kissed|forest|fused-together|fuzzy grey|gauze atop|gilded steel|glass eyeballs|glistening green|golden oak|grey fur|hammered|haralun|has|heavy (?:grey|pearl|silver)|horn|Ilithi cedar|inky black|interlocking silver|interwoven|iridescent|jagged interlocking plates|(?:soft dark|supple|thick|woven) (?:bolts|leather)|lightweight|long swaths|lustrous|kertig ravens|made|metal cogs|mirror-finished|mottled|multiple woods|naphtha|oak|oblong sanguine|one|onyx buttons|opposing images|overlapping|pale cerulean|pallid links|pastel-hued|pins|pitted (?:black iron|steel)|plush velvet|polished (?:bronze|hemlock|steel)|raccoon tails|ram's horns|rat pelts|raw|red and blue|rich (?:purple|golden)|riveted bindings|roughened|rowan|sanguine thornweave|scattered star|scorch marks|sculpted|shadows|shark cartilage|shifting (?:celadon|shades)|shipboard|(?:braided |cobalt |deep black |desert-tan |dusky red Taisidon |ebony |exquisite spider|fine leaf-green |flowing night|glimmering ebony |heavy |marigold |pale gold marquisette and virid |rich copper |spiral-braided |steel|unadorned black Musparan )?silk(?:cress)?|(?:coiled |shimmering )?silver(?:steel| and |y)?|sirese blue spun glitter|six crossed|slender|small bones|smoothly interlocking|snow leopard|soft brushed|somber black|sprawled|sun-bleached|steel links|stones|strips of|sunny yellow|teardrop plates|telothian|the|tiny (?:golden|indurium|scales|skull)|tightly braided|tomiek|torn|twists|two|undyed|vibrant multicolored|viscous|waves of|weighted|well-cured|white ironwood|windstorm gossamer|wintry faeweave|woven diamondwood))\b.*/.freeze
 
       # The game's reply to a command while the character is held or rooted.
       IMMOBILE_PATTERN = /^You don't seem to be able to move/.freeze
@@ -139,9 +147,13 @@ module Lich
       # tell a complete reply from a cut-off one, so it is requested here and then
       # dropped from the lines handed back.
       #
-      # The start line is never taken as the end line (issue_command only looks
-      # for the end on the lines after it), so a reply needs at least two lines
-      # to count as complete.
+      # A reply needs at least two lines to count as complete here: the last
+      # line is dropped as the end line, and for a one-line reply that would be
+      # the start line. issue_command itself does end on a start line that also
+      # matches end_pattern, so such a one-line reply is captured in full but
+      # reported as not complete. No current caller's start line also matches
+      # its end pattern. Moving this onto Lich::Util.capture_command's status
+      # would remove the limit.
       #
       # Used for replies that end on a game line such as Roundtime (COMMUNE SENSE,
       # ASSESS TEACH, PERC MANA); see capture_to_prompt for replies that end on
@@ -196,6 +208,14 @@ module Lich
       # simply fix the issue and retry the bput, like when we're prone
       # and need to be standing. Complex handling should be done within
       # the calling script.
+      #
+      # Options (a Hash before the patterns): 'timeout' (seconds), 'ignore_rt'
+      # (don't wait out roundtime first, and don't resend after "...wait"),
+      # 'suppress_no_match', 'debug', and 'no_resend': send the command once
+      # and never resend it, whatever line arrives (a "...wait", type-ahead,
+      # asleep, stunned, webbed, stand or hidden refusal is only read, as it
+      # may answer another command). For a command that must not run twice,
+      # e.g. one that pays; a refusal of the command itself then times out.
       def bput(message, *matches)
         options = (matches.shift if matches.first.is_a?(Hash)) || {}
         options['timeout'] ||= BPUT_DEFAULT_TIMEOUT
@@ -204,6 +224,7 @@ module Lich
         timeout = options['timeout']
         ignore_rt = options['ignore_rt']
         suppress = options['suppress_no_match']
+        no_resend = options['no_resend']
 
         if options['debug']
           echo "bput.message=#{message}"
@@ -230,7 +251,8 @@ module Lich
           # Wait lines read during the hold were waited out before the resend.
           next if replayed&.match?(WAIT_RESPONSE_PATTERN)
 
-          case response
+          # With no_resend, no refusal below matches (nil), so no line resends.
+          case (no_resend ? nil : response)
           when /^For some strange reason you are unable to do that\.  The world somehow seems frozen in place/
             # Zadraes - 13:32 It's a "You're in an area actively being updated" message
             pause 1
@@ -342,14 +364,15 @@ module Lich
         held
       end
 
-      # Verifies that one or more scripts exist in the Lich scripts directory.
-      # Reports bold-colored messages for each missing script.
+      # Verifies that one or more scripts exist in the script registry.
       #
-      # @param script_names [String, Array<String>] script name(s) to verify
+      # Sends bold messages naming any scripts not found.
+      #
+      # @param script_names [String, Array<String>] one or more script names
       # @return [Boolean] true if all scripts exist, false if any are missing
       # @example
-      #   DRC.verify_script('heal') #=> true or false
-      #   DRC.verify_script(['heal', 'buff']) #=> true or false
+      #   DRC.verify_script('stow-manager') #=> true or false
+      #   DRC.verify_script(['stow-manager', 'inventory']) #=> true or false
       def verify_script(script_names)
         script_names = [script_names] unless script_names.is_a?(Array)
         state = true
@@ -362,16 +385,17 @@ module Lich
         state
       end
 
-      # Starts a script and pauses until it finishes running.
-      # First verifies the script exists. Pauses 2 seconds after starting, then polls
-      # Script.running until the returned handle is no longer present.
+      # Starts a named script with arguments and blocks until it finishes.
       #
-      # @param name [String] the script name to start
-      # @param args [Array] positional arguments to pass to the script
-      # @param flags [Hash] flags to pass to start_script (e.g., :silent => true)
-      # @return [Object, nil] the script handle if started, nil if verification failed
+      # Calls verify_script on the name first. Pauses 2 seconds after starting,
+      # then polls every 0.5 seconds until the script is no longer in Script.running.
+      #
+      # @param name [String] the script name
+      # @param args [Array] command-line arguments; elements with spaces are quoted
+      # @param flags [Hash] start_script flags (e.g. :quiet => true)
+      # @return [String, nil] the script handle if started, nil if verification failed
       # @example
-      #   DRC.wait_for_script_to_complete('heal', ['arg1'], :silent => true)
+      #   DRC.wait_for_script_to_complete('stow-manager', ['gloves'])
       def wait_for_script_to_complete(name, args = [], flags = {})
         verify_script(name)
         script_handle = start_script(name, args.map { |arg| arg.to_s =~ /\s/ ? "\"#{arg}\"" : arg }, flags)
@@ -382,12 +406,12 @@ module Lich
         script_handle
       end
 
-      # Checks whether the character can see the sky from their current location.
-      # Uses WEATHER command to differentiate indoors-without-sky, indoors-with-sky,
-      # and outdoors.
+      # Checks whether the current room has a view of the sky.
       #
-      # @return [Boolean] true if the sky is visible (outdoors or in a windowed room),
-      #   false if indoors without sky access
+      # Sends the WEATHER command and interprets the response. Returns false for
+      # indoors with no sky view, true for indoors with sky visible or outdoors.
+      #
+      # @return [Boolean] true if sky is visible, false if indoors with no sky
       # @example
       #   DRC.can_see_sky? #=> true
       def can_see_sky?
@@ -401,17 +425,20 @@ module Lich
         bput("weather", inside_no_sky, inside_yes_sky, outside) != inside_no_sky
       end
 
-      # Attempts to forage for an item, retrying on cluttered room and hand-related failures.
-      # When the room is too cluttered, kicks a pile and tries again (up to the tries limit).
-      # When hands are not free, stows the right hand via DRCI.
+      # Forages for an item, clearing the room if too cluttered and retrying.
       #
-      # @param item [String] the forage item name
-      # @param tries [Integer] maximum forage attempts (default 5)
-      # @return [Boolean] true if an item was successfully foraged (inventory changed),
-      #   false if the room stays too cluttered, stowing failed, or tries exhausted
+      # Issues "FORAGE <item>" up to `tries` times. When the room is too cluttered,
+      # calls kick_pile? to destroy the pile and retries. If hands are not free,
+      # attempts to stow the right hand and retries. Returns false on futility,
+      # no pile, or kick failure; returns true only when the inventory actually changes.
+      #
+      # @param item [String] the item type to forage (e.g. "herb")
+      # @param tries [Integer] maximum attempts (default 5)
+      # @return [Boolean] true if the character acquired the item, false otherwise
       # @example
-      #   DRC.forage?('mushroom') #=> true
-      #   DRC.forage?('spider silk', 10) #=> false if too cluttered
+      #   DRC.forage?('herb', 3) #=> true
+      # @see #kick_pile?
+      # @see #collect
       def forage?(item, tries = 5)
         snapshot = "#{right_hand}#{left_hand}"
         while snapshot == "#{right_hand}#{left_hand}"
@@ -458,33 +485,42 @@ module Lich
         waitrt?
       end
 
-      # Kicks a pile in the room (destroying it) to reduce clutter.
-      # First ensures standing, then checks for a matching object in DRRoom.room_objs.
+      # Kicks a pile or object to clear it from the room.
       #
-      # @param item [String] the object to kick (default 'pile')
-      # @return [Boolean] true if the kick succeeded (matched the take-a-step-back message),
-      #   false otherwise
+      # Stands first. Checks for a pile in DRRoom.room_objs. If present, issues
+      # KICK and matches the success response "take a step back and run up to".
+      #
+      # @param item [String] the room object to kick (default 'pile')
+      # @return [Boolean] true if the kick succeeded, false if the object was not
+      #   found or the kick failed
       # @example
       #   DRC.kick_pile? #=> true
+      # @see #forage?
+      # @see #collect
       def kick_pile?(item = 'pile')
         fix_standing
         return unless DRRoom.room_objs.any? { |room_obj| room_obj.match?(/pile/) }
         bput("kick #{item}", 'I could not find', 'take a step back and run up to', 'Now what did the .* ever do to you', 'You lean back and kick your feet,') == 'take a step back and run up to'
       end
 
-      # Rummages in a container and parses the result into item lists.
-      # Handles the various empty/error responses. If the response is unrecognized,
-      # logs a message and returns [].
+      # Rummages in a container by search parameter and returns parsed item names.
       #
-      # The parameter codes map to item types: 'B' for boxes, 'G' for gems,
-      # 'S' for skins, 'SC' for scrolls, or any other item type as nouns.
+      # Issues "RUMMAGE /<parameter> my <container>" and parses the response.
+      # Returns [] on failure or empty container. For parameter 'B' (boxes) or 'SC'
+      # (scrolls), applies specialized parsing; otherwise extracts nouns only.
+      # Handles invisibility by calling release_invisibility and retrying.
       #
-      # @param parameter [String] the rummage filter code ('B', 'G', 'S', 'SC', etc.)
-      # @param container [String] the container noun (e.g., 'pack', 'locker')
-      # @return [Array<String>] array of parsed item names, or [] if empty/error
+      # @param parameter [String] search parameter (e.g. 'S' for skins, 'G' for gems,
+      #   'M' for materials, 'B' for boxes, 'SC' for scrolls)
+      # @param container [String] the container name
+      # @return [Array<String>] item names matching the search, or [] on error
       # @example
-      #   DRC.rummage('G', 'pack') #=> ["emerald", "diamond"]
-      #   DRC.rummage('B', 'pack') #=> ["wooden strongbox", "iron crate"]
+      #   DRC.rummage('G', 'alchemy satchel') #=> ["diamond", "emerald"]
+      # @see #get_skins
+      # @see #get_gems
+      # @see #get_materials
+      # @see #box_list_to_adj_and_noun
+      # @see #scroll_list_to_adj_and_noun
       def rummage(parameter, container)
         result = DRC.bput("rummage /#{parameter} my #{container}", 'but there is nothing in there like that\.', 'looking for .* and see .*', 'While it\'s closed', 'I don\'t know what you are referring to', 'You feel about', 'That would accomplish nothing')
 
@@ -513,28 +549,34 @@ module Lich
         end
       end
 
-      # Convenience wrapper for rummage to retrieve skins from a container.
+      # Rummages a container for skins.
       #
-      # @param container [String] the container noun
-      # @return [Array<String>] array of skin names
+      # @param container [String] the container name
+      # @return [Array<String>] skin item names
+      # @example
+      #   DRC.get_skins('alchemy satchel') #=> ["deer skin", "rabbit skin"]
       # @see #rummage
       def get_skins(container)
         rummage('S', container)
       end
 
-      # Convenience wrapper for rummage to retrieve gems from a container.
+      # Rummages a container for gems.
       #
-      # @param container [String] the container noun
-      # @return [Array<String>] array of gem names
+      # @param container [String] the container name
+      # @return [Array<String>] gem item names
+      # @example
+      #   DRC.get_gems('alchemy satchel') #=> ["diamond", "emerald"]
       # @see #rummage
       def get_gems(container)
         rummage('G', container)
       end
 
-      # Convenience wrapper for rummage to retrieve materials from a container.
+      # Rummages a container for materials.
       #
-      # @param container [String] the container noun
-      # @return [Array<String>] array of material names
+      # @param container [String] the container name
+      # @return [Array<String>] material item names
+      # @example
+      #   DRC.get_materials('alchemy satchel') #=> ["iron bar", "copper wire"]
       # @see #rummage
       def get_materials(container)
         rummage('M', container)
@@ -665,14 +707,17 @@ module Lich
           .reject { |noun| noun == '' }
       end
 
-      # Extracts the rightmost noun from an item's long name after removing flavor text.
-      # Scans the result for the last sequence of letters, hyphens, or apostrophes.
+      # Extracts the gettable noun from an item's long name.
       #
-      # @param long_name [String] the full item description
-      # @return [String, nil] the noun, or nil if none found
+      # Removes flavor text using remove_flavor_text, then scans for the last
+      # contiguous sequence of letters, hyphens, and apostrophes.
+      #
+      # @param long_name [String] the full item name as shown in inventory
+      # @return [String, nil] the rightmost word (noun), or nil if no match
       # @example
-      #   DRC.get_noun('a deobar strongbox') #=> "strongbox"
-      #   DRC.get_noun('an ornate shield') #=> "shield"
+      #   DRC.get_noun('a sword adorned with rubies') #=> 'sword'
+      #   DRC.get_noun('a pair of leather gloves') #=> 'gloves'
+      # @see #remove_flavor_text
       def get_noun(long_name)
         remove_flavor_text(long_name).strip.scan(/[a-z\-']+$/i).first
       end
@@ -703,32 +748,32 @@ module Lich
       class Item
         attr_reader :name, :leather, :worn, :hinders_lockpicking, :container, :swappable, :tie_to, :adjective, :bound, :wield, :transforms_to, :transform_verb, :transform_text, :lodges, :skip_repair, :ranged, :needs_unloading
 
-        # Initializes an Item instance with equipment properties.
-        # Auto-detects whether the item is a ranged weapon if ranged is not specified.
-        # Auto-sets needs_unloading to match ranged status unless specified.
+        # Creates a new Item with metadata about an equipped or stored object.
         #
-        # @param name [String, nil] the item noun
-        # @param leather [Boolean, nil] whether the item is leather (vs. metal)
-        # @param worn [Boolean] whether the item is worn on the body (default false)
-        # @param hinders_locks [Boolean, nil] whether wearing this item affects lockpicking success
-        # @param container [String, nil] container noun if the item holds things
-        # @param swappable [Boolean] whether the item can be swapped to/from hands (default false)
-        # @param tie_to [String, nil] a limb to tie/attach the item to
-        # @param adjective [String, nil] the adjective part of a two-word item name
+        # If ranged is nil, it is inferred from the name using ranged_weapon?.
+        # If needs_unloading is nil, it defaults to the ranged value.
+        # If lodges is nil, it defaults to true.
+        #
+        # @param name [String, nil] the gettable noun of the item
+        # @param leather [Boolean, nil] whether the item is leather (affects repair)
+        # @param worn [Boolean] whether the item is currently worn (default false)
+        # @param hinders_locks [Boolean, nil] whether the item blocks lockpicking
+        # @param container [String, nil] the container noun it resides in
+        # @param swappable [Boolean] whether it can be swapped to the other hand (default false)
+        # @param tie_to [String, nil] the item noun to tie this item to
+        # @param adjective [String, nil] the descriptive prefix to disambiguate (e.g. "ring.shield")
         # @param bound [Boolean] whether the item is bound to the character (default false)
-        # @param wield [Boolean] whether the item should be actively wielded (default false)
-        # @param transforms_to [String, nil] noun the item transforms into after use
-        # @param transform_text [String, nil] game output text indicating the transform
-        # @param transform_verb [String, nil] verb to trigger the transformation
-        # @param lodges [Boolean] whether the item can lodge in a body part (default true)
-        # @param skip_repair [Boolean] whether to skip repair for this item (default false)
-        # @param ranged [Boolean, nil] whether this is a ranged weapon; auto-detected if nil
-        # @param needs_unloading [Boolean, nil] whether the item needs unloading after use;
-        #   defaults to match ranged status if nil
-        # @return [void]
+        # @param wield [Boolean] whether the item should be wielded in combat (default false)
+        # @param transforms_to [String, nil] the noun of the item after transformation
+        # @param transform_text [String, nil] text that appears when the transformation completes
+        # @param transform_verb [String, nil] the game command verb to trigger transformation
+        # @param lodges [Boolean] whether arrows lodge in targets (default true)
+        # @param skip_repair [Boolean] whether to skip repair attempts (default false)
+        # @param ranged [Boolean, nil] whether the item is a ranged weapon (inferred if nil)
+        # @param needs_unloading [Boolean, nil] whether the item must be unloaded (defaults to ranged)
         # @example
-        #   DRC::Item.new(name: 'sword', leather: false, worn: true)
-        #   DRC::Item.new(name: 'crate', adjective: 'wooden', container: 'storage')
+        #   Item.new(name: 'sword', leather: false, worn: true)
+        #   Item.new(name: 'bow', adjective: 'long', ranged: true)
         def initialize(name: nil, leather: nil, worn: false, hinders_locks: nil, container: nil, swappable: false, tie_to: nil, adjective: nil, bound: false, wield: false, transforms_to: nil, transform_text: nil, transform_verb: nil, lodges: true, skip_repair: false, ranged: nil, needs_unloading: nil)
           @name = name
           @leather = leather
@@ -749,35 +794,43 @@ module Lich
           @needs_unloading = needs_unloading.nil? ? @ranged : needs_unloading
         end
 
-        # Returns a dot-separated short name combining adjective and noun.
-        # Used to uniquely identify items in storage commands where the adjective
-        # is necessary to disambiguate.
+        # Returns the disambiguated short name of the item.
         #
-        # @return [String] "adjective.noun" if adjective is set, else just "noun"
+        # If an adjective is set, returns "adjective.name"; otherwise returns name alone.
+        #
+        # @return [String] the short name, or nil if name is not set
         # @example
-        #   item = DRC::Item.new(name: 'crate', adjective: 'wooden')
-        #   item.short_name #=> "wooden.crate"
+        #   item = Item.new(name: 'shield', adjective: 'ring')
+        #   item.short_name #=> "ring.shield"
+        # @see #short_regex
         def short_name
           @adjective ? "#{@adjective}.#{@name}" : @name
         end
 
-        # Returns a regex matching this item by adjective and noun.
-        # Used to verify the item is held or match it in room output.
+        # Returns a case-insensitive regex that matches the item by adjective and noun.
         #
-        # @return [Regexp] pattern /\badjective.*\bnoun/i if adjective set, else /\bnoun/i
+        # If an adjective is set, the regex requires both adjective and name as
+        # separate words; otherwise it matches just the name.
+        #
+        # @return [Regexp] a pattern for the item
         # @example
-        #   item = DRC::Item.new(name: 'bow', adjective: 'longbow')
-        #   item.short_regex #=> /\blongbow.*\bbow/i
+        #   item = Item.new(name: 'shield', adjective: 'ring')
+        #   item.short_regex #=> /\bring.*\bshield/i
+        # @see #short_name
         def short_regex
           @adjective ? /\b#{@adjective}.*\b#{@name}/i : /\b#{@name}/i
         end
 
-        # Checks whether a noun refers to a known ranged weapon (common or racial).
-        # Matches against COMMON_RANGED_WEAPONS_PATTERN and RACIAL_RANGED_WEAPONS_PATTERN.
+        # Checks if an item noun is a ranged weapon.
+        #
+        # Returns true if the noun matches COMMON_RANGED_WEAPONS_PATTERN or
+        # RACIAL_RANGED_WEAPONS_PATTERN (case-insensitive), false otherwise.
+        # Returns false if noun is nil.
         #
         # @param noun [String, nil] the item noun
-        # @return [Boolean] true if noun matches a known ranged weapon pattern, false otherwise
+        # @return [Boolean] true if the noun is a known ranged weapon
         # @example
+        #   item = Item.new(name: 'bow')
         #   item.ranged_weapon?('bow') #=> true
         #   item.ranged_weapon?('sword') #=> false
         def ranged_weapon?(noun)
@@ -901,18 +954,23 @@ module Lich
         end
       end
 
-      # Attempts to listen to a teacher's class, skipping banned skill classes for the character's guild.
-      # Barbarians and Thieves skip Thievery/Sorcery and all magic schools.
-      # Barbarians also skip Utility. If the skill is banned, stops listening and returns false.
-      # Some responses (e.g., "already listening", "no harm in listening") return true without stopping.
+      # Attempts to listen to a teacher and returns whether listening succeeded.
       #
-      # @param teacher [String, nil] the teacher's name
-      # @param observe_flag [Boolean] whether to use 'observe' flag (default false)
-      # @return [Boolean] true if the character is now listening to a non-banned class,
-      #   false if the class is banned, the teacher could not be found, or other errors
+      # Issues LISTEN and matches the response. Returns false if the teacher is
+      # nil or empty. Rejects classes inappropriate for the character's guild:
+      # Thievery and Sorcery always rejected; Barbarians and Thieves also reject
+      # magic schools and Arcana; Barbarians also reject Utility.
+      # If the class is acceptable and listening begins, returns true. If the reply
+      # is "already listening" or "but you don't see any harm in listening",
+      # returns true (stops listening in the latter case). Otherwise returns false.
+      #
+      # @param teacher [String] the teacher's name or title
+      # @param observe_flag [Boolean] pass 'observe' to LISTEN if true (default false)
+      # @return [Boolean] true if listening was accepted or is already active, false otherwise
       # @example
-      #   DRC.listen?('Gulnora') #=> true
-      #   DRC.listen?('Gulnora', true) #=> true with observe flag
+      #   DRC.listen?('Cleric Olter') #=> true
+      #   DRC.listen?('Rogue Talund') #=> false if Rogue teaches Thievery
+      # @see #assess_teach
       def listen?(teacher, observe_flag = false)
         return false if teacher.nil?
         return false if teacher.empty?
@@ -982,12 +1040,16 @@ module Lich
         end
       end
 
-      # Attempts to hide using the specified hide type, retrying on common failures.
-      # Handles being too busy performing, already stalking, and timing windows.
-      # Checks hiding? after each attempt.
+      # Attempts to hide the character and returns whether currently hidden.
       #
-      # @param hide_type [String] the hide command (default 'hide', e.g. 'stalk')
-      # @return [Boolean] true if hiding? returns true after successful attempt, false otherwise
+      # If already hiding?, returns true at once. Otherwise issues the hide command,
+      # handles refusals by stopping performance, stopping stalk, or pausing to
+      # regain time, then retries. After the command succeeds (matches Roundtime),
+      # pauses and waits out roundtime, then checks hiding? again.
+      # Returns true if the character ends up hidden, false otherwise.
+      #
+      # @param hide_type [String] the HIDE variant command (default 'hide')
+      # @return [Boolean] true if the character is hidden after the call
       # @example
       #   DRC.hide? #=> true
       #   DRC.hide?('stalk') #=> true
@@ -1010,15 +1072,20 @@ module Lich
         hiding?
       end
 
-      # Simplifies item names by extracting the first and last words, stripping
-      # flavor text and complex descriptions. Handles the special case of "ball and chain".
-      # If the string has two words or fewer, returns it unchanged.
+      # Simplifies item names by keeping only the first and last words.
       #
-      # @param string [String] the full item description
-      # @return [String] simplified "first last" form, or original if too short
+      # Returns the input unchanged if it has 2 or fewer words. For longer names,
+      # removes "and chain" if the name contains "ball and chain", then returns
+      # the first and last words.
+      #
+      # This handles game quirks like "ball and chain" rendering as a two-part name.
+      #
+      # @param string [String] the full item name from the game
+      # @return [String] the simplified name
       # @example
-      #   DRC.fix_dr_bullshit('a large ornate wooden shield') #=> "a shield"
-      #   DRC.fix_dr_bullshit('ball and chain') #=> "ball chain"
+      #   DRC.fix_dr_bullshit('a staff') #=> 'a staff'
+      #   DRC.fix_dr_bullshit('a ball and chain weapon') #=> 'a weapon'
+      # @api private
       def fix_dr_bullshit(string)
         return string if string.split.length <= 2
 
@@ -1030,49 +1097,64 @@ module Lich
         "#{match[:first]} #{match[:last]}"
       end
 
-      # Returns the name of the item in the left hand, simplified via fix_dr_bullshit.
+      # Returns the name of the item held in the left hand, or nil if empty.
       #
-      # @return [String, nil] the item name, or nil if the hand is empty
+      # Calls fix_dr_bullshit on the item name to handle multi-word item quirks.
+      #
+      # @return [String, nil] the item name, or nil if no item is held
       # @example
-      #   DRC.left_hand #=> "sword" or nil
+      #   DRC.left_hand #=> 'sword'
+      # @see #right_hand
+      # @see #fix_dr_bullshit
       def left_hand
         GameObj.left_hand.name == 'Empty' ? nil : fix_dr_bullshit(GameObj.left_hand.name)
       end
 
-      # Returns the name of the item in the right hand, simplified via fix_dr_bullshit.
+      # Returns the name of the item held in the right hand, or nil if empty.
       #
-      # @return [String, nil] the item name, or nil if the hand is empty
+      # Calls fix_dr_bullshit on the item name to handle multi-word item quirks.
+      #
+      # @return [String, nil] the item name, or nil if no item is held
       # @example
-      #   DRC.right_hand #=> "shield" or nil
+      #   DRC.right_hand #=> 'shield'
+      # @see #left_hand
+      # @see #fix_dr_bullshit
       def right_hand
         GameObj.right_hand.name == 'Empty' ? nil : fix_dr_bullshit(GameObj.right_hand.name)
       end
 
-      # Returns the noun of the item in the left hand from GameObj.
+      # Returns the noun of the item held in the left hand, or nil if empty.
       #
-      # @return [String, nil] the item noun, or nil if the hand is empty
+      # @return [String, nil] the item noun, or nil if no item is held
       # @example
-      #   DRC.left_hand_noun #=> "sword" or nil
+      #   DRC.left_hand_noun #=> 'sword'
+      # @see #right_hand_noun
+      # @see #left_hand
       def left_hand_noun
         GameObj.left_hand == 'Empty' ? nil : GameObj.left_hand.noun
       end
 
-      # Returns the noun of the item in the right hand from GameObj.
+      # Returns the noun of the item held in the right hand, or nil if empty.
       #
-      # @return [String, nil] the item noun, or nil if the hand is empty
+      # @return [String, nil] the item noun, or nil if no item is held
       # @example
-      #   DRC.right_hand_noun #=> "shield" or nil
+      #   DRC.right_hand_noun #=> 'shield'
+      # @see #left_hand_noun
+      # @see #right_hand
       def right_hand_noun
         GameObj.right_hand == 'Empty' ? nil : GameObj.right_hand.noun
       end
 
-      # Releases all active invisibility spells and khri meditation.
-      # Looks up invisibility spells from the spells data file and releases each
-      # active one by abbreviation. Also handles Khri Silence and Khri Vanish for Thieves.
+      # Releases all active invisibility spells and khri.
+      #
+      # Loops through active spells marked with 'invisibility' in the spell data,
+      # releasing each. Also handles Khri Silence and Khri Vanish (Thief-only).
+      # No return value; called for side effects only.
       #
       # @return [void]
       # @example
       #   DRC.release_invisibility
+      # @see #hide?
       def release_invisibility
         get_data('spells')
           .spell_data
@@ -1086,15 +1168,18 @@ module Lich
         bput('khri stop vanish', /^You would need to start Vanish/, /^Your control over the limited subversion of reality falters/, /^You are not trained in the Vanish meditation/) if (DRStats.guild == "Thief" && invisible?)
       end
 
-      # Checks the character's current encumbrance level.
-      # If refresh is true, sends ENCUMBRANCE command and parses the result;
-      # otherwise uses the cached DRStats.encumbrance value.
+      # Checks the character's encumbrance level.
       #
-      # @param refresh [Boolean] whether to send ENCUMBRANCE (default true)
-      # @return [Integer, nil] the encumbrance level from $ENC_MAP, or nil if not found
+      # If refresh is true (default), issues ENCUMBRANCE and re-reads the
+      # encumbrance state; otherwise uses the cached value from DRStats.encumbrance.
+      # Returns the mapped encumbrance level from $ENC_MAP.
+      #
+      # @param refresh [Boolean] whether to send ENCUMBRANCE first (default true)
+      # @return [String, Integer, nil] the mapped encumbrance level
       # @example
-      #   DRC.check_encumbrance #=> 3 (refreshed from server)
-      #   DRC.check_encumbrance(false) #=> cached value
+      #   DRC.check_encumbrance #=> 'Overburdened'
+      #   DRC.check_encumbrance(false) #=> 'Encumbered'
+      # @api private
       def check_encumbrance(refresh = true)
         encumbrance = DRStats.encumbrance
         if refresh
@@ -1149,15 +1234,18 @@ module Lich
         end
       end
 
-      # Converts English text number words into an integer.
-      # Handles words like 'one', 'hundred', 'thousand', and composites like 'twenty-three'.
-      # Logs a bold message and returns nil if an unknown word is encountered.
+      # Converts text number words to an integer.
       #
-      # @param text_num [String] English text representation (e.g., 'twenty-three', 'one hundred')
-      # @return [Integer, nil] the numeric value, or nil if an unknown word was found
+      # Splits on spaces and hyphens. Recognizes words from $NUM_MAP ("one", "two",
+      # etc.), "hundred", and "thousand". Applies hundred and thousand multipliers
+      # when appropriate. Sends a bold message and returns nil if any word is unknown.
+      #
+      # @param text_num [String] the number words, e.g. "twenty three"
+      # @return [Integer, nil] the numeric value, or nil if any word is unrecognized
       # @example
-      #   DRC.text2num('twenty-three') #=> 23
-      #   DRC.text2num('one hundred') #=> 100
+      #   DRC.text2num('twenty three') #=> 23
+      #   DRC.text2num('one-hundred-five') #=> 105
+      # @api private
       def text2num(text_num)
         text_num = text_num.tr('-', ' ')
         split_words = text_num.split(' ')
@@ -1180,22 +1268,31 @@ module Lich
         g
       end
 
-      # Plays a song from the song_list, with automatic retry logic for common failures.
-      # Manages user variables for current song and climbing song separately.
-      # Handles instrument swaps, tuning, cleaning, and dirtyness.
-      # Climbing mode uses a dedicated UserVar for song selection.
+      # Plays a song from the song list, handling tuning and cleaning as needed.
       #
-      # @param settings [OpenStruct] settings object with instrument, worn_instrument,
-      #   cleaning_cloth properties
-      # @param song_list [Hash, Array] songs indexed by difficulty or array of [name, difficulty] pairs
-      # @param worn [Boolean] whether to use worn_instrument vs instrument (default true)
-      # @param skip_clean [Boolean] whether to skip instrument cleaning (default false)
-      # @param climbing [Boolean] whether this is for a climbing script (default false)
-      # @param skip_tuning [Boolean] whether to skip tuning (default false)
-      # @return [Boolean] true on success or when continuing is acceptable (e.g. difficulty noted),
-      #   false when unable to play (no instrument, out of safe room, etc.)
+      # Selects instrument from settings (worn or unworn). On first call per
+      # instrument, resets UserVars.song to the easiest song in the list.
+      # Issues PLAY. On various refusals (stunned, webbed, etc.), stands,
+      # unstuns, or unwebs and retries. On tuning or cleanliness issues,
+      # conditionally cleans or tunes (skipped if skill < 20 or flag is set).
+      # When difficulty is detected and not the hardest song, escalates to the
+      # next harder song and retries. Returns true when a song plays successfully
+      # or when it's already the hardest song.
+      #
+      # @param settings [OpenStruct] configuration with instrument, worn_instrument,
+      #   cleaning_cloth
+      # @param song_list [Array, Hash] songs in ascending difficulty; Hash or
+      #   array of [name, difficulty] pairs
+      # @param worn [Boolean] whether to wear the instrument (default true)
+      # @param skip_clean [Boolean] skip cleaning attempts (default false)
+      # @param climbing [Boolean] use UserVars.climbing_song instead (default false)
+      # @param skip_tuning [Boolean] skip tuning attempts (default false)
+      # @return [Boolean] true if a song plays, false if the attempt fails
       # @example
-      #   DRC.play_song?(settings, {"Blessing of Protection" => 2, "Elfin Chord" => 5})
+      #   DRC.play_song?(settings, {"Ballad of Healing" => 1, "Khata Dance" => 10})
+      # @see #clean_instrument
+      # @see #tune_instrument
+      # @see #stop_playing
       def play_song?(settings, song_list, worn = true, skip_clean = false, climbing = false, skip_tuning = false)
         instrument = worn ? settings.worn_instrument : settings.instrument
 
@@ -1270,13 +1367,17 @@ module Lich
         end
       end
 
-      # Clears the stored UserVar.song when the instrument changes or is first set.
-      # Logs a message indicating which instrument is new/different.
+      # Resets the stored song when the instrument changes.
       #
-      # @param instrument [String, nil] the instrument currently in use
+      # Clears UserVars.song if the instrument is new or nil. Saves the current
+      # instrument to UserVars.instrument for next call. Called by play_song? to
+      # detect instrument swaps and select a fresh song.
+      #
+      # @param instrument [String, nil] the current instrument name
       # @return [void]
       # @example
-      #   DRC.reset_song_for_instrument('lute')
+      #   DRC.reset_song_for_instrument('harp')
+      # @api private
       def reset_song_for_instrument(instrument)
         if UserVars.instrument.nil?
           Lich::Messaging.msg("plain", "DRC: No previous instrument setting detected. Cleaning stored song data.")
@@ -1288,25 +1389,35 @@ module Lich
         UserVars.instrument = instrument
       end
 
-      # Stops the character from playing their current song.
+      # Stops the currently playing song.
       #
-      # @return [String] the matched response text
+      # Issues STOP PLAY and matches one of the success responses.
+      #
+      # @return [String] the matched response
       # @example
-      #   DRC.stop_playing
+      #   DRC.stop_playing #=> 'You stop playing your song'
+      # @see #play_song?
       def stop_playing
         bput('stop play', 'You stop playing your song', 'In the name of', "But you're not performing")
       end
 
-      # Cleans a dirty instrument by wiping it with a chamois cloth and then cleaning it.
-      # Gets or removes the instrument as needed, stops any current song, and performs
-      # the full clean cycle (wipe, wring, clean).
+      # Cleans a musical instrument using a chamois cloth.
       #
-      # @param settings [OpenStruct] settings object with instrument, worn_instrument,
-      #   and cleaning_cloth properties
-      # @param worn [Boolean] whether the instrument is worn (default true)
-      # @return [Boolean] true on success, false if cloth/instrument retrieval fails
+      # Gets the cloth from settings.cleaning_cloth. If worn, removes the instrument
+      # first; otherwise gets it. Loops: wipes the instrument with the cloth
+      # (waiting for "not in need of drying"), then wrings out the cloth until it's
+      # dry ("you wring a dry"). Finally cleans the instrument with the cloth until
+      # "not in need of cleaning". If worn, re-wears the instrument. Returns false
+      # and stows the cloth if any step fails.
+      #
+      # @param settings [OpenStruct] configuration with cleaning_cloth and
+      #   instrument or worn_instrument
+      # @param worn [Boolean] whether the instrument is currently worn (default true)
+      # @return [Boolean] true if cleaning succeeds, false on failure
       # @example
       #   DRC.clean_instrument(settings) #=> true
+      # @see #play_song?
+      # @see #tune_instrument
       def clean_instrument(settings, worn = true)
         cloth = settings.cleaning_cloth
         instrument = worn ? settings.worn_instrument : settings.instrument
@@ -1361,14 +1472,22 @@ module Lich
         true
       end
 
-      # Tunes an instrument to pitch, stopping any current song and ensuring two free hands.
-      # Retrieves or removes the instrument as needed, then delegates to do_tune.
-      # Optionally rewears the instrument when done.
+      # Tunes a musical instrument.
       #
-      # @param settings [OpenStruct] settings object with instrument and worn_instrument properties
-      # @return [Boolean] true on success, false if hands are occupied or retrieval fails
+      # Stops any currently playing song. Gets the instrument from settings
+      # (worn_instrument or instrument). Checks for two free hands and fails if
+      # hands are occupied. If worn, removes the instrument; if not worn, gets it.
+      # Calls do_tune to perform the tuning. After tuning, waits out roundtime,
+      # pauses 1 second, and re-wears if it was originally worn. Returns false and
+      # beeps if the instrument cannot be obtained.
+      #
+      # @param settings [OpenStruct] configuration with instrument or worn_instrument
+      # @return [Boolean] true if tuning succeeds, false on failure
       # @example
       #   DRC.tune_instrument(settings) #=> true
+      # @see #do_tune
+      # @see #play_song?
+      # @see #clean_instrument
       def tune_instrument(settings)
         instrument = settings.worn_instrument || settings.instrument
 
@@ -1404,15 +1523,20 @@ module Lich
         true
       end
 
-      # Recursively tunes an instrument by comparing it against a target pitch.
-      # Sends TUNE command with optional sharpening or flattening, and recurses
-      # based on the response. Ensures standing before tuning.
+      # Recursively tunes an instrument by adjusting for flat or sharp.
       #
-      # @param instrument [String] the instrument noun in hands
-      # @param tuning [String] optional tuning direction ('sharp', 'flat', or empty) (default "")
-      # @return [Boolean] true when tuned, false if instrument is not in hands
+      # Issues TUNE and matches the response. If "flat", recursively calls with
+      # "sharp"; if "sharp", calls with "flat"; if tuned successfully, sends a
+      # plain message and returns true. If standing is required, calls fix_standing
+      # and retries. Returns false if the instrument is not in hands.
+      #
+      # @param instrument [String] the instrument noun
+      # @param tuning [String] tuning direction, "sharp" or "flat" (default "")
+      # @return [Boolean] true when tuning completes, false if instrument not held
       # @example
-      #   DRC.do_tune('lute') #=> true (recursively tunes until in pitch)
+      #   DRC.do_tune('harp') #=> true
+      # @api private
+      # @see #tune_instrument
       def do_tune(instrument, tuning = "")
         unless instrument && DRCI.in_hands?(instrument)
           Lich::Messaging.msg("bold", "DRC: No instrument found in hands. Not trying to tune.")
@@ -1438,15 +1562,21 @@ module Lich
         end
       end
 
-      # Pauses all running scripts except those already paused and the current script,
-      # using a shared mutex lock. Returns false if the lock is already held by another caller.
-      # Pauses 1 second after pausing to allow pause handling to complete.
+      # Pauses all running scripts except the current one.
       #
-      # @return [Boolean] true if successful, false if unable to acquire the lock
-      # @note Must be paired with unpause_all to release the lock
-      # @see #unpause_all
+      # Attempts to acquire $pause_all_lock. If successful, saves scripts that
+      # were already paused (to avoid unpausing them later), pauses all others
+      # except the current script, waits 1 second, and returns true. Returns false
+      # if the lock cannot be acquired.
+      #
+      # @return [Boolean] true if the pause succeeded, false if the lock is held
       # @example
-      #   DRC.pause_all #=> true
+      #   if DRC.pause_all
+      #     # ... do something ...
+      #     DRC.unpause_all
+      #   end
+      # @see #unpause_all
+      # @see #smart_pause_all
       def pause_all
         return false unless $pause_all_lock.try_lock
 
@@ -1467,14 +1597,20 @@ module Lich
         true
       end
 
-      # Unpauses all scripts that were paused by the matching pause_all call.
-      # Only works if the current thread owns the pause_all lock.
+      # Resumes all scripts paused by pause_all.
       #
-      # @return [Boolean] true if successful, false if the lock is not held
-      # @note Releases the $pause_all_lock
-      # @see #pause_all
+      # Checks $pause_all_lock ownership. Unpauses all scripts that are paused
+      # and not in @pause_all_no_unpause (those that were paused before pause_all
+      # was called). Clears the list and releases the lock. Returns false if the
+      # lock is not owned.
+      #
+      # @return [Boolean] true if unpause succeeded, false if lock is not owned
       # @example
-      #   DRC.unpause_all #=> true
+      #   DRC.pause_all
+      #   # ...
+      #   DRC.unpause_all
+      # @see #pause_all
+      # @see #safe_unpause_list
       def unpause_all
         return false unless $pause_all_lock.owned?
 
@@ -1490,13 +1626,18 @@ module Lich
         true
       end
 
-      # Pauses all running scripts except those already paused and the current script.
-      # Logs which scripts were paused and why (to run current script).
-      # Unlike pause_all, does not use a lock or message during unpause.
+      # Pauses all running scripts except the current one and logs them.
       #
-      # @return [Array<String>] list of script names that were paused
+      # Unlike pause_all, does not use a lock. Returns the list of paused script
+      # names for later restoration with unpause_all_list.
+      #
+      # @return [Array<String>] names of scripts that were paused
       # @example
-      #   paused = DRC.smart_pause_all #=> ["heal", "buff"]
+      #   paused = DRC.smart_pause_all
+      #   # ...
+      #   DRC.unpause_all_list(paused)
+      # @see #unpause_all_list
+      # @see #safe_pause_list
       def smart_pause_all
         paused_script_list = []
         Script.running.find_all { |s| !s.paused? && !s.no_pause_all && s.name != Script.self.name }.each do |s|
@@ -1507,13 +1648,20 @@ module Lich
         return paused_script_list
       end
 
-      # Unpauses a specific list of scripts by name.
-      # Logs completion regardless of whether the list is empty.
+      # Resumes scripts by name and logs completion.
       #
-      # @param scripts_to_unpause [Array<String>] list of script names to unpause
+      # Sends a plain message indicating that the current script has finished.
+      # If the list is non-empty, also unpauses every script in the list whose
+      # name appears in Script.running (excluding those with no_pause_all set or
+      # that are already unpaused).
+      #
+      # @param scripts_to_unpause [Array<String>] script names to unpause
       # @return [void]
       # @example
-      #   DRC.unpause_all_list(['heal', 'buff'])
+      #   paused = DRC.smart_pause_all
+      #   DRC.unpause_all_list(paused)
+      # @see #smart_pause_all
+      # @see #safe_unpause_list
       def unpause_all_list(scripts_to_unpause)
         if scripts_to_unpause.empty?
           Lich::Messaging.msg("plain", "DRC: #{Script.self.name} has finished.")
@@ -1523,18 +1671,26 @@ module Lich
         end
       end
 
-      # Pauses all running scripts except those already paused and the current script,
-      # using a shared mutex lock that guards against deadlock during pause.
-      # Returns false if the lock is already held. Makes the lock holder immune to
-      # pause for as long as it holds the lock, so a paused script does not strand
-      # a peer waiting on try_lock.
+      # Safely pauses all running scripts and acquires a lock to prevent deadlock.
       #
-      # @return [Array<Script>, false] array of paused Script objects (not names),
-      #   or false if unable to acquire the lock
-      # @note Must be paired with safe_unpause_list to release the lock
-      # @see #safe_unpause_list
+      # Attempts to acquire $safe_pause_lock. On success, sets the current script's
+      # ignore_pause flag to prevent deadlock (saves the prior value to restore later),
+      # captures the exact Script objects to pause (not just names), pauses all
+      # others except the current script, and returns the list of paused objects.
+      # Returns false if the lock cannot be acquired.
+      #
+      # The lock holder is immune to pause for the duration, preventing a scenario
+      # where a paused lock-holder never releases the lock.
+      #
+      # @return [Array<Script>, Boolean] paused Script objects if successful, false otherwise
       # @example
-      #   paused = DRC.safe_pause_list #=> [<Script>, <Script>]
+      #   if paused = DRC.safe_pause_list
+      #     # ...
+      #     DRC.safe_unpause_list(paused)
+      #   end
+      # @see #safe_unpause_list
+      # @see #pause_all
+      # @api private
       def safe_pause_list
         return false unless $safe_pause_lock.try_lock
 
@@ -1567,18 +1723,22 @@ module Lich
         return paused_scripts
       end
 
-      # Unpauses exactly the Script objects that were paused by the matching safe_pause_list call.
-      # Only works if the current thread owns the $safe_pause_lock.
-      # Restores the lock holder's pre-lock pause immunity and releases the lock.
+      # Resumes scripts paused by safe_pause_list and releases the lock.
       #
-      # @param paused_scripts [Array<Script>] the exact Script objects returned by safe_pause_list
-      # @return [false] always false (or logs completion)
-      # @note Releases the $safe_pause_lock
-      # @see #safe_pause_list
+      # Sends plain messages for completion. Unpauses exactly the Script objects
+      # passed in (not by name), regardless of changes to Script.running. Skips any
+      # already-unpaused objects. Restores the lock holder's prior ignore_pause flag
+      # and releases $safe_pause_lock.
+      #
+      # Returns false if the lock is not owned.
+      #
+      # @param paused_scripts [Array<Script>] Script objects from safe_pause_list
+      # @return [Boolean] true if unpause succeeded, false if lock is not owned
       # @example
       #   paused = DRC.safe_pause_list
-      #   # ... do work ...
       #   DRC.safe_unpause_list(paused)
+      # @see #safe_pause_list
+      # @api private
       def safe_unpause_list(paused_scripts)
         return false unless $safe_pause_lock.owned?
 
@@ -1600,15 +1760,19 @@ module Lich
         $safe_pause_lock.unlock
       end
 
-      # Sets the character's defensive stance based on the skill and guild.
-      # Calculates stance points based on Defending skill rank and guild divisor,
-      # then distributes the points across evasion, parry, and shield as requested.
+      # Sets the character's combat stance distribution.
       #
-      # @param skill [String] the skill to prioritize: 'evasion', 'parry', 'shield'
-      # @return [String] the matched response from the STANCE SET command
+      # Calculates stance points based on guild and Defending rank. The divisor
+      # varies by guild: Paladin 50, Barbarian/Ranger/Trader/Commoner 60, others 70.
+      # Base points are 80 + (Defending rank / divisor); secondary and tertiary are
+      # capped at 100 each, with excess flowing to tertiary. Issues STANCE SET
+      # with the calculated distribution.
+      #
+      # @param skill [String] the skill to maximize ('evasion', 'parry', or 'shield')
+      # @return [String] the matched response from STANCE SET
       # @example
-      #   DRC.set_stance('parry') #=> "Setting your stance..."
-      #   DRC.set_stance('evasion') #=> "Setting your stance..."
+      #   DRC.set_stance('parry')
+      # @api private
       def set_stance(skill)
         div = if DRStats.guild == 'Paladin'
                 50

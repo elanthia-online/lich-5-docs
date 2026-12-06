@@ -2,7 +2,9 @@
 
 require_relative 'map_base'
 
+# Namespace for the Lich scripting engine and its subsystems.
 module Lich
+  # Namespace for game-agnostic Lich facilities shared by GemStone and DragonRealms.
   module Common
     # DragonRealms-specific Map implementation
     # Inherits shared functionality from MapBase
@@ -38,28 +40,34 @@ module Lich
       # @return [TagList] mutation-aware list of this room's tags
       attr_reader :tags
 
-      # Constructs a Map (room) and registers it in the global room list.
+      # Constructs and registers a room for the DragonRealms map.
       #
-      # @param id [Integer] unique room identifier
-      # @param title [String] the room's name
-      # @param description [String] the room's full text description
-      # @param paths [String] the "Obvious exits" line
-      # @param uid [Array<Integer>] UIDs reported by the game for this room; defaults to []
-      # @param location [String, nil] geographical location or zone name
-      # @param climate [String, nil] climate tag
-      # @param terrain [String, nil] terrain tag
-      # @param wayto [Hash] exit name to room id mappings
-      # @param timeto [Hash] exit name to traversal time mappings
-      # @param image [String, nil] image identifier
-      # @param image_coords [String, nil] image coordinate data
-      # @param tags [Array<String>] metadata tags for disambiguation
-      # @param check_location [String, nil] location validation criteria
-      # @param unique_loot [Array, nil] loot table entries unique to this room
-      # @param genie_id [String, nil] GenieSys node identifier
-      # @param genie_zone [String, nil] GenieSys zone identifier
-      # @param genie_pos [String, nil] GenieSys position coordinates
+      # The room is immediately added to the backing list at its id. Silently
+      # handles sparse indices: calling with any integer id will grow the backing
+      # array as needed. All array-valued attributes (uid, title, description, paths,
+      # tags) are mutable and tracked for concurrent access.
+      #
+      # @param id [Integer] the room id
+      # @param title [String, Array<String>] the room title, or titles if the room goes
+      #   by multiple names
+      # @param description [String, Array<String>] full room description, or variant descriptions
+      # @param paths [String, Array<String>] "Obvious exits" line, or multiple exit variants
+      # @param uid [Array<Integer>] nav UIDs this room has carried; 0 is not a UID and is
+      #   filtered out
+      # @param location [String, nil] the region or location code (e.g., "rm1234")
+      # @param climate [String, nil] the climate of the room
+      # @param terrain [String, nil] the terrain type
+      # @param wayto [Hash] mapping of room ids (as strings) to the commands to reach them
+      # @param timeto [Hash] mapping of room ids (as strings) to estimated travel time
+      # @param image [String, nil] the image identifier for the room
+      # @param image_coords [String, nil] coordinates on a larger map image
+      # @param tags [Array<String>] freeform tags attached to the room (mutable via {#tags})
+      # @param check_location [String, nil] an override location for land-ownership checks
+      # @param unique_loot [String, nil] loot tracking identifier
+      # @param genie_id [String, nil] external reference id for Genie pathfinding
+      # @param genie_zone [String, nil] external reference zone id for Genie pathfinding
+      # @param genie_pos [String, nil] external reference position for Genie pathfinding
       # @return [void]
-      # @note When @@loaded is true, invalidates the tag index to keep it current
       def initialize(id, title, description, paths, uid = [], location = nil,
                      climate = nil, terrain = nil, wayto = {}, timeto = {},
                      image = nil, image_coords = nil, tags = [], check_location = nil,
@@ -90,18 +98,17 @@ module Lich
         self.class.reset_tag_index if @@loaded
       end
 
-      # Returns a human-readable representation of this room.
+      # Returns a human-readable summary of the room: id, latest UID, title, description, and exits.
       #
-      # Shows the room id, latest UID, title, description, and exits.
-      #
-      # @return [String] formatted as "#<id> (<uid>):\n<title>\n<description>\n<exits>"
+      # @return [String] formatted as "#<id> (<uid>):\n<title>\n<description>\n<paths>"
       def to_s
         "##{@id} (#{@uid[-1]}):\n#{@title[-1]}\n#{@description[-1]}\n#{@paths[-1]}"
       end
 
-      # Exports GenieSys fields for JSON serialization.
+      # Returns the Genie-specific room fields for JSON serialization.
       #
-      # @return [Hash] hash with :genie_id, :genie_zone, :genie_pos keys
+      # @return [Hash] a hash with keys :genie_id, :genie_zone, :genie_pos and their current values
+      # @api private
       def json_extra_fields
         { genie_id: @genie_id, genie_zone: @genie_zone, genie_pos: @genie_pos }
       end
@@ -122,33 +129,42 @@ module Lich
           @@current_room_id = id
         end
 
-        # Returns the room id of the room the character was in before the current one.
+        # Returns the room id the character occupied before the live room.
         #
-        # @return [Integer] the previous room id, or -1 if unset
+        # This is a class-level accessor for the @@previous_room_id state variable, used
+        # for disambiguation when multiple rooms match the live text identically. Defaults
+        # to -1 (no prior room).
+        #
+        # @return [Integer] the previous room id, or -1 if no room has been recorded
+        # @api private
         def previous_room_id
           @@previous_room_id
         end
 
-        # Sets the room id of the room the character was in before the current one.
+        # Sets the room id of the character's prior location.
         #
-        # @param id [Integer] the previous room id
-        # @return [Integer] the value set
+        # @param id [Integer] the room id to record as the previous room
+        # @return [Integer] the value assigned
+        # @api private
         def previous_room_id=(id)
           @@previous_room_id = id
         end
 
-        # Checks whether the map has been loaded from the data source.
+        # Returns true if the map has been fully loaded from storage.
         #
-        # @return [Boolean] true if map data has been loaded, false otherwise
+        # @return [Boolean] true if the map is loaded, false otherwise
+        # @api private
         def loaded?
           @@loaded
         end
 
-        # Returns the array of all loaded Map (Room) objects, indexed by room id.
+        # Returns the backing array of all rooms in the map.
         #
-        # Triggers a map load if not yet loaded.
+        # Triggers a load from storage if the map has not yet been loaded. This is the
+        # primary entry point for read access; write access goes through {.list=}.
         #
-        # @return [Array<Map, nil>] the global room list; may contain nil entries for sparse ids
+        # @return [Array<Map, nil>] the room list (may contain nil gaps for sparse indices)
+        # @api private
         def list
           self.load unless @@loaded
           @@list
@@ -160,26 +176,25 @@ module Lich
           @@list
         end
 
-        # Replaces the entire room list and normalizes tag structures.
+        # Replaces the entire backing array and normalizes all TagList instances.
         #
-        # @param value [Array<Map>] the new list of rooms
-        # @return [Array<Map>] the value set
+        # @param value [Array<Map, nil>] the new room array
+        # @return [Array<Map, nil>] the value assigned
         # @api private
         def list=(value)
           @@list = value
           normalize_tag_lists(value)
         end
 
-        # Returns the UID-to-room-id index.
+        # Returns the UID-to-room-ids mapping, populated on-demand by {.load_uids}.
         #
-        # Maps each UID to an array of room ids that carry it.
-        #
-        # @return [Hash{Integer => Array<Integer>}] the uid index
+        # @return [Hash] a hash mapping UID integers to arrays of room ids that carry them
+        # @api private
         def uids
           @@uids
         end
 
-        # Clears the tag search index so the next tag query rebuilds it.
+        # Clears the tag index cache, forcing a full rebuild on the next tag query.
         #
         # @return [void]
         # @api private
@@ -187,7 +202,7 @@ module Lich
           reset_tag_index
         end
 
-        # Marks the map as fully loaded.
+        # Marks the map as fully loaded from storage.
         #
         # @return [void]
         # @api private
@@ -195,31 +210,37 @@ module Lich
           @@loaded = true
         end
 
-        # Executes a block while holding the load mutex.
+        # Synchronizes access to the map load process with a mutex.
         #
-        # Prevents concurrent map loads.
+        # Acquires the load mutex, executes the given block, then releases the mutex.
+        # Used to ensure only one thread loads the map at a time.
         #
-        # @yield the block to execute within the lock
-        # @return [Object] the block's return value
+        # @return [Object] the return value of the block
         # @api private
         def synchronize_load(&block)
           @@load_mutex.synchronize(&block)
         end
       end
 
-      # Finds a room by its GenieSys zone and node identifiers.
+      # Finds a room by its external Genie pathfinding reference identifiers.
       #
-      # @param zone_id [String, Integer] the GenieSys zone id
-      # @param node_id [String, Integer] the GenieSys node id
-      # @return [Map, nil] the matching room, or nil if not found
+      # Loads the map if not yet loaded, then searches for a room storing both the
+      # given zone_id and node_id. Coerces both parameters to strings for comparison.
+      #
+      # @param zone_id [String, Integer] the Genie zone identifier
+      # @param node_id [String, Integer] the Genie node identifier
+      # @return [Map, nil] the first room matching both ids, or nil if not found
+      # @api private
       def self.by_genie_ref(zone_id, node_id)
         self.load unless @@loaded
         @@list.find { |r| r&.genie_zone == zone_id.to_s && r&.genie_id == node_id.to_s }
       end
 
-      # Returns the room the character was in before the current one.
+      # Returns the room object the character was in before the live room.
       #
-      # @return [Map, nil] the previous room, or nil if unset or out of range
+      # @return [Map, nil] the room at {.previous_room_id}, or nil if the previous
+      #   id is invalid or no room has been recorded
+      # @api private
       def self.previous
         @@list[@@previous_room_id]
       end
@@ -268,14 +289,17 @@ module Lich
         end
       end
 
-      # Resolves and returns the room the character is currently in.
+      # Resolves and returns the room the character is currently standing in.
       #
-      # When a script is running, uses strict text matching (title, description, exits)
-      # and retries until the live room_count stabilizes. When no script is running,
-      # uses fuzzy matching that honors peer-disambiguation tags. Falls back to title/description/exits
-      # matching when a UID is not available.
+      # This is the primary entry point for room resolution. It loads the map if needed,
+      # then attempts to match the live room using cached state if available. When no
+      # cache hit, it tries UID lookup first (most reliable), then text matching
+      # (by title/description/exits). The search may retry internally if the room count
+      # changes during text matching. If no room can be resolved, falls through to
+      # {match_no_uid} to attempt text-only matching and potentially mint a new room.
       #
-      # @return [Map, nil] the current room, or nil if unresolvable
+      # @return [Map, nil] the current room, or nil if it cannot be resolved
+      # @see #match_current, #match_fuzzy, #match_no_uid
       def self.current
         self.load unless @@loaded
         if Script.current
@@ -283,13 +307,48 @@ module Lich
         elsif XMLData.room_count == @@fuzzy_room_count && !@@current_room_id.nil?
           return @@list[@@current_room_id]
         end
-        ids = XMLData.room_id.zero? ? [] : ids_from_uid(XMLData.room_id)
-        return set_current(ids[0]) if ids.size == 1
+        loop do
+          count = XMLData.room_count
+          ids = XMLData.room_id.zero? ? [] : ids_from_uid(XMLData.room_id)
+          if ids.size == 1
+            id = uid_room_unless_retitled(ids[0], count)
+            # nil: the room changed during the text match; read its UID again.
+            next if id.nil?
 
-        if ids.size > 1 && !@@current_room_id.nil? && (id = match_multi_ids(ids))
-          return set_current(id)
+            return set_current(id)
+          end
+
+          if ids.size > 1 && !@@current_room_id.nil? && (id = match_multi_ids(ids))
+            return set_current(id)
+          end
+          return match_no_uid
         end
-        match_no_uid
+      end
+
+      # The room the live UID names, unless the live title is not one of its
+      # titles and the live text (see {match_current}, {match_fuzzy}) places the
+      # character in another room. Instanced rooms such as private forges take
+      # their UIDs from a pool several towns share, so the map can hold the
+      # live UID on another town's copy of the room. Only a room storing no
+      # UID can be placed this way: the live UID vetoes any other. When the
+      # text places the character nowhere, the UID room stands.
+      #
+      # The text matchers retry against any room that arrives while they run.
+      # The UID was read for the room before it, so neither the UID room nor a
+      # text match vetted against that UID can stand for the new room.
+      #
+      # @param id [Integer] the one room storing the live UID
+      # @param count [Integer] the room count when the UID was read
+      # @return [Integer, nil] the room id to make current; +nil+ when the room
+      #   count moved past +count+ during the text match
+      def self.uid_room_unless_retitled(id, count)
+        room = @@list[id]
+        return id if room.nil? || Array(room.title).include?(XMLData.room_title)
+
+        text_id = (script = Script.current) ? match_current(script) : match_fuzzy
+        return nil unless XMLData.room_count == count
+
+        text_id || id
       end
 
       # Pattern for the live exits line when fog hides the exits. The exits
@@ -604,18 +663,20 @@ module Lich
         end
       end
 
-      # Resolves the current room or creates and registers a new one if needed.
+      # Resolves the current room, or creates and registers a new one if needed.
       #
-      # Requires a running script. Loads the map if not yet loaded. Returns the
-      # current room by id if already resolved. Appends any new live UID to an
-      # existing room's uid list. Creates a new room when the live text matches no
-      # existing room or multiple candidates cannot be disambiguated. Skips creation
-      # if the live display is incomplete (no UID, pitch-dark description, no exits).
+      # Returns nil if no script is running. Otherwise resolves the live room (see {.current}).
+      # If resolved, records any new UID the game is showing and returns that room. If
+      # unresolved, checks for a blank/incomplete room frame (no UID, pitch-dark, no exits)
+      # and skips it to avoid creating orphan stubs. As a final fallback, creates a new
+      # room from the live display, assigned a free id, and registers it in the map.
       #
-      # @return [Integer, nil] the room id of the resolved or new room; nil if
-      #   incomplete display, no running script, or creation was skipped
-      # @note Mutates the current room's uid list and the global UID index
-      # @raise [RuntimeError] if no script is running
+      # @return [Map, nil] the current or newly minted room, or nil if skipped due to
+      #   a blank frame and no prior room exists
+      # @example
+      #   # Resolve the live room, creating it if necessary
+      #   room = Map.current_or_new
+      # @api private
       def self.current_or_new
         return nil unless Script.current
 
@@ -676,10 +737,12 @@ module Lich
         set_current(id)
       end
 
-      # Rebuilds the UID-to-room-id index from the loaded room list.
+      # Rebuilds the UID-to-room-ids index from the current room list.
       #
-      # Loads the map if not yet loaded. Iterates all rooms and populates @@uids
-      # so that each UID maps to the array of room ids carrying it.
+      # Loads the map if not yet loaded, clears the existing @@uids index, then scans
+      # every room, collecting the UIDs it carries into a hash mapping each UID to the
+      # array of rooms that have it. Skips nil gaps without relying on Lich's NilClass
+      # patch. The index is used by {.ids_from_uid} for UID-based room lookups.
       #
       # @return [void]
       # @api private
@@ -699,19 +762,26 @@ module Lich
         end
       end
 
-      # Looks up room ids by a game-reported UID.
+      # Looks up the room ids that carry a given UID.
       #
-      # @param n [Integer] the UID to search for
-      # @return [Array<Integer>] the room ids carrying this UID, or [] if the UID is not found or is zero
+      # Returns the array of room ids from the UID index, or an empty array if the
+      # UID is not in the index or is 0 (which is not a valid UID, only a placeholder).
+      #
+      # @param n [Integer] the UID to look up
+      # @return [Array<Integer>] the room ids carrying this UID, or [] if not found
+      # @api private
       def self.ids_from_uid(n)
         @@uids[n].nil? || n.zero? ? [] : @@uids[n]
       end
 
-      # Clears all loaded rooms, tags, and resolutions; marks the map as unloaded.
+      # Clears all rooms from the map and resets internal state.
       #
-      # Thread-safe. Triggers garbage collection after clearing.
+      # Acquires the load mutex, empties the room list, clears the tag cache, resets
+      # room resolution records, marks the map as unloaded, and triggers garbage
+      # collection. Used to reload the map from storage or reset for a new session.
       #
-      # @return [Boolean] true on completion
+      # @return [Boolean] true (always succeeds)
+      # @api private
       def self.clear
         @@load_mutex.synchronize do
           @@list.clear
@@ -738,9 +808,9 @@ module Lich
       end
     end
 
-    # Alias for Map, used for compatibility and readability.
+    # Alias for {Map} used in legacy code.
     #
-    # All Map methods and attributes are available.
+    # @deprecated Use {Map} directly instead.
     class Room < Map
     end
   end

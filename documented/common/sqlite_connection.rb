@@ -1,19 +1,42 @@
 # frozen_string_literal: true
 
-# SQLite connection helpers for lich.db3. Loaded by lib/lich.rb before sqlite3
-# and sequel are required, so nothing here touches SQLite3 or Sequel at load
-# time.
+# SQLite connection helpers for lich.db3 and infomon.db (Lich::Gemstone::Infomon
+# opens infomon.db with Lich.open_sequel_sqlite). Loaded by lib/lich.rb before
+# sqlite3 and sequel are required, so nothing here touches SQLite3 or Sequel at
+# load time.
 
 require 'monitor'
 
-# Namespace for Lich scripting engine functions and SQLite connection management.
+# Lich 5 scripting engine for GemStone IV and DragonRealms.
 module Lich
-  # Default timeout in milliseconds for SQLite lock waits.
+  # Default busy timeout in milliseconds for SQLite connections opened through
+  # core database helpers (Lich.db, Lich.open_sqlite_db, Lich.open_sequel_sqlite,
+  # Settings adapter, and session summary adapter).
+  #
+  # This can be overridden by assigning to Lich::DEFAULT_SQLITE_BUSY_TIMEOUT_MS
+  # before this module loads.
+  #
   # @return [Integer]
   DEFAULT_SQLITE_BUSY_TIMEOUT_MS = 5000 unless const_defined?(:DEFAULT_SQLITE_BUSY_TIMEOUT_MS)
 
-  # Returns the timeout in milliseconds for SQLite lock waits.
-  # @return [Integer] milliseconds to wait before timing out a lock acquisition
+  # Busy timeout, in milliseconds, for SQLite connections opened through the
+  # core database helpers.
+  #
+  # The timeout is connection-local: it is applied when Lich opens a
+  # connection, is not persisted in lich.db3, and does not affect SQLite
+  # handles a script opens itself. Covered open paths: Lich.db,
+  # Lich.open_sqlite_db, Lich.open_sequel_sqlite, the Settings lich.db3
+  # Sequel adapter, and the session summary adapter's fallback connections.
+  #
+  # Deliberate exception: the Settings adapter's data_version connection
+  # (DatabaseAdapter#open_version_connection) uses a busy timeout of 0. It
+  # only reads PRAGMA data_version to tell whether another connection has
+  # committed, and SQLite's busy wait keeps Ruby's GVL, so waiting there would
+  # stall every thread while another process holds the lock. With 0 the read
+  # fails at once and Settings keeps its cached row until the version can be
+  # read again.
+  #
+  # @return [Integer] busy timeout in milliseconds
   def Lich.sqlite_busy_timeout_ms
     DEFAULT_SQLITE_BUSY_TIMEOUT_MS
   end
@@ -30,9 +53,19 @@ module Lich
     SQLiteBusyWait.install(db, sqlite_busy_timeout_ms.to_i, shared: true)
   end
 
-  # Opens a raw SQLite3::Database connection with Lich's busy handler installed.
-  # @param path [String] file path to the SQLite database
-  # @return [SQLite3::Database] the opened and configured connection
+  # Opens a SQLite3 database file and configures it with the busy handler.
+  #
+  # Returns a SQLite3::Database ready for use; the connection is marked for the
+  # busy handler (SQLiteBusyWait::Connection) so statements on it defer interrupts
+  # during lock waits. The busy timeout is Lich.sqlite_busy_timeout_ms.
+  #
+  # This is the standard way to open a custom SQLite database from a script.
+  # See Lich.open_sequel_sqlite if Sequel is needed.
+  #
+  # @param path [String] path to the SQLite database file
+  # @return [SQLite3::Database] configured database connection
+  # @see Lich.configure_sqlite_connection
+  # @see SQLiteBusyWait
   def Lich.open_sqlite_db(path)
     configure_sqlite_connection(SQLite3::Database.new(path))
   end
@@ -71,7 +104,8 @@ module Lich
     SQLITE_POOL_TIMEOUT_BUSY_TIMEOUTS * sqlite_busy_timeout_ms.to_i / 1000.0
   end
 
-  # Opens lich.db3 through Sequel. Sequel's pool hands each thread its own
+  # Opens lich.db3, and infomon.db (lib/gemstone/infomon.rb), through Sequel.
+  # Pool or pragma changes here apply to both files. Sequel's pool hands each thread its own
   # connection, and every connection it creates gets a busy handler that waits
   # with Ruby's sleep (see SQLiteBusyWait). `timeout:` is the C busy timeout
   # Sequel sets first; it stays in force if the Ruby handler can't be installed.
@@ -89,7 +123,8 @@ module Lich
 
   # Lock waits that let the rest of the process keep running.
   #
-  # sqlite3's busy_timeout waits inside C with the GVL held. If the lock holder
+  # sqlite3's busy_timeout waits inside C with the GVL held (except on Windows,
+  # where its sleeps release the GVL; see shared connections below). If the lock holder
   # is another thread of this process that still has Ruby code to run before it
   # commits, it can't run, and the waiter fails when the timeout expires. A
   # waiting thread also freezes every other thread (game I/O included) while
@@ -124,7 +159,9 @@ module Lich
   # scope it was meant for (a Timeout::ExitException after its Timeout block
   # has returned), and a killed script's write can land after the writes its
   # cleanup makes once the kill returns. With the C busy timeout none of this
-  # could happen, because nothing else ran until the wait ended.
+  # could happen, because nothing else ran until the wait ended (except on
+  # Windows, where the C busy timeout's sleeps release the GVL and can deliver
+  # interrupts too; see shared connections below).
   #
   # Two exceptions keep waiting until the lock frees or the busy timeout
   # expires, and deliver the interrupt afterwards:
@@ -151,11 +188,26 @@ module Lich
   # the same connection mutex with the GVL held. Shared connections are
   # therefore serialized; see SQLiteBusyWait::SerializedDatabase.
   #
+  # On Windows that hazard does not need the Ruby handler. The precompiled
+  # sqlite3 gem imports Sleep() from Ruby's DLL, which exports it as
+  # rb_w32_Sleep, and that sleeps with the GVL released. So every sleep SQLite
+  # takes inside a call releases the GVL while SQLite holds the connection's
+  # mutex: the C busy timeout's waits, and winLock's retries of a lock that
+  # another process holds, which happen even with no busy timeout at all.
+  # Any SQLite3::Database that more than one thread can call must be
+  # serialized, whatever its busy timeout, or a lock held by another Lich
+  # process can freeze this one for good (#2254).
+  #
   # Deferring interrupts moves where a Thread#kill lands inside
   # Sequel::Database#transaction to the end of BEGIN or COMMIT; see
   # SQLiteBusyWait::Transactions.
   module SQLiteBusyWait
-    # Interval in seconds between busy handler poll checks for interrupts.
+    # Interval in seconds for polling the busy handler.
+    #
+    # When a lock wait is in progress, the busy handler wakes at this interval to
+    # check for pending interrupts, allowing a lock wait to be interrupted without
+    # waiting for the full timeout to expire.
+    #
     # @return [Float]
     POLL_INTERVAL_S = 0.001 unless const_defined?(:POLL_INTERVAL_S)
 
@@ -166,9 +218,14 @@ module Lich
     # after a fork, before any other thread can see it. Statement#prepare runs
     # under SerializedDatabase's Monitor from Statement#initialize.
     UNSERIALIZED_DATABASE_METHODS = %i[closed? complete? interrupt open16 open_v2 discard].freeze unless const_defined?(:UNSERIALIZED_DATABASE_METHODS)
-    # SQLite3::Statement C methods that do not acquire the connection mutex and need no Monitor serialization.
+    # Statement methods that do not take SQLite's connection mutex and are not
+    # wrapped with Monitor synchronization on a SerializedStatement.
+    #
+    # - closed?: query state, doesn't lock
+    # - prepare: runs under SerializedDatabase's Monitor from Statement#initialize
+    #
     # @return [Array<Symbol>]
-    # @see UNSERIALIZED_DATABASE_METHODS
+    # @api private
     UNSERIALIZED_STATEMENT_METHODS = %i[closed? prepare].freeze unless const_defined?(:UNSERIALIZED_STATEMENT_METHODS)
 
     # Extended onto each connection that has the Ruby busy handler; marks it
@@ -212,8 +269,14 @@ module Lich
     # sqlite3 gem that is loaded, so a C method added by a later gem version
     # is serialized too.
     module SerializedDatabase
-      # Initializes a shared connection with a re-entrant Monitor for thread-safe serialization.
+      # Initializes the Monitor when this module is extended onto a shared connection.
+      #
+      # Every sqlite3 C method call on the connection and its statements will be
+      # synchronized through this Monitor, ensuring only one thread at a time is
+      # inside SQLite.
+      #
       # @param conn [SQLite3::Database] the shared connection being extended
+      # @return [void]
       # @api private
       def self.extended(conn)
         conn.instance_variable_set(:@lich_monitor, Monitor.new)
@@ -228,11 +291,21 @@ module Lich
     # Prepended to SQLite3::Statement. Only statements on marked connections
     # change behaviour.
     module Statement
-      # Prepares a statement with interrupts deferred and registers it for tracking.
-      # If the connection is a SerializedDatabase, preparation runs under its Monitor. Only connections
-      # marked with the Connection module go through this wrapper; unmarked connections skip it.
-      # @param db [SQLite3::Database] the connection to prepare the statement on
-      # @param args [Array] arguments passed to the wrapped initialize method
+      # Prepares a statement on the connection with interrupt deferral and statement
+      # tracking.
+      #
+      # If the connection is not marked with SQLiteBusyWait::Connection, delegates to
+      # the parent initialize without change. Otherwise prepares the statement with
+      # interrupts deferred (SQLiteBusyWait.wait_uninterrupted), registers the
+      # statement with the connection so garbage collection does not finalize it
+      # prematurely, and if the connection is shared (SerializedDatabase) extends the
+      # statement with SerializedStatement and stores its Monitor. Closes the
+      # statement if an interrupt is delivered during prepare and execution never
+      # returns to the caller.
+      #
+      # @param db [SQLite3::Database] the connection
+      # @param args [Array] arguments passed to the parent initialize
+      # @return [void]
       # @api private
       def initialize(db, *args)
         unless db.is_a?(Connection)
@@ -248,9 +321,15 @@ module Lich
         end
       end
 
-      # Steps the statement with interrupts deferred to prevent GVL deadlock during lock waits.
-      # Only statements on connections marked with the Connection module defer interrupts; others pass through unchanged.
-      # @return [void]
+      # Steps the statement with interrupt deferral on a connection with the busy
+      # handler.
+      #
+      # Returns the parent step without change if the connection is not marked with
+      # SQLiteBusyWait::Connection. Otherwise steps with interrupts deferred
+      # (SQLiteBusyWait.wait_uninterrupted), allowing lock waits to be interrupted
+      # without leaving the connection mutex locked.
+      #
+      # @return [void, Array] the parent return value
       # @api private
       def step
         return super unless @connection.is_a?(Connection)
@@ -258,7 +337,13 @@ module Lich
         SQLiteBusyWait.wait_uninterrupted { super }
       end
 
-      # Closes the statement and removes it from its connection's open statement tracking.
+      # Closes the statement and unregisters it from its connection.
+      #
+      # Delegates to the parent close and then releases the statement from the
+      # connection's open statement tracking (if the connection is marked with
+      # SQLiteBusyWait::Connection), so garbage collection does not wait for a
+      # Monitor that is held.
+      #
       # @return [void]
       # @api private
       def close
@@ -324,13 +409,20 @@ module Lich
     # so GC can't finalize one mid-wait, and call #finish in an ensure.
     # #remaining and #pagecount only read counters.
     module Backup
-      # Initializes a SQLite backup, setting up busy wait handling for marked connections.
-      # Raises if the destination is a SerializedDatabase, since SQLite requires exclusive access to the destination until #finish.
-      # @param dstdb [SQLite3::Database] destination database
-      # @param dstname [String] destination database name (e.g., "main")
-      # @param srcdb [SQLite3::Database] source database
-      # @param srcname [String] source database name (e.g., "main")
-      # @raise [ArgumentError] if dstdb is a SerializedDatabase
+      # Initializes a backup with connection tracking and serialization.
+      #
+      # Raises ArgumentError if the destination is a shared connection
+      # (SerializedDatabase), because SQLite requires the destination to be
+      # exclusively held until finish. If either endpoint is marked with
+      # SQLiteBusyWait::Connection, marks the backup for interrupt deferral in step
+      # and finish. If the source is shared, stores its Monitor for synchronization.
+      #
+      # @param dstdb [SQLite3::Database] the destination database
+      # @param dstname [String] the destination database name (usually "main")
+      # @param srcdb [SQLite3::Database] the source database
+      # @param srcname [String] the source database name (usually "main")
+      # @return [void]
+      # @raise [ArgumentError] if dstdb is a shared connection
       # @api private
       def initialize(dstdb, dstname, srcdb, srcname)
         if dstdb.is_a?(SerializedDatabase)
@@ -346,10 +438,16 @@ module Lich
         synchronize_source { super }
       end
 
-      # Steps the backup, copying at most `pages` pages with interrupts deferred.
-      # If either the source or destination is marked with the Connection module, steps through busy wait handling.
-      # @param pages [Integer] maximum number of pages to copy in this step
-      # @return [void]
+      # Steps the backup with interrupt deferral and optional Monitor synchronization.
+      #
+      # Returns the parent step without change if neither endpoint is marked with
+      # SQLiteBusyWait::Connection. Otherwise steps with interrupts deferred and,
+      # if the source is a shared connection, synchronized through its Monitor. This
+      # allows lock waits during backup to be interrupted and prevents threads from
+      # blocking on the source connection's mutex with the GVL held.
+      #
+      # @param pages [Integer] number of pages to back up
+      # @return [Integer] the parent return value
       # @api private
       def step(pages)
         return super unless @lich_busy_wait
@@ -357,9 +455,16 @@ module Lich
         synchronize_source { SQLiteBusyWait.wait_uninterrupted { super } }
       end
 
-      # Finishes the backup with interrupts deferred if the source is a SerializedDatabase.
-      # Ensures the backup completes and releases all locks before delivering any queued interrupts.
-      # @return [void]
+      # Finishes the backup with Monitor synchronization if the source is shared.
+      #
+      # If the source is not a shared connection (SerializedDatabase), delegates to
+      # the parent finish without change. Otherwise acquires the source's Monitor
+      # with interrupts deferred (Thread.handle_interrupt) to prevent a Thread#kill
+      # from skipping sqlite3_backup_finish and leaving the destination locked. The
+      # kill is deferred until this call returns, which may take as long as the
+      # Monitor's holder (up to its busy timeout) if another thread holds it.
+      #
+      # @return [Integer] number of pages remaining to back up
       # @api private
       def finish
         return super unless @lich_monitor
@@ -427,7 +532,8 @@ module Lich
       end
     end
 
-    # Mutex protecting one-time setup of sqlite3 gem integration.
+    # Mutex protecting the one-time setup of sqlite3 introspection and prepending.
+    #
     # @return [Mutex]
     # @api private
     SETUP_LOCK = Mutex.new unless const_defined?(:SETUP_LOCK)
@@ -531,12 +637,18 @@ module Lich
       end
     end
 
-    # Defines Monitor-wrapped methods in a module for all C methods of a class except those in `skip`.
-    # Each wrapped method acquires the Monitor before calling the original C method, ensuring only one thread
-    # executes SQLite calls on a shared connection at a time.
-    # @param mod [Module] the module to define methods in (typically SerializedDatabase or SerializedStatement)
-    # @param klass [Class] the class to inspect for C methods (typically SQLite3::Database or SQLite3::Statement)
-    # @param skip [Array<Symbol>] method names to exclude from wrapping
+    # Wraps every public, protected, and private C method of a class (except those
+    # listed in skip) in a module so they run synchronized through a Monitor.
+    #
+    # The module is extended onto instances to intercept those methods and run them
+    # inside @lich_monitor.synchronize. Used to serialize all C methods on
+    # SQLite3::Database and SQLite3::Statement when extended onto a
+    # SerializedDatabase or SerializedStatement.
+    #
+    # @param mod [Module] the module to define wrapped methods in
+    # @param klass [Class] the class whose C methods are to be wrapped
+    # @param skip [Array<Symbol>] method names not to wrap
+    # @return [void]
     # @api private
     def self.serialize_c_methods(mod, klass, skip)
       (c_methods(klass) - skip).each do |name|

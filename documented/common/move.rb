@@ -2,17 +2,11 @@
 
 require_relative 'wait_response'
 
-# Namespace for the Lich 5 scripting engine.
-#
-# Lich 5 is a Ruby scripting runtime for text-based games GemStone IV and
-# DragonRealms. This module houses the core script execution, game I/O,
-# and scripting API.
+# Namespace for the Lich scripting engine, which provides Ruby scripting
+# capabilities for GemStone IV and DragonRealms text-based games.
 module Lich
-  # Namespace for common, game-agnostic scripting primitives.
-  #
-  # Contains movement, wait/sleep, target parsing, and other utilities that
-  # work across both GemStone IV and DragonRealms with minimal game-specific
-  # logic.
+  # Namespace for common scripting primitives and utilities shared across
+  # Lich scripts, including movement, item management, and game state queries.
   module Common
     # The movement primitive. Scripts call the top-level +move+ shim in
     # lib/global_defs.rb; the implementation is {Move.move} here, along with
@@ -299,7 +293,7 @@ module Lich
               # not pass." would read as :denied, the keep-the-exit cause)
               echo 'move: failed'
               finish.call(false, :map)
-            elsif line =~ /^[A-z\s-] is unable to follow you\.$|^An unseen force prevents you\.$|^Sorry, you aren't allowed to enter here\.|^That looks like someplace only performers should go\.|^As you climb, your grip gives way and you fall down|^The clerk stops you from entering the partition and says, "I'll need to see your ticket!"$|^The guard stops you, saying, "Only members of registered groups may enter the Meeting Hall\.  If you'd like to visit, ask a group officer for a guest pass\."$|^An? .*? reaches over and grasps [A-Z][a-z]+ by the neck preventing (?:him|her) from being dragged anywhere\.$|^You'll have to wait, [A-Z][a-z]+ .* locker|^As you move toward the gate, you carelessly bump into the guard|^You attempt to enter the back of the shop, but a clerk stops you.  "Your reputation precedes you!|you notice that thick beams are placed across the entry with a small sign that reads, "Abandoned\."$|appears to be closed, perhaps you should try again later\?$/
+            elsif line =~ /^[A-Za-z\s-]+ is unable to follow you\.$|^An unseen force prevents you\.$|^Sorry, you aren't allowed to enter here\.|^That looks like someplace only performers should go\.|^As you climb, your grip gives way and you fall down|^The clerk stops you from entering the partition and says, "I'll need to see your ticket!"$|^The guard stops you, saying, "Only members of registered groups may enter the Meeting Hall\.  If you'd like to visit, ask a group officer for a guest pass\."$|^An? .*? reaches over and grasps [A-Z][a-z]+ by the neck preventing (?:him|her) from being dragged anywhere\.$|^You'll have to wait, [A-Z][a-z]+ .* locker|^As you move toward the gate, you carelessly bump into the guard|^You attempt to enter the back of the shop, but a clerk stops you.  "Your reputation precedes you!|you notice that thick beams are placed across the entry with a small sign that reads, "Abandoned\."$|appears to be closed, perhaps you should try again later\?$/
               echo 'move: failed'
               # return nil instead of false to show the direction shouldn't be removed from the map database
               finish.call(nil)

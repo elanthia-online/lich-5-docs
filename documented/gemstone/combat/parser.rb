@@ -15,22 +15,30 @@ require_relative 'defs/spell_losses'
 require_relative 'defs/statuses'
 require_relative 'defs/ucs'
 
-# Root namespace for the Lich 5 scripting engine.
+# Namespace for the Lich scripting engine.
 module Lich
-  # Namespace for Gemstone IV and DragonRealms integration.
+  # Namespace for GemStone IV and DragonRealms scripting support.
   module Gemstone
-    # Namespace for combat event parsing and analysis.
+    # Namespace for combat event parsing and processing.
     module Combat
-      # Core parsing methods for combat events from the XML game feed.
-      #
-      # Extracts attacks, damage, outcomes, weapon states, and status effects from
-      # hunt log lines with performance-optimized pattern matching.
+      # Combat event parser - core methods for extracting attack targets, damage,
+      # flares, and other combat events from game XML feed lines. All pattern matching
+      # is performance-optimized with lazy loading and selective gating.
       module Parser
         # Target link pattern - extract creatures/players from XML
         TARGET_LINK_PATTERN = /<a exist="(?<id>[^"]+)" noun="(?<noun>[^"]+)">(?<name>[^<]+)<\/a>/i.freeze
         # A link whose closing tag lies beyond the captured text (see
         # extract_attacker_from_match)
         OPEN_LINK_TAIL_PATTERN = /<a exist="(?<id>[^"]+)" noun="(?<noun>[^"]+)">(?<name>[^<]+)\z/i.freeze
+
+        # Lowercase article + lowercase name, no link: a creature the feed did
+        # not link (Earthen Fury's eruption lines). Players are capitalized
+        # bare names, never this shape.
+        UNLINKED_CREATURE_PATTERN = /\A(?:an?|the|some) (?<name>[a-z][^<>]*?)(?:'s)?\z/.freeze
+
+        # Any XML tag (link, bold, preset). Stripping it leaves the text a
+        # pattern is matched against; nothing here is rendered as HTML.
+        TAG_PATTERN = /<[^>]+>/.freeze
 
         # Bold tag pattern - creatures are wrapped in bold tags
         # Non-greedy match to avoid spanning multiple creatures
@@ -116,7 +124,17 @@ module Lich
                 # them (real-feed replay, GSIV-Monstr 2025-09-30).
                 if target_info.nil? && match.names.include?('target') &&
                    !match[:target].to_s.strip.empty?
-                  result[:foreign_target] = true
+                  # A capture that reads as a creature but arrived WITHOUT a
+                  # link ("a triton brawler": lowercase article and name; the
+                  # game sends Earthen Fury's eruption lines this way) is not
+                  # a third party. Filing it foreign kept the whole spell off
+                  # the caster's ledger (#2415). Keep the printed name so the
+                  # processor can bind it to the room's creature.
+                  if (creature_name = unlinked_creature_name(match[:target]))
+                    result[:target_name] = creature_name
+                  else
+                    result[:foreign_target] = true
+                  end
                 end
                 # Third-person defs capture the attacker (a player link with
                 # a negative exist id, or a pushBold-wrapped creature link)
@@ -163,16 +181,15 @@ module Lich
           # is aimed at us by construction.
           SELF_IN_PATTERN = /\b(?:at|towards?|upon|around|near|on)\s+your?\b/i.freeze
 
-          # Tests whether a regex match captures an attack aimed at the player.
+          # True when a target capture or attack pattern refers to the player ("you",
+          # "your <bodypart>", or addressal like "at you"). Used to identify inbound
+          # attacks where the player is the target rather than a creature.
           #
-          # Handles two cases: (1) an explicit target capture matching "you"/"your",
-          # and (2) inbound-only defs with no target capture but an attacker capture
-          # and literal "you"/"your" in the pattern source itself.
-          #
-          # @param match [MatchData] the result of pattern matching an attack line
-          # @return [Boolean] true if the attack targets the player
-          # @see #parse_attack
-          # @api private
+          # @param match [MatchData] a Regexp match object from an attack pattern
+          # @return [Boolean] true if the target refers to the player
+          # @example
+          #   match = /(?<target>your left arm)/.match("strikes at your left arm")
+          #   Parser.self_target?(match) #=> true
           def self_target?(match)
             if match.names.include?('target')
               text = match[:target]
@@ -229,7 +246,7 @@ module Lich
 
           # Drop XML link/bold markup from a captured fragment
           def strip_links(text)
-            text.gsub(/<[^>]+>/, '')
+            text.gsub(TAG_PATTERN, '')
           end
 
           # A creature's display name from its link. The game sometimes puts
@@ -272,15 +289,10 @@ module Lich
             Definitions::Sequences.parse_start(line)
           end
 
-          # Detects the closing line of a multi-target action bracket.
+          # Parses a multi-target action end bracket (volley, spawned cast completion).
           #
-          # Matches lines that end sequences like mstrike volleys, spawned AoE casts,
-          # and other damage events that target multiple creatures across consecutive
-          # log lines.
-          #
-          # @param line [String] a line from the game feed (may contain XML markup)
-          # @return [Hash, nil] parsed sequence end event or nil if the line does not match
-          # @see #parse_sequence_start
+          # @param line [String] a game feed line
+          # @return [Hash, nil] sequence end event data, or nil if line does not match
           # @api private
           def parse_sequence_end(line)
             Definitions::Sequences.parse_end(line)
@@ -292,14 +304,11 @@ module Lich
             Definitions::Assaults.parse_start(line)
           end
 
-          # Detects the closing line of a single-target multi-round assault bracket.
+          # Parses a single-target multi-round assault end bracket (flurry, barrage,
+          # pummel, guardant thrusts, thrash completion).
           #
-          # Matches lines that end sustained attacks on one target: flurry, barrage,
-          # pummel, guardant thrusts, and thrash.
-          #
-          # @param line [String] a line from the game feed (may contain XML markup)
-          # @return [Hash, nil] parsed assault end event or nil if the line does not match
-          # @see #parse_assault_start
+          # @param line [String] a game feed line
+          # @return [Hash, nil] assault end event data, or nil if line does not match
           # @api private
           def parse_assault_end(line)
             Definitions::Assaults.parse_end(line)
@@ -314,17 +323,15 @@ module Lich
           # plain) rather than at a literal "<".
           SWING_WEAPON_PATTERN = /You(?: take aim and)? (?:swing|fire) (?:an? |your |some )?(?<weapon>[^<]+?) at (?=<|\S)/.freeze
 
-          # Extracts the weapon name from a swing line.
+          # Extracts the weapon name from a swing line, stripping XML tags but keeping
+          # the weapon text intact. Swing lines do not link the weapon directly (unlike
+          # flares), but may contain links in the target portion.
           #
-          # Parses "You swing a [weapon] at..." and "You take aim and fire..." lines
-          # to retrieve the weapon in plain text (XML links are stripped). Used to
-          # claim pre-swing flares by weapon name.
-          #
-          # @param line [String] a swing line from the game feed
-          # @return [String, nil] the weapon name, or nil if the line is not a swing
+          # @param line [String] a game feed line starting with "You swing..." or "You fire..."
+          # @return [String, nil] the weapon name (plain text), or nil if no weapon found
           # @example
-          #   parse_swing_weapon("You swing a sharp kelyn blade at a goblin") #=> "sharp kelyn blade"
-          # @api private
+          #   Parser.parse_swing_weapon("You swing a kelyn-edged slim short sword at <creature>") #=> "kelyn-edged slim short sword"
+          #   Parser.parse_swing_weapon("You take aim and fire a perfect <a>mithril mace</a> at <target>") #=> "perfect mithril mace"
           def parse_swing_weapon(line)
             SWING_WEAPON_PATTERN.match(line.gsub(%r{</?a\b[^>]*>}, ''))&.[](:weapon)
           end
@@ -418,17 +425,23 @@ module Lich
             nil
           end
 
-          # Extracts a creature target from an attack line by scanning for bolded links.
+          # @return [String, nil] the creature name an unlinked target capture
+          #   prints ("triton brawler"), or nil if it doesn't read as one
+          def unlinked_creature_name(target_text)
+            text = target_text.to_s
+            return nil if text.include?('<')
+
+            text.strip[UNLINKED_CREATURE_PATTERN, :name]
+          end
+
+          # Extracts the creature target from a line by finding a bolded creature link.
+          # Accepts only creatures wrapped in <pushBold/> tags; non-bolded links are
+          # ignored (equipment, objects, NPCs).
           #
-          # Only creatures wrapped in bold tags are accepted as valid targets; non-bolded
-          # links (equipment, items, or other non-combatants) are ignored. Returns nil if
-          # no bolded creature link is found or the link ID is invalid (zero or negative).
-          #
-          # @param line [String] a line from the game feed (may contain XML markup)
-          # @return [Hash, nil] a hash with :id (Integer), :noun (String), :name (String),
-          #   or nil if no valid bolded creature target exists
-          # @see #extract_creature_target
-          # @api private
+          # @param line [String] a game feed line
+          # @return [Hash, nil] a hash with keys :id (Integer), :noun (String), :name (String), or nil if no bolded creature found
+          # @example
+          #   Parser.extract_target_from_line("You strike <pushBold/><a exist=\"123\" noun=\"gigas\">a gigas berserker</a><popBold/>") #=> {id: 123, noun: "gigas", name: "a gigas berserker"}
           def extract_target_from_line(line)
             # ONLY accept bolded creatures as targets
             # Non-bolded links are equipment, objects, or other non-combatants

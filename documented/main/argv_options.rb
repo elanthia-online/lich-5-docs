@@ -24,17 +24,20 @@ module Lich
 
       # Parse ARGV and build @argv_options hash for backward compatibility
       module OptionParser
-        # Parses ARGV into an options hash for backward compatibility.
+        # Parses ARGV into a hash of options and builds @argv_options for backward compatibility.
         #
-        # Walks ARGV matching each argument against patterns for recognized CLI flags
-        # (--start-scripts, --host, --game, etc.). Early-exit operations (--install,
-        # --link-to-sge, --unlink-from-sal, etc.) print to stdout and call exit().
-        # SAL/Gse files and --dark-mode are handled by helper methods.
-        # Invalid --fe-version values are tracked and warned about after the loop.
+        # Processes ARGV case-insensitively, capturing options like --start-scripts, --host, --game,
+        # --bind-address, --frontend, --auth-provider, --game-transport, and special directives
+        # like --link-to-sge, --install, etc. Invalid --fe-version values are logged as a warning;
+        # valid values match [A-Za-z0-9._+-]{1,32} to prevent embedded newlines on the game socket.
+        # SAL/Gse files are located with Windows drive letter fallback and Wine prefix resolution.
         #
-        # @return [Hash] options hash with Symbol keys (e.g., :host, :game, :account);
-        #   early-exit operations do not return
-        # @note Mutates ARGV by calling handle_sal_file, which may delete entries
+        # @return [Hash] a hash of parsed options, mutated into @argv_options as a side effect;
+        #   keys include :start_scripts, :reconnect, :reconnect_delay, :host, :bind_address,
+        #   :hosts_file, :gui, :game, :auth_provider, :game_transport, :account, :password,
+        #   :character, :frontend, :fe_version, :frontend_command, :save, :pipe, :sentinel,
+        #   :keep_fe_string, :frontend_caps, :sal, :dark_mode
+        # @note Early-exit operations (--link-to-sge, --install, etc.) call exit directly
         # @api private
         def self.execute
           @argv_options = {}
@@ -154,13 +157,14 @@ module Lich
           @argv_options
         end
 
-        # Records a SAL or Gse.~xt file path in argv_options and searches common locations.
+        # Locates a SAL (Simutronics Account Launcher) or Gse.~xt file and stores it in @argv_options[:sal].
         #
-        # Stores the file path under :sal. If it does not exist, searches ARGV for a
-        # fully-qualified Windows path (e.g., C:\path\file.sal). If still not found
-        # and Wine is defined, remaps the path under Wine::PREFIX/drive_c/.
+        # Attempts three strategies in order:
+        # 1. Use the argument as-is if it exists as a file
+        # 2. Extract a Windows path from ARGV (e.g., "C:\\path\\file.sal") if present
+        # 3. Resolve the path under Wine prefix if Wine is defined (convert backslashes to forward slashes)
         #
-        # @param arg [String] a SAL or Gse.~xt file path (relative, absolute, or Windows)
+        # @param arg [String] a file path or Windows path fragment to locate
         # @return [void]
         # @api private
         def self.handle_sal_file(arg)
@@ -173,13 +177,12 @@ module Lich
           end
         end
 
-        # Converts a dark-mode string value to a strict boolean.
+        # Converts a dark mode flag string to a strict boolean and stores it in @argv_options[:dark_mode].
         #
-        # Regex matching on "true"|"on" (case-insensitive) is converted to true or false.
-        # This strict conversion ensures the startup theme handler receives a boolean,
-        # not a regex match result (Integer or nil).
+        # Accepts case-insensitive "true", "on", "false", or "off" and forces a boolean result;
+        # regex match returns nil or Integer, so this method normalizes the result for consistent startup handling.
         #
-        # @param value [String] one of "true", "false", "on", "off" (case-insensitive)
+        # @param value [String] one of "true", "on", "false", "off" (case-insensitive)
         # @return [void]
         # @api private
         def self.handle_dark_mode(value)
@@ -190,15 +193,15 @@ module Lich
 
       # Apply side effects: dark mode, hosts-dir, bind-address, detachable-client
       module SideEffects
-        # Applies side effects from parsed ARGV options: theme, hosts, bind address, detachable client, etc.
+        # Applies side effects from parsed argv_options: dark mode, hosts-dir, bind-address,
+        # detachable-client, sentinel, frontend-caps, and SAL file launch.
         #
-        # Calls handlers in sequence to configure dark mode (StartupTheme), hosts directory,
-        # bind address resolution, detachable client settings, sentinel flag, frontend
-        # capabilities, and SAL file launch. Returns the modified argv_options hash.
+        # Orchestrates handlers that resolve abstract keywords (tailscale/lan/any) to concrete
+        # IP addresses, detect port conflicts, launch SAL files via the Simutronics launcher,
+        # and configure frontend capabilities. Returns the mutated argv_options hash.
         #
-        # @param argv_options [Hash] the options hash from OptionParser.execute
-        # @return [Hash] the same argv_options, possibly with keys added or modified
-        #   (e.g., :bind_address resolved to a concrete host, :detachable_client_host set)
+        # @param argv_options [Hash] the hash of parsed options from OptionParser.execute
+        # @return [Hash] argv_options, mutated with resolved bind addresses and detachable client configuration
         # @api private
         def self.execute(argv_options)
           StartupTheme.apply(argv_options)
@@ -221,13 +224,13 @@ module Lich
         # unless it declares its own with SET_FRONTEND_CAPS, in place of the
         # catalog's for the frontend (see Lich::Common::ClientCapabilities).
         # An empty LIST (or one with no known name) gives every client the
-        # legacy rewrites.
+        # legacy rewrites. Feeds in LIST (script_list) replace the catalog's
+        # feeds; a LIST of feeds alone leaves its rewrites alone.
         def self.handle_frontend_caps(argv_options)
           return unless argv_options.key?(:frontend_caps)
 
-          capabilities, unknown = Lich::Common::ClientCapabilities.parse(argv_options[:frontend_caps])
+          unknown = Lich::Common::ClientCapabilities.apply_launch_list(argv_options[:frontend_caps])
           announce('warning', "--frontend-caps: ignoring unknown capabilities: #{unknown.join(', ')}") unless unknown.empty?
-          Lich::Common::ClientCapabilities.launch_capabilities = capabilities
         end
 
         # Surface a message on both channels every bind handler uses.
@@ -256,14 +259,13 @@ module Lich
           announce('warning', result.warning) if result.warning
         end
 
-        # Stores a custom hosts directory path if it exists.
+        # Locates and validates a custom --hosts-dir and stores it in argv_options[:hosts_dir].
         #
-        # Searches ARGV for --hosts-dir=PATH. If the path exists as a directory,
-        # normalizes it (convert backslashes to forward slashes, ensure trailing slash),
-        # removes the argument from ARGV, and stores the path in argv_options[:hosts_dir].
-        # If the path does not exist, logs a warning to stdout.
+        # Extracts --hosts-dir from ARGV, removes it, normalizes the path (backslash to forward slash),
+        # ensures it ends with /, and verifies the directory exists. If the directory does not exist,
+        # logs a warning to stdout and does not set :hosts_dir.
         #
-        # @param argv_options [Hash] the options hash to modify
+        # @param argv_options [Hash] the options hash to mutate with :hosts_dir if valid
         # @return [void]
         # @api private
         def self.handle_hosts_dir(argv_options)
@@ -280,17 +282,18 @@ module Lich
           end
         end
 
-        # Resolves detachable client bind host and port from --detachable-client= argument.
+        # Configures detachable client host and port from --detachable-client and --bind-address options.
         #
-        # Parses the --detachable-client=TARGET argument (e.g., "tailscale", "lan",
-        # "127.0.0.1:9000") and resolves the host via BindHostResolver. Stores the
-        # resolved host in :detachable_client_host and the port in :detachable_client_port.
-        # If no host is specified, defaults to :bind_address or 127.0.0.1. Exits with
-        # an error message if parsing or resolution fails.
+        # Defaults :detachable_client_host to :bind_address (if set) or '127.0.0.1'; parses the
+        # --detachable-client argument to extract an optional host keyword (tailscale/lan/any)
+        # and an optional port. If a host is specified, resolves it via BindHostResolver and
+        # stores the resolved address in :detachable_client_host; logs warnings for exposed (non-loopback) addresses.
+        # Raises ParseError or BindHostResolver::Error on malformed input.
         #
-        # @param argv_options [Hash] the options hash to modify
+        # @param argv_options [Hash] the options hash to mutate with :detachable_client_host and :detachable_client_port
         # @return [void]
-        # @raise [SystemExit] exits with code 1 if target parsing or host resolution fails
+        # @raise DetachableClientTarget::ParseError if the --detachable-client argument is malformed
+        # @raise Lich::Common::BindHostResolver::Error if host resolution fails
         # @api private
         def self.handle_detachable_client(argv_options)
           argv_options[:detachable_client_host] = argv_options[:bind_address] || '127.0.0.1'
@@ -324,18 +327,17 @@ module Lich
           false
         end
 
-        # Launches a SAL file via the Simutronics launcher or system command.
+        # Validates and launches a SAL file via the Simutronics launcher or system command.
         #
-        # If argv_options[:sal] is set, verifies the file exists. If the file does not
-        # exist and a detachable client port is in use, appends a message suggesting the
-        # port may be held by another Lich. For SGE.sal, retrieves the launcher command
-        # via Lich.get_simu_launcher, substitutes the SAL path, and executes via
-        # Win32.ShellExecute (Windows), system call under Wine, or bare system call.
-        # Exits after launch.
+        # If argv_options[:sal] is set, verifies that the file exists; if not, logs an error message
+        # and displays a msgbox, checking whether the detachable client port is in use and appending
+        # a port-conflict hint if so. For SGE.sal files, looks up the launcher command via
+        # Lich.get_simu_launcher and executes it via Win32.ShellExecute (Windows), Wine command,
+        # or plain system call. Calls exit after launching.
         #
-        # @param argv_options [Hash] the options hash (expects :sal, :detachable_client_host, :detachable_client_port)
+        # @param argv_options [Hash] the options hash containing :sal (file path) and :detachable_client_port
         # @return [void]
-        # @raise [SystemExit] exits after launching the SAL file or on error
+        # @note Logs the launch file path and launcher command to Lich.log before execution
         # @api private
         def self.handle_sal_launch(argv_options)
           return unless argv_options[:sal]
@@ -384,21 +386,15 @@ module Lich
 
       # Handle game connection configuration
       module GameConnection
-        # Configures game server host and port based on command-line flags.
+        # Routes game connection configuration based on command-line flags (--shattered, --fallen, -g, etc.).
         #
-        # Routes to specialized handlers:
-        #   - Explicit -g/--game flag: uses the next ARGV element as host:port
-        #   - --shattered: connects to Shattered (GemStone IV test realm)
-        #   - --fallen: connects to Fallen (DragonRealms test realm)
-        #   - --gemstone or -g flag: connects to main GemStone IV server
-        #   - --dragonrealms or -d flag: connects to main DragonRealms server
-        #   - None of the above: sets game_host and game_port to nil and logs info
+        # Determines whether to handle an explicit game connection (-g or --game followed by host:port),
+        # a special realm (--shattered, --fallen), or a game flag (GemStone, DragonRealms, with optional
+        # --platinum, --test, frontend selectors). Sets :game_host and :game_port in processed_options;
+        # if no flag is detected, leaves both nil and logs 'info: no force-mode info given'.
         #
-        # Also sets $platinum and $frontend based on detected flags (--platinum,
-        # --stormfront, --avalon, --frostbite, --saga, --wizard, --genie).
-        #
-        # @param processed_options [Hash] the options hash to modify
-        # @return [Hash] the same processed_options with :game_host, :game_port set
+        # @param processed_options [Hash] the options hash to mutate with :game_host and :game_port
+        # @return [Hash] processed_options, mutated
         # @api private
         def self.execute(processed_options)
           if (arg = ARGV.find { |a| a == '-g' || a == '--game' })
@@ -419,14 +415,14 @@ module Lich
           processed_options
         end
 
-        # Configures an explicit game server from the -g/--game flag argument.
+        # Configures game connection from an explicit -g or --game argument and sets the frontend.
         #
-        # Retrieves the argument immediately following -g or --game in ARGV, splits it
-        # on ':', and stores the host and port (converted to Integer). Determines the
-        # frontend and calls Frontend.init_from_parent unless --detachable-client is set.
+        # Splits the next ARGV element (expected format "host:port") into :game_host and :game_port;
+        # determines :frontend via determine_frontend. Unless --detachable-client is present,
+        # initializes the frontend from the parent process ID via Lich::Common::Frontend.init_from_parent.
         #
-        # @param arg [String] the matched -g or --game flag
-        # @param processed_options [Hash] the options hash to modify with :game_host, :game_port
+        # @param arg [String] the -g or --game flag itself (unused, present for consistency)
+        # @param processed_options [Hash] the options hash to mutate with :game_host and :game_port
         # @return [void]
         # @api private
         def self.handle_explicit_game_connection(arg, processed_options)
@@ -439,14 +435,13 @@ module Lich
           end
         end
 
-        # Configures connection to the main GemStone IV server.
+        # Configures GemStone IV connection: sets host to storm.gs4.game.play.net, determines port
+        # from --platinum, --test, and frontend flags, and sets the frontend.
         #
-        # Sets game_host to storm.gs4.game.play.net and determines game_port based on
-        # flags: 10124 for Platinum, 10024 for standard, 10624 for --test.
-        # Determines frontend preference from flags (--stormfront, --avalon, --frostbite,
-        # --saga) with --wizard as fallback. Sets $platinum flag accordingly.
+        # Platinum accounts connect to port 10124; free accounts connect to 10024 or 10624 (--test).
+        # Frontend selection priority: --stormfront → (--avalon, --frostbite, --saga, or default 'wizard').
         #
-        # @param processed_options [Hash] the options hash to modify
+        # @param processed_options [Hash] the options hash to mutate with :game_host and :game_port
         # @return [void]
         # @api private
         def self.handle_gemstone_connection(processed_options)
@@ -475,13 +470,12 @@ module Lich
           end
         end
 
-        # Configures connection to the Shattered realm (GemStone IV test).
+        # Configures Shattered connection (GemStone IV test realm): sets host to storm.gs4.game.play.net
+        # and port to 10324, then determines the frontend.
         #
-        # Sets game_host to storm.gs4.game.play.net and game_port to 10324.
-        # Determines frontend preference from flags (--stormfront, --avalon, --frostbite,
-        # --saga) with --wizard as fallback. Sets $platinum to false.
+        # Frontend selection priority: --stormfront → (--avalon, --frostbite, --saga, or default 'wizard').
         #
-        # @param processed_options [Hash] the options hash to modify
+        # @param processed_options [Hash] the options hash to mutate with :game_host and :game_port
         # @return [void]
         # @api private
         def self.handle_shattered_connection(processed_options)
@@ -497,13 +491,12 @@ module Lich
           end
         end
 
-        # Configures connection to the Fallen realm (DragonRealms test).
+        # Configures Fallen connection (DragonRealms event realm): sets host to dr.simutronics.net
+        # and port to 11324, then determines the frontend.
         #
-        # Sets game_host to dr.simutronics.net and game_port to 11324.
-        # Determines frontend preference from flags (--stormfront, --genie, --avalon,
-        # --frostbite, --saga) with --wizard as fallback. Sets $platinum to false.
+        # Frontend selection priority: --stormfront → --genie → (--avalon, --frostbite, --saga, or default 'wizard').
         #
-        # @param processed_options [Hash] the options hash to modify
+        # @param processed_options [Hash] the options hash to mutate with :game_host and :game_port
         # @return [void]
         # @api private
         def self.handle_fallen_connection(processed_options)
@@ -523,14 +516,13 @@ module Lich
           end
         end
 
-        # Configures connection to the main DragonRealms server.
+        # Configures DragonRealms connection: sets host to dr.simutronics.net, determines port
+        # from --platinum, --test, and frontend flags, and sets the frontend.
         #
-        # Sets game_host to dr.simutronics.net and determines game_port based on flags:
-        # 11124 for Platinum, 11024 for standard, 11624 for --test.
-        # Determines frontend preference from flags (--stormfront, --genie, --avalon,
-        # --frostbite, --saga) with --wizard as fallback. Sets $platinum flag accordingly.
+        # Platinum accounts connect to port 11124; free accounts connect to 11024 or 11624 (--test).
+        # Frontend selection priority: --stormfront → --genie → (--avalon, --frostbite, --saga, or default 'wizard').
         #
-        # @param processed_options [Hash] the options hash to modify
+        # @param processed_options [Hash] the options hash to mutate with :game_host and :game_port
         # @return [void]
         # @api private
         def self.handle_dragonrealms_connection(processed_options)
@@ -567,13 +559,12 @@ module Lich
           end
         end
 
-        # Returns the frontend identifier from command-line flags.
+        # Determines the frontend client name from ARGV flags (--stormfront, --wizard, --avalon, --frostbite, --saga).
         #
-        # Searches ARGV in precedence order for frontend flags: -s/--stormfront,
-        # -w/--wizard, --avalon, --frostbite, --saga. Returns the matched frontend
-        # name, or 'unknown' if none are found.
+        # Checks for single-character flags (-s, -w) and long form (--stormfront, --wizard, --avalon, --frostbite, --saga)
+        # and returns the matched frontend name. If no recognized frontend flag is found, returns 'unknown'.
         #
-        # @return [String] one of "stormfront", "wizard", "avalon", "frostbite", "saga", or "unknown"
+        # @return [String] one of 'stormfront', 'wizard', 'avalon', 'frostbite', 'saga', or 'unknown'
         # @api private
         def self.determine_frontend
           if ARGV.any? { |a| a == '-s' || a == '--stormfront' }

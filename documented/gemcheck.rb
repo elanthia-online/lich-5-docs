@@ -1,84 +1,88 @@
 # lib/gemcheck.rb
-require 'bundler'
+require 'rbconfig'
 require 'timeout'
 require_relative 'bundler_recovery'
+require_relative 'common/cli/one_shot_commands'
 require_relative 'dependency_recovery'
+require_relative 'accepted_gem_policy'
+require_relative 'runtime_gem_contract'
 
-# Namespace for the Lich5 scripting engine.
-#
-# Lich provides Ruby scripting capabilities for text-based games GemStone IV
-# and DragonRealms. This module contains core subsystems like GemCheck,
-# script registration, command handling, and integration with game servers.
+# Namespace for the Lich scripting engine for text-based games GemStone IV
+# and DragonRealms.
 module Lich
-  # Verifies bundled gems are installed at Lich startup and alerts the
-  # user via a native OS dialog (with a log-file fallback) when any
-  # are missing. Runs once during boot, before scripts load.
+  # Verifies runtime dependencies at startup, including accepted Windows
+  # versions, before application scripts load. Native dialogs have log fallback.
   module GemCheck
-    # Alert message shown to Windows users when required gems are missing.
+    # Error message shown to Windows users when required gems are missing.
     #
-    # Instructs the user to update to the latest Ruby version using the
-    # Ruby4Lich5 installer.
-    #
-    # @return [String]
+    # Instructs the user to update Ruby using the Ruby4Lich5 installer.
     WINDOWS_MESSAGE = "You're missing required Ruby gems!\n\n" \
                       "Please update to the latest Ruby version using the\n" \
                       "Ruby4Lich5 installer."
-    # Alert message shown to Unix/Linux/macOS users when required gems are missing.
+    # Error message shown to Unix-like users when required gems are missing.
     #
-    # Instructs the user to run `bundle install` from the Lich5 folder.
-    #
-    # @return [String]
+    # Instructs the user to run 'bundle install' from their Lich5 folder.
     UNIX_MESSAGE    = "You're missing required Ruby gems!\n\n" \
                       "Please run 'bundle install' from your Lich5 folder."
-    TITLE           = 'Lich5: Missing Ruby Gems'
-    # URL to the latest Lich5 release on GitHub.
+    TITLE           = 'Lich5: Ruby Gem Check'
+    # URL where Windows users can download the latest Ruby4Lich5 installer.
     #
-    # Shown to Windows users in the missing-gem alert dialog as the download link
-    # when they choose to open it.
-    #
-    # @return [String]
+    # Opened in the browser when a gem installation alert is acknowledged on Windows.
     RELEASE_URL     = 'https://github.com/elanthia-online/lich-5/releases/latest'
     LOG_FILENAME    = 'lich5-missing-gems.log'
+    # The missing-gems log holds only starts that stopped or restarted for a
+    # gem repair, so it grows slowly; past this size the oldest entries go.
+    LOG_MAX_BYTES   = 1024 * 1024
+    # Minimum size (in bytes) of recent log entries to retain after trimming.
+    #
+    # When the missing-gems log exceeds {LOG_MAX_BYTES}, only entries within the
+    # last {LOG_KEEP_BYTES} of the file are kept.
+    LOG_KEEP_BYTES  = 256 * 1024
+    RECOMMENDED_HEADING = 'Lich5 GemCheck recommended update'
     CONSENT_TIMEOUT_SECONDS = 120
     BUNDLER_RECOVERY_TIMEOUT_SECONDS = 120
     ALERT_TIMEOUT_SECONDS = 120
+    # Developer escape hatch: skip the startup gem check and the gem repairs
+    # init.rb offers, for example while changing the Gemfile before the
+    # Ruby4Lich5 manifest follows. See bypass_requested?.
+    BYPASS_FLAG = '--bypass-gemcheck'
+    BYPASS_ENV  = 'LICH_BYPASS_GEMCHECK'
+    # Environment variable values that disable the gem-check bypass.
+    #
+    # When {BYPASS_ENV} is set to any of these values (case-insensitive), the gem
+    # check runs normally. See {bypass_requested?}.
+    BYPASS_ENV_OFF = %w[0 false no off].freeze
 
     # Records why a recovery did not run without treating that decision as a
     # manifest or Bundler failure.
     class ConsentError < StandardError; end
+    # Raised when the Gemfile or required gem declarations cannot be read.
+    #
+    # Signals an unreadable or syntactically invalid Gemfile, stopping startup on
+    # every platform.
+    class DeclarationError < DependencyRecovery::Error; end
 
     module_function
 
     # Verifies every gem required by the requested Bundler groups is installed,
     # alerting the user (native OS dialog, with a log-file fallback) and exiting
     # when any remain missing after one manifest-backed recovery attempt. This
-    # remains a presence check only: it does not call Bundler.setup or lock the
-    # load path, leaving scripts free to require gems they install at runtime.
+    # enforces accepted manifest versions on Windows and retains the existing
+    # non-Windows recovery boundaries. It does not call Bundler.setup; scripts
+    # remain free to require their own additional gems. Unreadable required
+    # declarations stop startup on every platform.
     # @param groups [Array<Symbol>] Bundler groups to verify
     # @return [void]
     def verify!(*groups)
+      return note_bypass if bypass_requested?
+
       groups = [:default] if groups.empty?
       configure_gemfile!
 
+      return verify_windows!(groups) if self_healing_supported?
+
       missing = missing_gems(groups)
       return if missing.empty?
-
-      if self_healing_supported?
-        result = recover_with_consent!(missing, groups: groups)
-        exit 1 unless result
-        exit 0 if result.restart_required
-
-        if result.success?
-          missing = missing_gems(groups)
-          return if missing.empty?
-
-          alert(missing: missing, groups: groups)
-        else
-          alert(missing: missing, groups: groups,
-                error: DependencyRecovery::Error.new(result.error))
-        end
-        exit 1
-      end
 
       if bundler_recovery_supported?(groups)
         result = recover_with_bundler_consent!(missing, groups: groups)
@@ -86,7 +90,8 @@ module Lich
 
         if result.success?
           write_bundler_recovery_log(missing: missing, groups: groups, result: result)
-          exit(result.restart_required ? 0 : 1)
+          exit_after_scheduled_repair! if result.restart_required
+          exit 1
         end
 
         alert(missing: missing, groups: groups, error: DependencyRecovery::Error.new(result.error))
@@ -95,6 +100,221 @@ module Lich
         alert(missing: missing, groups: groups)
         exit 1
       end
+    rescue StandardError, Gem::LoadError => error
+      alert(missing: [], groups: groups, error: error)
+      exit 1
+    end
+
+    # Accepted manifest versions apply before any application dependency loads.
+    # Repair always finishes after this process exits (relaunching a session,
+    # not a one-shot command); already-loaded native or pure code cannot be
+    # safely replaced by changing the installed-spec registry in this process.
+    #
+    # When the accepted manifest cannot be fetched (GitHub unreachable),
+    # startup uses the last accepted manifest saved in DATA_DIR, and without
+    # one, the plain missing-gem check. Either fallback never repairs: a
+    # repair is planned only from a live manifest. Invalid policy still fails
+    # closed. A live manifest is saved only once its gems activate, so one
+    # startup rejects never replaces the saved copy.
+    #
+    # @param groups [Array<Symbol>] Bundler groups to verify
+    # @return [void]
+    def verify_windows!(groups)
+      recovery = DependencyRecovery.new(relaunch: relaunch_after_repair?, manifest_cache_path: manifest_cache_path)
+      policy = AcceptedGemPolicy.new(recovery: recovery)
+      begin
+        check = policy.check(required_dependencies(groups))
+      rescue AcceptedGemPolicy::UnsupportedRuntimeError => e
+        return verify_unsupported_windows_runtime!(groups, e)
+      rescue AcceptedGemPolicy::AcquisitionError => e
+        raise if policy.cached_plan
+
+        return verify_without_policy!(groups, e)
+      ensure
+        # Also when the saved copy's check raises, so the failure log shows
+        # which policy the error came from.
+        note_cached_policy(policy.cached_plan) if policy.cached_plan
+      end
+      if check.needed.empty?
+        note_recommended(check) unless Array(check.recommended).empty?
+        note_relaxed_floors(check) unless Array(check.relaxed_floors).empty?
+        policy.activate!(check)
+        recovery.save_accepted_manifest(check.plan)
+        return true
+      end
+      exit 1 unless recovery_units_approved?(check.plan.units, groups)
+
+      write_recovery_log(missing: check.needed, groups: groups, units: check.plan.units)
+      result = recovery.recover(check.needed, force: true, plan: check.plan, restart: true, preserve_newer: true)
+      raise recovery_error(result) unless result.success?
+      raise DependencyRecovery::Error, 'accepted-version repair did not schedule its required restart' unless result.restart_required
+      exit_after_scheduled_repair!
+    end
+
+    # Whether this start skips the gem check: the --bypass-gemcheck argument
+    # (any case), or LICH_BYPASS_GEMCHECK set to anything but empty, 0,
+    # false, no or off. Then GemCheck and init.rb's sqlite3 and gtk3 load
+    # repairs neither check, pin nor repair gems: normal RubyGems version
+    # resolution applies, and a missing gem raises its LoadError where
+    # it is required. (Lich::Util.install_gem_requirements, which a few
+    # built-in loaders use for ffi, os and kramdown, still installs a missing
+    # gem.)
+    # @param argv [Array<String>]
+    # @param env [#[]]
+    # @return [Boolean]
+    def bypass_requested?(argv = ARGV, env = ENV)
+      return true if bypass_flag_given?(argv)
+
+      value = env[BYPASS_ENV].to_s.strip.downcase
+      !value.empty? && !BYPASS_ENV_OFF.include?(value)
+    end
+
+    # @param argv [Array<String>]
+    # @return [Boolean] whether +argv+ holds the --bypass-gemcheck argument
+    def bypass_flag_given?(argv = ARGV)
+      Array(argv).any? { |arg| bypass_flag?(arg) }
+    end
+
+    # @param arg [String] one command-line argument
+    # @return [Boolean] whether +arg+ is --bypass-gemcheck, in any case
+    def bypass_flag?(arg)
+      arg.to_s.casecmp?(BYPASS_FLAG)
+    end
+
+    # The startup arguments that choose what Lich does. --bypass-gemcheck is
+    # only a modifier, so a launch with nothing else still opens the default
+    # GUI launcher (see main.rb).
+    # @param argv [Array<String>]
+    # @return [Array<String>] +argv+ without --bypass-gemcheck
+    def launch_args(argv = ARGV)
+      Array(argv).reject { |arg| bypass_flag?(arg) }
+    end
+
+    # Records, for the debug log and the console, that the check was skipped.
+    # @return [void]
+    def note_bypass
+      source = bypass_flag_given? ? BYPASS_FLAG : BYPASS_ENV
+      message = "Gem check bypassed (#{source}): GemCheck does not check, pin or repair gems."
+      note(message)
+      safe_call { $stderr.puts("warning: #{message}") }
+      nil
+    end
+
+    # The one place that decides whether a gem repair that finishes after this
+    # process exits relaunches Lich. A session is relaunched with its original
+    # arguments. A one-shot command (Lich::Common::CLI::OneShotCommands) is
+    # not: the relaunch would discard its output, and its arguments can carry
+    # passwords that would otherwise be written into the helper's payload.
+    # The recovery objects, the consent prompt and the exit status all follow
+    # this answer.
+    #
+    # @return [Boolean] true when the repair helper should relaunch Lich
+    def relaunch_after_repair?
+      !Lich::Common::CLI::OneShotCommands.present?(ARGV)
+    end
+
+    # Exits once a gem repair has been scheduled to finish after this process
+    # is gone. A session exits 0 and is relaunched by the repair helper. A
+    # one-shot command is not relaunched, so the user is told to run it again,
+    # and the exit status says it did not run.
+    #
+    # @return [void] never returns
+    def exit_after_scheduled_repair!
+      return exit(0) if relaunch_after_repair?
+
+      $stdout.puts one_shot_rerun_message
+      exit 1
+    end
+
+    # Shown when a gem repair finishes after this process exits and the
+    # one-shot command that triggered it is not relaunched. Success is silent,
+    # so it names the log a failed background repair writes to.
+    #
+    # @return [String]
+    def one_shot_rerun_message
+      log_name = BundlerRecovery.supported? ? BundlerRecovery::LOG_FILENAME : LOG_FILENAME
+      log_path = defined?(TEMP_DIR) ? File.join(TEMP_DIR, log_name) : log_name
+      "Lich is finishing a repair of its Ruby gems in the background.\n" \
+        "Your command did not run. Give the repair a minute, then run your command again.\n" \
+        "If Lich asks to install the gems again, the background repair failed; see #{log_path}."
+    end
+
+    # The accepted manifest publishes no target for this Windows Ruby (for
+    # example native ARM64 RubyInstaller, while Ruby4Lich5 ships only x64), so
+    # there are no accepted versions to enforce and nothing to repair from.
+    # Apply the plain missing-gem check instead of refusing to start; a
+    # malformed manifest still fails closed in verify_windows!; an unreachable
+    # one falls back as described there.
+    # @param groups [Array<Symbol>]
+    # @param error [AcceptedGemPolicy::UnsupportedRuntimeError]
+    # @return [void]
+    def verify_unsupported_windows_runtime!(groups, error)
+      verify_installed_only!(groups, error)
+    end
+
+    # The accepted manifest could not be fetched and no saved copy is usable.
+    # Start when every declared gem is installed, without enforcing accepted
+    # versions, and record that in the debug log.
+    # @param groups [Array<Symbol>]
+    # @param error [AcceptedGemPolicy::AcquisitionError]
+    # @return [void]
+    def verify_without_policy!(groups, error)
+      verify_installed_only!(groups, error)
+      note("Accepted gem policy could not be fetched (#{error.message}); " \
+           'started without checking accepted gem versions.')
+    end
+
+    # @param groups [Array<Symbol>]
+    # @param error [Exception] shown when a gem is missing
+    # @return [void]
+    def verify_installed_only!(groups, error)
+      missing = missing_gems(groups)
+      return if missing.empty?
+
+      alert(missing: missing, groups: groups, error: error)
+      exit 1
+    end
+
+    # Records that startup checked the installed gems against the saved
+    # manifest because the live one could not be fetched.
+    #
+    # @param plan [DependencyRecovery::Plan] the cached plan
+    # @return [void]
+    # @api private
+    def note_cached_policy(plan)
+      note("Accepted gem policy could not be fetched (#{plan.acquisition_error}); " \
+           "checked the installed gems against the copy saved #{plan.fetched_at}.")
+    end
+
+    # @return [String, nil] where startup saves the last accepted manifest
+    def manifest_cache_path
+      return nil unless defined?(DATA_DIR)
+
+      File.join(DATA_DIR, DependencyRecovery::MANIFEST_CACHE_FILENAME)
+    end
+
+    # Converts a {DependencyRecovery::Result} error kind into the appropriate
+    # exception class and message.
+    #
+    # @param result [DependencyRecovery::Result] the failed recovery result
+    # @return [DependencyRecovery::Error] an exception matching the error kind:
+    #   {DependencyRecovery::StagingTimeoutError} for timeout, {DependencyRecovery::GemHomeNotWritableError}
+    #   for gem-home permission issues, or the base {DependencyRecovery::Error} for others
+    # @api private
+    def recovery_error(result)
+      type = case result.error_kind
+             when :timeout then DependencyRecovery::StagingTimeoutError
+             when :gem_home_not_writable then DependencyRecovery::GemHomeNotWritableError
+             else DependencyRecovery::Error
+             end
+      type.new(result.error)
+    end
+
+    # Load Bundler only for non-Windows declaration/recovery operations. The
+    # Windows policy reader and its diagnostics do not evaluate Gemfile plugins.
+    def bundler
+      require 'bundler'
+      Bundler
     end
 
     # Ensures Bundler resolves Lich's Gemfile even when the app is launched
@@ -147,7 +367,7 @@ module Lich
     # @param groups [Array<Symbol>] dependency groups being recovered
     # @return [DependencyRecovery::Result, nil]
     def recover_with_consent!(gem_names, force: false, groups: [:default])
-      recovery = DependencyRecovery.new
+      recovery = DependencyRecovery.new(relaunch: relaunch_after_repair?)
       plan = recovery.recovery_plan(gem_names)
       return DependencyRecovery::Result.new(installed_gems: [], error: plan.error) unless plan.success?
       return nil unless recovery_units_approved?(plan.units, groups)
@@ -164,7 +384,7 @@ module Lich
     # @param groups [Array<Symbol>]
     # @return [BundlerRecovery::Result, nil]
     def recover_with_bundler_consent!(gem_names, groups: [:default])
-      recovery = BundlerRecovery.new(lich_dir: LICH_DIR)
+      recovery = BundlerRecovery.new(lich_dir: LICH_DIR, relaunch: relaunch_after_repair?)
       if (reason = recovery.preflight(gem_names))
         return BundlerRecovery::Result.new(error: reason)
       end
@@ -246,9 +466,17 @@ module Lich
         details = members.length > 1 ? ": #{members.join(', ')}" : ''
         "  - #{recovery_unit_label(unit)}#{details}"
       end
-      "Required Ruby gems are not installed:\n#{listed_units.join("\n")}\n\n" \
-        "Lich can download and install the approved, hash-verified packages now.\n\n" \
+      "Required Ruby gems are missing or need repair:\n#{listed_units.join("\n")}\n\n" \
+        "Close all other Lich instances before continuing; they may hold native DLLs needed by this repair.\n" \
+        "Lich can download and install the approved, hash-verified packages now.\n#{restart_notice}\n\n" \
         'Install now?'
+    end
+
+    # @return [String] what happens to the current command after a required repair
+    def restart_notice
+      return 'A required version repair restarts Lich before continuing.' if relaunch_after_repair?
+
+      'A required version repair exits Lich; run your command again when it finishes.'
     end
 
     # @param unit [Hash] validated manifest recovery unit
@@ -281,25 +509,30 @@ module Lich
       show_notice("Required gem#{'s' if missing.length != 1} #{missing.join(', ')} not installed. Exiting.")
     end
 
-    # Names of gems declared in the Gemfile that are not installed at any
-    # version satisfying the declared requirement, scoped to the given groups.
-    # Relies on installed Gem::Specifications; git/path-sourced gems are not
-    # detected here (the current Gemfile has none).
+    # Reads required declarations without evaluating Windows Gemfile plugins.
     # @param groups [Array<Symbol>] groups being verified
-    # @return [Array<String>] sorted, unique gem names
+    # @return [Array<Gem::Dependency>]
+    def required_dependencies(groups)
+      if self_healing_supported?
+        path = ENV['BUNDLE_GEMFILE'] || File.expand_path('../Gemfile', __dir__)
+        reader = RuntimeGemContract.new(gemfile: File.binread(path), groups: groups)
+        return reader.roots.map { |name, requirements| Gem::Dependency.new(name, *requirements) }
+      end
+      bundler.definition.current_dependencies.select { |dep| (dep.groups & groups).any? }
+    rescue StandardError, LoadError, SyntaxError => error
+      raise DeclarationError, "could not read required gem declarations: #{error.message}"
+    end
+
+    # @return [Array<String>] missing names satisfying no installed version
     def missing_gems(groups = [:default])
-      Bundler.definition.current_dependencies.select do |dep|
-        (dep.groups & groups).any?
-      end.reject do |dep|
+      required_dependencies(groups).reject do |dep|
         Gem::Specification.find_all_by_name(dep.name, dep.requirement).any?
       end.map(&:name).sort.uniq
-    rescue StandardError
-      []
     end
 
     # @return [Array<Symbol>] all groups declared in the Gemfile
     def all_groups
-      Bundler.definition.groups
+      bundler.definition.groups
     rescue StandardError
       [:default]
     end
@@ -312,7 +545,7 @@ module Lich
       write_log(missing: missing, groups: groups, error: error)
       body = build_alert_body(missing, error)
       case RUBY_PLATFORM
-      when /mswin|mingw|cygwin/ then alert_windows(body)
+      when /mswin|mingw|cygwin/ then alert_windows(body, download: !policy_failure?(error))
       when /darwin/             then alert_macos(body)
       else                           alert_linux(body)
       end
@@ -328,22 +561,85 @@ module Lich
 
     # Composes the alert dialog body: platform message + a bulleted list of
     # detected missing gems, plus the underlying error when one was captured.
-    # The error is always shown when present: a failed `require 'gtk3'` may
-    # mean a native DLL failed to load even though every gem is installed, so
-    # hiding the message behind the missing-gems list misdiagnoses the fault.
+    # The error is shown even when gems are listed: a failed `require 'gtk3'`
+    # may mean a native DLL failed to load even though every gem is installed,
+    # so hiding the message behind the missing-gems list misdiagnoses the
+    # fault. Errors whose dialog text already states them are not repeated.
     # @param missing [Array<String>]
     # @param error [Exception, nil]
     # @return [String]
     def build_alert_body(missing, error)
-      parts = [message]
+      parts = [failure_message(error)]
       if missing.any?
         parts << "Missing gems:\n  - #{missing.join("\n  - ")}"
       end
-      if error
+      # The floor and too-old-Ruby errors' dialog text already gives the
+      # remedy, so repeating their message here would say it twice. The
+      # missing-gems entry still records the full message.
+      if error && !error.is_a?(AcceptedGemPolicy::RubyInventoryFloorError) && !error.is_a?(AcceptedGemPolicy::RubyTooOldError)
         parts << "Underlying error:\n  #{error.message.lines.first.to_s.strip}"
       end
       parts << "See #{File.join(TEMP_DIR, LOG_FILENAME)} for details." if defined?(TEMP_DIR)
       parts.join("\n\n")
+    end
+
+    # Whether an error indicates a policy, declaration, or recovery-system failure.
+    #
+    # Policy failures are presented to the user without a release-page download link,
+    # since they may require manual intervention (file permissions, network access,
+    # or compatibility issues beyond a simple Ruby/gem upgrade).
+    #
+    # @param error [Exception, nil] the error to classify
+    # @return [Boolean] true if the error is {AcceptedGemPolicy::PolicyError},
+    #   {DeclarationError}, {DependencyRecovery::StagingTimeoutError}, or
+    #   {DependencyRecovery::GemHomeNotWritableError}
+    # @api private
+    def policy_failure?(error)
+      error.is_a?(AcceptedGemPolicy::PolicyError) || error.is_a?(DeclarationError) || error.is_a?(DependencyRecovery::StagingTimeoutError) ||
+        error.is_a?(DependencyRecovery::GemHomeNotWritableError)
+    end
+
+    # Builds a user-facing error message appropriate for the exception class.
+    #
+    # Returns platform-specific gem-check advice for missing gems, or a detailed
+    # explanation of the underlying problem (network unreachable, gem-home read-only,
+    # unsupported Ruby version, etc.). Each error class has a custom remedy.
+    #
+    # @param error [Exception, nil] the error to explain, or nil to return the
+    #   default platform message
+    # @return [String] a message suitable for display in a dialog or log
+    # @api private
+    def failure_message(error)
+      case error
+      when DependencyRecovery::GemHomeNotWritableError
+        "Lich cannot write to its Ruby gem folder, so it cannot install the gems it needs.\nFix the folder named below, then start Lich again."
+      when DependencyRecovery::StagingTimeoutError
+        "The runtime recovery download timed out.\nCheck your connection and retry. If it repeats, use a faster connection or contact the release maintainer."
+      when AcceptedGemPolicy::AcquisitionError
+        "Lich could not retrieve the accepted runtime policy, and the installed gems need a repair that requires it.\n" \
+          "Check your network connection and retry once GitHub is reachable."
+      when AcceptedGemPolicy::UnsupportedRuntimeError
+        "Automatic gem repair is not available for Ruby #{RUBY_VERSION} on #{Gem::Platform.local}.\n" \
+          "Install the missing gems with 'gem install', or install Ruby with the Ruby4Lich5 installer (on ARM64, Windows 11 only)."
+      when AcceptedGemPolicy::CoverageError
+        "The accepted runtime policy does not cover this Lich installation.\nAsk the release maintainer to restore supported-client coverage; reinstalling Ruby will not fix missing policy coverage."
+      when AcceptedGemPolicy::InvalidPolicyError
+        "The accepted runtime policy is invalid or incompatible with this runtime.\nAsk the release maintainer to check the published policy."
+      when AcceptedGemPolicy::RubyTooOldError
+        "This Lich needs Ruby #{error.minimum} or newer; this is Ruby #{error.running}.\n" \
+          "Install Ruby4Lich5 with Ruby #{error.minimum} or newer, then start Lich again."
+      when AcceptedGemPolicy::RubyInventoryFloorError
+        "Your Ruby is missing newer versions of gems that Ruby itself supplies:\n" +
+          error.gems.map { |entry| "  - #{entry.fetch(:name)} #{entry.fetch(:installed).last || 'not installed'} (needs #{entry.fetch(:floor)} or newer)" }.join("\n") +
+          "\n#{error.remedy}, then start Lich again. Lich cannot update these gems itself."
+      when AcceptedGemPolicy::LocalInstallationError
+        "This Ruby installation has a missing gem dependency.\nRepair or reinstall Ruby4Lich5, then retry."
+      when AcceptedGemPolicy::PolicyError
+        "Installed gems cannot satisfy the accepted runtime policy and declared dependencies.\nAsk the release maintainer to check compatibility for this Lich version."
+      when DeclarationError
+        "Lich could not read its required gem declarations.\nRestore the Gemfile or correct its permissions, then retry."
+      else message
+      end
     end
 
     # Records a successful user-approved recovery attempt so self-healing is
@@ -356,6 +652,101 @@ module Lich
       write_log(missing: missing, groups: groups, event: 'recovery', recovery_units: units)
     end
 
+    # Installed gems at or above a package's minimum but below its accepted
+    # version start Lich as they are: no dialog, wait or repair. The accepted
+    # versions install with the next required repair of their unit. Startup
+    # continues, so the note goes to this launch's Lich debug log, which Lich
+    # prunes, rather than to the missing-gems log.
+    # @param check [AcceptedGemPolicy::Check]
+    # @return [void]
+    def note_recommended(check)
+      found = check.plan.units.flat_map { |unit| unit.fetch('packages').map { |package| [package.fetch('name'), [unit, package]] } }.to_h
+      selected = Array(check.specs).to_h { |spec| [spec.name, spec] }
+      lines = [
+        "info: #{RECOMMENDED_HEADING}",
+        '  Started on installed gems older than the accepted version but at or above its minimum.',
+        '  The accepted versions are installed by the next gem repair; nothing is required now.'
+      ]
+      Array(check.recommended).each do |name|
+        unit, package = found[name]
+        installed = selected[name] ? selected[name].version : 'unknown'
+        accepted = package ? "#{package.fetch('version')} (minimum #{RecoveryUnitPolicy.package_minimum(package)})" : 'unknown'
+        lines << "    - #{name}: installed #{installed}, accepted #{accepted}, #{unit ? recovery_unit_label(unit) : 'unknown unit'}"
+      end
+      note(lines.join("\n"))
+    end
+
+    # The running Ruby is older than the inventory's +ruby_version+, the Ruby
+    # the accepted Ruby4Lich5 build ships, and some RubyInstaller gems are
+    # below their floor but still satisfy the Gemfile. Startup continues on
+    # them; installing Ruby4Lich5 is recommended, not required.
+    # @param check [AcceptedGemPolicy::Check]
+    # @return [void]
+    def note_relaxed_floors(check)
+      shipped = check.plan.target.dig('contract', 'ruby_inventory', 'ruby_version') || 'unknown'
+      lines = [
+        "info: #{RECOMMENDED_HEADING}",
+        "  Started on Ruby #{RUBY_VERSION}, older than Ruby #{shipped}, which Ruby4Lich5 currently ships.",
+        '  These RubyInstaller gems are below their floor but satisfy the Gemfile; installing Ruby4Lich5 is recommended.'
+      ]
+      Array(check.relaxed_floors).each do |entry|
+        lines << "    - #{entry.fetch(:name)}: installed #{entry.fetch(:installed).join(', ')}, floor #{entry.fetch(:floor)}"
+      end
+      note(lines.join("\n"))
+    end
+
+    # Notes for a startup that continues. GemCheck runs before Lich opens its
+    # debug log, so they wait here until init.rb calls {flush_startup_notes}.
+    # If the start stops first, {write_log} writes them into its entry.
+    # @return [Array<String>]
+    def startup_notes
+      @startup_notes ||= []
+    end
+
+    # @param message [String] one Lich debug log entry
+    # @return [void]
+    def note(message)
+      startup_notes << message
+    end
+
+    # Hands the queued startup notes to the Lich debug log, once, in order.
+    # @yieldparam message [String] one entry
+    # @return [void]
+    def flush_startup_notes
+      notes = startup_notes.dup
+      startup_notes.clear
+      notes.each { |message| yield message }
+    end
+
+    # Registers, once, an exit hook that writes notes still queued when the
+    # process ends; lich.rbw calls it right after {verify!}. A start that
+    # continues has its notes flushed by init.rb, and one that alerts has
+    # them written by {write_log}. Both leave the queue empty, so the hook
+    # only writes for a start that stops some other way before init.rb's
+    # flush: an uncaught exception (a failed `require 'ox'`) or an early
+    # `exit` such as the archaic lich.sav check.
+    # @param groups [Array<Symbol>] groups verified at startup
+    # @return [void]
+    def keep_unflushed_notes_at_exit(groups = startup_groups)
+      return if @unflushed_notes_hook
+
+      @unflushed_notes_hook = true
+      at_exit { write_unflushed_notes(groups: groups, error: $!) }
+    end
+
+    # Writes queued startup notes to the missing-gems log, with the exception
+    # that ended the process when there is one. Does nothing once the queue
+    # has been flushed or written.
+    # @param groups [Array<Symbol>]
+    # @param error [Exception, nil]
+    # @return [void]
+    def write_unflushed_notes(groups: [:default], error: nil)
+      return if startup_notes.empty?
+
+      error = nil if error.is_a?(SystemExit)
+      write_log(groups: groups, error: error, event: 'start stopped before the Lich log opened')
+    end
+
     # @param missing [Array<String>]
     # @param groups [Array<Symbol>]
     # @param result [BundlerRecovery::Result]
@@ -365,6 +756,11 @@ module Lich
                 recovery_note: "Private non-GTK bundle staged and activated. Details: #{result.log_path}")
     end
 
+    # Writes an entry to the missing-gems log. It is only for a start that
+    # does not continue: a failure, a declined repair, or a consented repair
+    # that exits or restarts Lich. Anything logged on a start that continues
+    # goes to the Lich debug log through {note} instead; notes still queued
+    # when a start stops are written into this entry.
     # @param missing [Array<String>]
     # @param groups [Array<Symbol>]
     # @param error [Exception, nil]
@@ -377,9 +773,10 @@ module Lich
       # verify! can run before init.rb creates TEMP_DIR (fresh install), so
       # ensure the directory exists or the alert would cite a log we never wrote.
       Dir.mkdir(TEMP_DIR) unless File.exist?(TEMP_DIR)
+      trim_log(log_path)
       File.open(log_path, 'a') do |f|
         f.puts "[#{Time.now}] Lich5 GemCheck #{event}"
-        f.puts message.gsub(/^/, '  ') if event == 'failure'
+        f.puts failure_message(error).gsub(/^/, '  ') if event == 'failure'
         f.puts
 
         if recovery_units
@@ -395,14 +792,29 @@ module Lich
           f.puts
         end
 
+        # A start can stop after GemCheck queued notes and before init.rb
+        # flushes them to the Lich debug log: activate! raising, or a later
+        # sqlite3 or gtk3 alert in init.rb. This start stops, so the notes go
+        # in this entry. Flushing clears the queue, so no note reaches both logs.
+        notes = []
+        flush_startup_notes { |message| notes << message }
+        unless notes.empty?
+          f.puts '  Noted earlier in this start:'
+          notes.each { |message| message.each_line { |line| f.puts "    #{line.chomp}" } }
+          f.puts
+        end
+
         f.puts '  Diagnostics:'
+        f.puts "    Lich:            #{defined?(LICH_VERSION) ? LICH_VERSION : 'unknown'}"
         f.puts "    Ruby:            #{RUBY_DESCRIPTION}"
-        f.puts "    Bundler:         #{safe_call { Bundler::VERSION }}"
-        f.puts "    Gemfile:         #{safe_call { Bundler.default_gemfile }}"
-        f.puts "    Lockfile:        #{safe_call { Bundler.default_lockfile }}"
+        f.puts "    Ruby path:       #{safe_call { RbConfig.ruby }}"
+        f.puts "    Gem home:        #{safe_call { Gem.dir }}"
+        f.puts "    Bundler:         #{self_healing_supported? ? 'not used by Windows startup policy' : safe_call { bundler::VERSION }}"
+        f.puts "    Gemfile:         #{self_healing_supported? ? ENV.fetch('BUNDLE_GEMFILE', File.expand_path('../Gemfile', __dir__)) : safe_call { bundler.default_gemfile }}"
+        f.puts "    Lockfile:        #{self_healing_supported? ? 'not used by Windows startup policy' : safe_call { bundler.default_lockfile }}"
         f.puts "    Working dir:     #{Dir.pwd}"
         f.puts "    Groups checked:  #{groups.inspect}"
-        f.puts "    All groups:      #{all_groups.inspect}"
+        f.puts "    All groups:      #{self_healing_supported? ? 'not evaluated by Windows version policy' : all_groups.inspect}"
         f.puts
 
         if missing.any?
@@ -414,40 +826,62 @@ module Lich
         f.puts
 
         if error
-          f.puts '  Bundler error:'
+          f.puts '  Underlying error:'
           f.puts "    Class:   #{error.class}"
           error.message.each_line { |line| f.puts "    #{line.chomp}" }
           f.puts
         end
 
         f.puts '  Declared dependencies in requested groups:'
-        safe_call { dependency_report(groups) }.to_s.each_line do |line|
+        safe_call { dependency_report(groups, floors: error.is_a?(AcceptedGemPolicy::RubyInventoryFloorError) ? error.gems : []) }.to_s.each_line do |line|
           f.puts "    #{line.chomp}"
         end
         f.puts
 
-        f.puts "  Download: #{RELEASE_URL}" if event == 'failure' && RUBY_PLATFORM =~ /mswin|mingw|cygwin/
+        f.puts "  Download: #{RELEASE_URL}" if event == 'failure' && !policy_failure?(error) && RUBY_PLATFORM =~ /mswin|mingw|cygwin/
         f.puts
       end
     rescue StandardError
       # Filesystem write failed; continue to GUI attempt.
     end
 
+    # Keeps the missing-gems log bounded: once it passes {LOG_MAX_BYTES}, only
+    # the newest whole entries within the last {LOG_KEEP_BYTES} are kept.
+    # @param log_path [String]
+    # @return [void]
+    def trim_log(log_path)
+      return unless File.file?(log_path) && File.size(log_path) > LOG_MAX_BYTES
+
+      # One byte more than the window, so an entry starting exactly at the
+      # window's first byte still has its preceding newline and is kept.
+      tail = File.open(log_path, 'rb') do |f|
+        f.seek(-(LOG_KEEP_BYTES + 1), IO::SEEK_END)
+        f.read
+      end
+      start = tail.index("\n[")
+      File.binwrite(log_path, start ? tail[(start + 1)..] : '')
+    rescue StandardError
+      # Trimming is best effort; the entry is still appended.
+    end
+
     # Builds a per-dependency status line for every gem in the requested
     # groups: name, requirement, and whether it's installed. This is the
     # single most useful piece of debug output when the detector disagrees
-    # with Bundler.
+    # with Bundler. A RubyInstaller gem below its inventory floor is marked
+    # as such: judged against the Gemfile alone it would print OK, although
+    # the floor is what stopped startup.
     # @param groups [Array<Symbol>]
+    # @param floors [Array<Hash>] RubyInventoryFloorError#gems entries
     # @return [String]
-    def dependency_report(groups)
-      deps = Bundler.definition.current_dependencies.select do |dep|
-        (dep.groups & groups).any?
-      end
+    def dependency_report(groups, floors: [])
+      deps = required_dependencies(groups)
       return '(none)' if deps.empty?
 
+      below = Array(floors).to_h { |entry| [entry.fetch(:name), entry] }
       deps.sort_by(&:name).map do |dep|
         installed = Gem::Specification.find_all_by_name(dep.name, dep.requirement)
         status = installed.any? ? "OK (#{installed.map(&:version).join(', ')})" : 'MISSING'
+        status = "BELOW FLOOR #{below[dep.name].fetch(:floor)} (#{installed.any? ? installed.map(&:version).join(', ') : 'none installed'})" if below.key?(dep.name)
         "#{dep.name.ljust(24)} #{dep.requirement.to_s.ljust(20)} #{status}"
       end.join("\n")
     end
@@ -502,12 +936,12 @@ module Lich
 
     # @param body [String]
     # @return [void]
-    def alert_windows(body)
+    def alert_windows(body, download: true)
       require 'win32ole'
       shell = WIN32OLE.new('WScript.Shell')
-      result = shell.Popup("#{body}\nClick OK to open the download page.",
-                           ALERT_TIMEOUT_SECONDS, TITLE, 1 + 64) # OK/Cancel + Information icon
-      shell.Run(RELEASE_URL) if result == 1
+      suffix = download ? "\nClick OK to open the download page." : ''
+      result = shell.Popup("#{body}#{suffix}", ALERT_TIMEOUT_SECONDS, TITLE, download ? 1 + 64 : 64)
+      shell.Run(RELEASE_URL) if download && result == 1
     end
 
     # @param body [String]
@@ -581,6 +1015,9 @@ module Lich
     # Wrapping a blocking Kernel#system call in Timeout can't do this safely,
     # since the spawned child keeps running as an orphan; spawning it
     # ourselves lets us kill it directly.
+    #
+    # Windows Ruby rejects TERM with Errno::EINVAL, so the child is ended
+    # with KILL there; elsewhere TERM gives the dialog a normal shutdown.
     # @param cmd [Array<String>] command and arguments for Process.spawn
     # @param timeout [Integer] seconds to wait before killing the process
     # @return [Boolean] whether the command exited on its own within the timeout
@@ -589,7 +1026,7 @@ module Lich
       Timeout.timeout(timeout) { Process.wait(pid) }
       true
     rescue Timeout::Error
-      Process.kill('TERM', pid)
+      Process.kill(Gem.win_platform? ? 'KILL' : 'TERM', pid)
       Process.wait(pid)
       false
     end

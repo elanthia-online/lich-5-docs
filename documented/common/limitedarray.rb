@@ -1,87 +1,130 @@
 # Carve out from lich.rbw
 # class LimitedArray 2024-06-13
 
-# Namespace for Lich 5, a Ruby scripting engine for text-based games.
+# Namespace for the Lich scripting engine.
 module Lich
-  # Namespace for common utility classes and modules.
+  # Namespace for common Lich utilities and data structures.
   module Common
     # Bounded script buffer with condition-variable-backed blocking reads.
     class LimitedArray < Array
-      # Mutating Array methods that require synchronization in {LimitedArray}.
+      # Array of mutator method names that require synchronization.
       #
-      # @return [Array<Symbol>] list of method names that modify the array
+      # These methods modify the array and are wrapped with mutex protection
+      # to ensure thread-safe concurrent access.
+      #
+      # @return [Array<Symbol>] frozen list of synchronized mutator method names
       SYNCHRONIZED_ARRAY_MUTATORS = %i[
         collect! compact! delete delete_at delete_if filter! keep_if map! pop
         reject! reverse! rotate! select! shuffle! slice! sort! sort_by! uniq!
       ].freeze
-      # Subset of {SYNCHRONIZED_ARRAY_MUTATORS} that return an Enumerator when called without a block.
+      # Subset of mutator methods that return an Enumerator when called without a block.
       #
-      # @return [Array<Symbol>] list of method names that support lazy evaluation
+      # When these methods are invoked without a block, they return an Enumerator
+      # for lazy evaluation instead of immediately modifying the array.
+      #
+      # @return [Array<Symbol>] frozen list of enumerator mutator method names
       ENUMERATOR_MUTATORS = %i[collect! delete_if filter! keep_if map! reject! select! sort_by!].freeze
 
-      # Unbound reference to Array#push, used to bypass overrides in synchronized operations.
+      # Unbound method reference for Array#push without synchronization.
       #
-      # @return [UnboundMethod]
+      # Used internally to invoke the base Array push behavior while maintaining
+      # control over synchronization and buffer overflow trimming.
+      #
+      # @return [Method] unbound instance method for push
       RAW_PUSH    = Array.instance_method(:push)
-      # Unbound reference to Array#unshift, used to bypass overrides in synchronized operations.
+      # Unbound method reference for Array#unshift without synchronization.
       #
-      # @return [UnboundMethod]
+      # Used internally to invoke the base Array unshift behavior while maintaining
+      # control over synchronization and buffer overflow trimming.
+      #
+      # @return [Method] unbound instance method for unshift
       RAW_UNSHIFT = Array.instance_method(:unshift)
-      # Unbound reference to Array#shift, used to bypass overrides in synchronized operations.
+      # Unbound method reference for Array#shift without synchronization.
       #
-      # @return [UnboundMethod]
+      # Used internally to invoke the base Array shift behavior while maintaining
+      # control over synchronization and buffer trimming.
+      #
+      # @return [Method] unbound instance method for shift
       RAW_SHIFT   = Array.instance_method(:shift)
-      # Unbound reference to Array#pop, used to bypass overrides in synchronized operations.
+      # Unbound method reference for Array#pop without synchronization.
       #
-      # @return [UnboundMethod]
+      # Used internally to invoke the base Array pop behavior while maintaining
+      # control over synchronization and buffer overflow trimming.
+      #
+      # @return [Method] unbound instance method for pop
       RAW_POP     = Array.instance_method(:pop)
-      # Unbound reference to Array#empty?, used to bypass overrides in synchronized operations.
+      # Unbound method reference for Array#empty? without synchronization.
       #
-      # @return [UnboundMethod]
+      # Used internally to check if the array is empty within synchronized blocks.
+      #
+      # @return [Method] unbound instance method for empty?
       RAW_EMPTY   = Array.instance_method(:empty?)
-      # Unbound reference to Array#length, used to bypass overrides in synchronized operations.
+      # Unbound method reference for Array#length without synchronization.
       #
-      # @return [UnboundMethod]
+      # Used internally to check array size for capacity enforcement within
+      # synchronized blocks.
+      #
+      # @return [Method] unbound instance method for length
       RAW_LENGTH  = Array.instance_method(:length)
-      # Unbound reference to Array#clear, used to bypass overrides in synchronized operations.
+      # Unbound method reference for Array#clear without synchronization.
       #
-      # @return [UnboundMethod]
+      # Used internally to invoke the base Array clear behavior within
+      # synchronized blocks.
+      #
+      # @return [Method] unbound instance method for clear
       RAW_CLEAR   = Array.instance_method(:clear)
-      # Unbound reference to Array#dup, used to bypass overrides in synchronized operations.
+      # Unbound method reference for Array#dup without synchronization.
       #
-      # @return [UnboundMethod]
+      # Used internally to create a snapshot of array contents within
+      # synchronized blocks.
+      #
+      # @return [Method] unbound instance method for dup
       RAW_DUP     = Array.instance_method(:dup)
-
-      # Global mutex protecting initialization of per-instance synchronization primitives.
+      # Unbound method reference for Array#index without synchronization.
       #
-      # @return [Mutex]
+      # Used internally to find items within synchronized blocks.
+      #
+      # @return [Method] unbound instance method for index
+      RAW_INDEX   = Array.instance_method(:index)
+
+      # Mutex protecting initialization of per-instance synchronization objects.
+      #
+      # Ensures thread-safe lazy initialization of @mutex and @condition
+      # in the #initialize_synchronization method.
+      #
       # @api private
+      # @return [Mutex] shared initialization lock
       INIT_MUTEX = Mutex.new
 
-      # Initializes a bounded array with a default size of 200 elements.
+      # Initializes a LimitedArray with an optional maximum capacity.
       #
-      # @param size [Integer] initial capacity; excess elements are trimmed from the front
-      # @param obj [Object] initial value to fill; optional
-      # @example
-      #   buf = Lich::Common::LimitedArray.new(5)
-      #   buf.max_size #=> 200
+      # Creates a bounded array with a default max_size of 200 elements.
+      # When the array exceeds this capacity, oldest elements are removed from
+      # the front automatically.
+      #
+      # @param size [Integer] initial number of elements to reserve (default 0)
+      # @param obj [Object] object to fill the initial size with (default nil)
+      # @return [void]
       def initialize(size = 0, obj = nil)
         @max_size = 200
         super
         trim_front_locked
       end
 
-      # Returns the maximum number of elements this array will hold.
+      # Returns the maximum capacity of the array.
       #
-      # @return [Integer] the size limit
+      # @return [Integer] the maximum number of elements allowed
       def max_size
         synchronize { @max_size }
       end
 
-      # Sets the maximum number of elements, trimming the front if necessary.
+      # Sets the maximum capacity of the array.
       #
-      # @param value [Integer] the new size limit, must be positive
-      # @return [Integer] the new max_size
+      # If the new capacity is smaller than the current size, elements are
+      # removed from the front until the array fits within the limit.
+      #
+      # @param value [Integer] the new maximum size (must be a positive integer)
+      # @return [Integer] the new maximum size
       # @raise [ArgumentError] if value is not a positive Integer
       def max_size=(value)
         unless value.is_a?(Integer) && value.positive?
@@ -94,15 +137,15 @@ module Lich
         end
       end
 
-      # Appends elements to the end of the array and trims the front if it exceeds max_size.
+      # Appends one or more items to the end of the array and maintains capacity.
       #
-      # Broadcasts to any threads waiting in {#wait_shift}.
+      # When items are pushed, any excess elements beyond max_size are removed
+      # from the front. All waiting threads are notified of the new data.
       #
-      # @param lines [Object] one or more elements to append
-      # @return [self]
+      # @param lines [Object] one or more items to append
+      # @return [LimitedArray] self
       # @example
-      #   buf = Lich::Common::LimitedArray.new
-      #   buf.push("line 1", "line 2")
+      #   buffer.push("line 1", "line 2") #=> #<Lich::Common::LimitedArray: ...>
       def push(*lines)
         synchronize do
           result = RAW_PUSH.bind_call(self, *lines)
@@ -114,15 +157,15 @@ module Lich
       alias_method :<<, :push
       alias_method :append, :push
 
-      # Prepends elements to the beginning of the array and trims the back if it exceeds max_size.
+      # Prepends one or more items to the beginning of the array and maintains capacity.
       #
-      # Broadcasts to any threads waiting in {#wait_shift}.
+      # When items are unshifted, any excess elements beyond max_size are removed
+      # from the end. All waiting threads are notified of the new data.
       #
-      # @param lines [Object] one or more elements to prepend
-      # @return [self]
+      # @param lines [Object] one or more items to prepend
+      # @return [LimitedArray] self
       # @example
-      #   buf = Lich::Common::LimitedArray.new
-      #   buf.unshift("first", "second")
+      #   buffer.unshift("first") #=> #<Lich::Common::LimitedArray: ...>
       def unshift(*lines)
         synchronize do
           result = RAW_UNSHIFT.bind_call(self, *lines)
@@ -133,32 +176,36 @@ module Lich
       end
       alias_method :prepend, :unshift
 
-      # Concatenates another array and trims the front if it exceeds max_size.
+      # Concatenates another array to the end, maintaining capacity limits.
       #
-      # @param other [Array] the array to concatenate
-      # @return [self]
+      # @param other [Array] array to concatenate
+      # @return [LimitedArray] self
       def concat(other)
         bounded_mutation(:concat, other)
       end
 
-      # Replaces the entire array contents and trims the front if it exceeds max_size.
+      # Replaces the entire contents with the contents of another array,
+      # maintaining capacity limits.
       #
-      # @param other [Array] the replacement contents
-      # @return [self]
+      # @param other [Array] array whose contents will replace this array's contents
+      # @return [LimitedArray] self
       def replace(other)
         bounded_mutation(:replace, other)
       end
 
-      # Inserts elements at the given index and trims the front if it exceeds max_size.
+      # Inserts objects at the specified index, maintaining capacity limits.
       #
-      # @param index [Integer] the insertion point
-      # @param objects [Object] one or more elements to insert
-      # @return [self]
+      # @param index [Integer] the position at which to insert
+      # @param objects [Object] one or more objects to insert
+      # @return [LimitedArray] self
       def insert(index, *objects)
         bounded_mutation(:insert, index, *objects)
       end
 
-      # Sets elements by index or range and trims the front if it exceeds max_size.
+      # Assigns elements by index or range, maintaining capacity limits.
+      #
+      # Supports assignment by index, range, or index with length:
+      # array[0] = value, array[0..2] = values, array[0, 2] = values
       #
       # @param args [Object] index/range and value(s) to assign
       # @return [Object] the assigned value(s)
@@ -166,40 +213,39 @@ module Lich
         bounded_mutation(:[]=, *args)
       end
 
-      # Fills the array with a value or block result and trims the front if it exceeds max_size.
+      # Fills the array with a value or block result, maintaining capacity limits.
       #
-      # @param args [Object] value or range and value
-      # @yield block to generate values
-      # @return [self]
+      # @param args [Object] value and optional range to fill
+      # @return [LimitedArray] self
       def fill(*args, &block)
         bounded_mutation(:fill, *args, &block)
       end
 
-      # Recursively flattens nested arrays and trims the front if it exceeds max_size.
+      # Recursively flattens nested arrays in place, maintaining capacity limits.
       #
-      # @param args [Integer] optional depth limit
-      # @return [self, nil] self if the array changed, nil otherwise
+      # @param args [Integer] optional recursion depth limit
+      # @return [LimitedArray, nil] self if elements were flattened, nil if no change
       def flatten!(*args)
         bounded_mutation(:flatten!, *args)
       end
 
-      # Appends an element to the end of the array (alias for push).
+      # Appends an item to the end (alias for #push).
       #
-      # @param line [Object] the element to append
-      # @return [self]
+      # @param line [Object] item to append
+      # @return [LimitedArray] self
       def shove(line)
         push(line)
       end
 
-      # Returns an empty array (placeholder for compatibility).
+      # Returns an empty array; for compatibility with other buffer implementations.
       #
-      # @return [Array] always returns an empty array
       # @api private
+      # @return [Array] always an empty array
       def history
         Array.new
       end
 
-      # Removes and returns the first element(s) from the front of the array.
+      # Removes and returns the first element(s) from the array.
       #
       # @param args [Integer] optional count of elements to remove
       # @return [Object, Array, nil] the removed element(s), or nil if empty
@@ -207,23 +253,26 @@ module Lich
         synchronize { RAW_SHIFT.bind_call(self, *args) }
       end
 
-      # Returns whether the array is empty.
+      # Checks if the array is empty.
       #
-      # @return [Boolean] true if the array has no elements
+      # @return [Boolean] true if the array contains no elements, false otherwise
       def empty?
         synchronize { RAW_EMPTY.bind_call(self) }
       end
 
       # Removes all elements from the array.
       #
-      # @return [self]
+      # @return [LimitedArray] self
       def clear
         synchronize { RAW_CLEAR.bind_call(self) }
       end
 
-      # Returns a shallow copy of the array.
+      # Creates a shallow copy of the array's current contents.
       #
-      # @return [Array] a new unsynchronized copy
+      # The returned array is a regular Array, not a LimitedArray, and is
+      # not synchronized with the original.
+      #
+      # @return [Array] snapshot of the array's contents
       def dup
         synchronize { RAW_DUP.bind_call(self) }
       end
@@ -242,9 +291,11 @@ module Lich
         end
       end
 
-      # Removes and returns the first element, or nil if the array is empty (non-blocking).
+      # Attempts to remove and return the first element without blocking.
       #
-      # @return [Object, nil] the removed element or nil
+      # Returns immediately whether or not an element is available.
+      #
+      # @return [Object, nil] the first element, or nil if the array is empty
       def try_shift
         synchronize do
           return nil if RAW_EMPTY.bind_call(self)
@@ -253,15 +304,34 @@ module Lich
         end
       end
 
-      # Returns a snapshot of the current array and clears it in one atomic operation.
+      # Atomically removes everything up to and including +item+, found by
+      # identity (equal?), then puts the last +keep+ removed items before it
+      # back at the front.
       #
-      # @return [Array] a shallow copy of the array before clearing
-      # @example
-      #   buf = Lich::Common::LimitedArray.new
-      #   buf.push(1, 2, 3)
-      #   snapshot = buf.clear_snapshot
-      #   snapshot #=> [1, 2, 3]
-      #   buf.empty? #=> true
+      # @param item [Object] the boundary to remove through
+      # @param keep [Integer] how many items just before the boundary to keep
+      # @return [Array, nil] the items up to and including the boundary (with
+      #   keep, this still lists the items put back), or nil (nothing removed)
+      #   when the boundary is not in the buffer, e.g. because it was evicted
+      #   at capacity
+      def shift_through(item, keep: 0)
+        synchronize do
+          index = RAW_INDEX.bind_call(self) { |entry| entry.equal?(item) }
+          return nil unless index
+
+          removed = RAW_SHIFT.bind_call(self, index + 1)
+          kept = keep.positive? ? removed[0...-1].last(keep) : []
+          RAW_UNSHIFT.bind_call(self, *kept) unless kept.empty?
+          removed
+        end
+      end
+
+      # Atomically returns a copy of the entire array and clears it.
+      #
+      # This method captures the current state and empties the buffer in a single
+      # synchronized operation, ensuring no data loss in concurrent scenarios.
+      #
+      # @return [Array] snapshot of the array's contents before clearing
       def clear_snapshot
         synchronize do
           snapshot = RAW_DUP.bind_call(self)

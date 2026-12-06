@@ -15,30 +15,29 @@
 
 require_relative 'pattern_gate'
 
-# Namespace for the Lich 5 scripting engine.
+# Namespace for the Lich scripting engine.
 module Lich
-  # Namespace for GemStone IV and DragonRealms specific functionality.
+  # Namespace for GemStone IV and DragonRealms game-specific code.
   module Gemstone
-    # Namespace for combat-related parsing and event definitions.
+    # Namespace for combat event parsing and definitions.
     module Combat
-      # Namespace for pattern definitions used to parse game server output.
+      # Namespace for combat pattern and event definitions.
       module Definitions
-        # Namespace for sequence pattern definitions and parsing.
+        # Combat sequence pattern definitions and parsing.
         #
-        # Sequences bracket multi-part combat actions: a start line announces it,
-        # per-target attack events unfold inside, and an end line closes it. Used to
-        # attribute spawned casts (e.g., a Blink flare firing an embedded Nature's Fury
-        # produces a full AoE sequence whose per-target events are children of the flare,
-        # not independent casts) and to bound multi-target attacks like mstrike and volley.
+        # A sequence brackets a multi-part combat action: the start line announces it, per-target attack events unfold inside it, and the end line closes it.
+        # Used to attribute spawned casts and to bound multi-target attacks like mstrike and volley.
         module Sequences
           SequenceDef = Struct.new(:name, :start_patterns, :end_patterns)
 
-          # Array of sequence pattern definitions.
+          # Combat sequence definitions.
           #
-          # Each SequenceDef contains a sequence name and the regex patterns that mark
-          # its start and end lines. Patterns use named captures to extract the target.
+          # Each entry defines a named sequence type with its opening and closing line patterns.
+          # Sequences bracket multi-part combat actions such as area-of-effect spells, multi-target attacks, and channeled abilities.
           #
-          # @return [Array<SequenceDef>]
+          # @return [Array<SequenceDef>] frozen array of sequence definitions
+          # @see #parse_start
+          # @see #parse_end
           SEQUENCE_DEFS = [
             SequenceDef.new(:earthen_fury, [
               /The ground beneath (?<target>.+?) begins to boil violently!/,
@@ -46,6 +45,19 @@ module Lich
               /The ground beneath (?<target>.+?) boils with renewed vigor!/,
               /The ground beneath (?<target>.+?) rumbles with renewed vigor!/
             ].freeze, [/The ground beneath (?<target>.+?) suddenly calms\./].freeze),
+            # Sandstorm (914): the opening engulfs the whole room, then each
+            # creature gets its own round (see :sandstorm in spells.rb), again
+            # at each surge, until the storm blows itself out. Only the
+            # caster's own form is known (GS4 logs 2026-11, ~87k casts).
+            SequenceDef.new(:sandstorm, [
+              /Sand bursts from the ground at your feet, spiraling up on a rising wind as it builds into a shrieking cyclone that engulfs the area!/
+            ].freeze, [/The sandstorm blows itself out, and the last of the windblown sand settles to the ground\./].freeze),
+            # Meteor Swarm (525): the caster's own opening, then meteor cycles
+            # every 3 seconds, each hitting some creatures (see :meteor_swarm
+            # in spells.rb), until the meteors cease (GS4 logs 2026-11-28).
+            SequenceDef.new(:meteor_swarm, [
+              /Celestial sigils scintillate in the air around you as you gesture heavenward, reaching into the blackness beyond the skies\./
+            ].freeze, [/Terrible silence blankets the area as the meteors cease to fall\./].freeze),
             SequenceDef.new(:mstrike, [
               /With great haste, you let loose a volley of shots!/,
               /With instinctive motions, you weave to and fro striking with deliberate and unrelenting fury!/,
@@ -68,15 +80,19 @@ module Lich
 
           # Lookup table mapping sequence start patterns to sequence names.
           #
-          # Built from SEQUENCE_DEFS for fast O(n) pattern matching of sequence starts.
+          # Built from {SEQUENCE_DEFS} as a flat array of [Regexp, Symbol] pairs for fast pattern matching.
           #
-          # @return [Array<[Regexp, Symbol]>]
+          # @return [Array<[Regexp, Symbol]>] frozen lookup table of start patterns and their corresponding sequence names
+          # @see #parse_start
+          # @see END_LOOKUP
           START_LOOKUP = SEQUENCE_DEFS.flat_map { |d| d.start_patterns.map { |rx| [rx, d.name] } }.freeze
           # Lookup table mapping sequence end patterns to sequence names.
           #
-          # Built from SEQUENCE_DEFS for fast O(n) pattern matching of sequence ends.
+          # Built from {SEQUENCE_DEFS} as a flat array of [Regexp, Symbol] pairs for fast pattern matching.
           #
-          # @return [Array<[Regexp, Symbol]>]
+          # @return [Array<[Regexp, Symbol]>] frozen lookup table of end patterns and their corresponding sequence names
+          # @see #parse_end
+          # @see START_LOOKUP
           END_LOOKUP   = SEQUENCE_DEFS.flat_map { |d| d.end_patterns.map { |rx| [rx, d.name] } }.freeze
 
           START_GATE, START_ALWAYS = PatternGate.build(START_LOOKUP.map(&:first))

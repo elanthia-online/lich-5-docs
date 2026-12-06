@@ -1,8 +1,8 @@
 # frozen_string_literal: true
 
-# Namespace for the Lich 5 scripting engine.
+# Namespace for Lich 5, a Ruby scripting engine for text-based games.
 module Lich
-  # Shared utilities for Lich 5.
+  # Namespace for common utilities shared across Lich 5.
   module Common
     # Duplex IO adapter that lets stdin/stdout stand in for a front-end client
     # socket in --pipe mode. Reads come from +input+ ($stdin), writes go to
@@ -17,7 +17,12 @@ module Lich
     # so SynchronizedSocket#alive? (@alive && !delegate.closed?) flips to false
     # and the normal disconnect/shutdown path runs.
     class PipeIO
-      # Creates a duplex IO adapter wrapping standard input and output streams.
+      # Upper bound, in seconds, on one readiness wait in #gets. Each wait
+      # re-resolves the input's OS handle, so this also bounds how long the
+      # reader can watch a handle that a spawn has replaced (see #gets).
+      READ_WAIT_SECONDS = 1.0
+
+      # Sets up the duplex IO adapter with input and output streams.
       #
       # @param input [IO] the input stream to read from (default: $stdin)
       # @param output [IO] the output stream to write to (default: $stdout)
@@ -31,7 +36,27 @@ module Lich
 
       # Client read loop calls this via SynchronizedSocket#method_missing.
       # Returns nil at EOF, which both ends the read loop and marks us closed.
+      #
+      # Waits for the input to be readable before reading, so an idle reader
+      # never has a native read pending. On Windows a synchronous ReadFile
+      # pending on stdin blocks CreateProcessW, which Ruby runs with the GVL
+      # held, so every Process.spawn / system / Open3 call froze the whole
+      # process until the front end sent its next line.
+      #
+      # The wait is bounded. On Windows IO.select resolves the fd to its OS
+      # handle once, on entry, and a spawn that redirects stdin (Open3, or
+      # spawn with in:) swaps fd 0's handle while the reader is parked. An
+      # unbounded select keeps polling the old handle and never wakes, not
+      # even for EOF; each bounded pass picks up the current one.
+      #
+      # A line already in Ruby's read buffer is returned without waiting
+      # (IO.select reports buffered data as readable). A partial line still
+      # blocks in the read until its newline arrives.
+      #
+      # @param args [Array] passed through to the input's #gets
+      # @return [String, nil] the next line, or nil at EOF
       def gets(*args)
+        nil until IO.select([@input], nil, nil, READ_WAIT_SECONDS)
         line = @input.gets(*args)
         @eof = true if line.nil?
         line
@@ -39,24 +64,33 @@ module Lich
 
       # Writes data to the output stream.
       #
-      # Delegates to the wrapped output stream's write method.
+      # Delegates all arguments to the underlying output stream's write method.
       #
-      # @param args [Object] arguments passed to the output stream's write method
-      # @return [Integer] the number of bytes written
-      # @api private
+      # @param args [Array] arguments passed to the output stream's write method
+      # @return [Integer] number of bytes written
       def write(*args, &block)
         @output.write(*args, &block)
       end
 
       # Writes lines to the output stream.
       #
-      # Delegates to the wrapped output stream's puts method.
+      # Delegates all arguments to the underlying output stream's puts method.
       #
-      # @param args [Object] arguments passed to the output stream's puts method
+      # @param args [Array] arguments passed to the output stream's puts method
       # @return [nil]
-      # @api private
       def puts(*args, &block)
         @output.puts(*args, &block)
+      end
+
+      # Forwards to the output stream. Process.spawn, system and backticks call
+      # $stdout.flush before forking, and $stdout is a SynchronizedSocket around
+      # this object in --pipe mode, so without it each spawn raised
+      # NoMethodError.
+      #
+      # @return [PipeIO] self, like IO#flush
+      def flush
+        @output.flush
+        self
       end
 
       # Consulted (through SynchronizedSocket#alive?) by the server read loop's
@@ -65,32 +99,29 @@ module Lich
         @eof
       end
 
-      # Marks the IO adapter as closed and flushes pending output.
+      # Marks the stream as closed and flushes the output.
       #
-      # Sets the EOF flag to true, signaling to SynchronizedSocket#alive? that the
-      # pipe is no longer active. The standard input and output file descriptors
-      # themselves are not closed.
+      # Sets the internal EOF flag to true without closing the underlying file
+      # descriptors (preserving $stdin and $stdout for the main process).
       #
-      # @return [nil]
+      # @return [void]
       def close
         @eof = true
         @output.flush rescue nil
         # Intentionally do not close the $stdin/$stdout file descriptors.
       end
 
-      # Sets whether the output stream flushes after each write.
+      # Sets the sync mode on the output stream.
       #
-      # @param value [Boolean] true to enable synchronous writes, false otherwise
-      # @return [Boolean]
-      # @api private
+      # @param value [Boolean] whether to sync the output stream
+      # @return [Boolean] the value passed
       def sync=(value)
         @output.sync = value
       end
 
-      # Returns whether the output stream is in synchronous write mode.
+      # Returns the sync mode of the output stream.
       #
-      # @return [Boolean] true if the output stream flushes after each write
-      # @api private
+      # @return [Boolean] whether the output stream is synced
       def sync
         @output.sync
       end

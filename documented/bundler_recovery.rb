@@ -7,7 +7,7 @@ require 'rbconfig'
 require 'rubygems/installer'
 require 'tmpdir'
 
-# Namespace for the Lich 5 scripting engine.
+# Namespace for Lich 5, a Ruby scripting engine for GemStone IV and DragonRealms.
 module Lich
   # Recovers missing non-GTK runtime gems on macOS. Bundler resolves and builds
   # in Lich's temporary directory first. A detached helper then promotes only
@@ -16,37 +16,35 @@ module Lich
   class BundlerRecovery
     LOG_FILENAME = 'lich5-bundler-recovery.log'
     LOCK_FILENAME = '.lich-bundler-recovery.lock'
-    # Bundler dependency groups excluded from Bundler recovery staging.
+    # Gem groups excluded from bundler resolution during macOS recovery.
     #
-    # @example
-    #   EXCLUDED_GROUPS #=> ["gtk", "development", "vscode", "profanity"]
+    # @return [Array<String>] an immutable list of group names to skip
     EXCLUDED_GROUPS = %w[gtk development vscode profanity].freeze
-    # Native gems requiring build tools and development headers during recovery.
+    # Native gems that must be explicitly required after installation to verify success.
     #
-    # @example
-    #   NATIVE_DEFAULT_GEMS #=> ["ox", "sqlite3"]
+    # @return [Array<String>] an immutable list of native gem names
     NATIVE_DEFAULT_GEMS = %w[ox sqlite3].freeze
 
     Result = Struct.new(:error, :log_path, :restart_required, keyword_init: true) do
-      # Returns true if the recovery operation completed without error.
+      # Returns whether the recovery succeeded (no error occurred).
       #
-      # @return [Boolean]
+      # @return [Boolean] true if error is nil, false otherwise
       def success?
         error.nil?
       end
     end
 
     class << self
-      # Returns true if the current Ruby platform is macOS.
+      # Returns whether the current Ruby runtime supports macOS Bundler recovery.
       #
-      # @return [Boolean]
-      # @api private
+      # @return [Boolean] true if running on macOS (darwin platform), false otherwise
       def supported?
         RUBY_PLATFORM.match?(/darwin/)
       end
 
       # Runs after the Lich process exits. The helper owns promotion, rollback,
-      # cleanup, and restart so the running Ruby never changes its own gems.
+      # cleanup, and the relaunch (sessions only; a one-shot command's payload
+      # has no restart) so the running Ruby never changes its own gems.
       def run_macos_replacement(payload_path)
         payload = nil
         payload = JSON.parse(File.read(payload_path))
@@ -58,13 +56,13 @@ module Lich
         false
       end
 
-      # Logs a failure from the macOS gem promotion helper process to the recovery log.
+      # Logs a helper process failure to the recovery log file.
       #
-      # Gracefully handles missing or unparseable payload data by falling back to a default
-      # temporary directory. If logging fails, the error is silently ignored.
+      # Attempts to append an error message with timestamp to the log. If the payload
+      # or log path cannot be determined, silently returns nil without raising.
       #
-      # @param payload_or_path [Hash, String] the parsed JSON payload (Hash) or path to the payload file (String)
-      # @param error [StandardError] the error raised by the helper
+      # @param payload_or_path [Hash, String] a promotion payload Hash or path to payload JSON
+      # @param error [StandardError] the exception that occurred
       # @return [void]
       # @api private
       def log_helper_failure(payload_or_path, error)
@@ -94,32 +92,30 @@ module Lich
       end
     end
 
-    # Creates a new recovery manager for staging and promoting gems on macOS.
-    #
-    # @param lich_dir [String] the path to the Lich installation directory
-    # @param gem_home [String] the target gem home directory (defaults to Gem.dir)
-    # @param helper_launcher [Proc, nil] a callable for launching the macOS helper process; if nil, uses {#launch_macos_helper}
-    # @param installer [Proc, nil] a callable for installing gems; if nil, uses {#install_gem}
-    # @return [void]
-    def initialize(lich_dir:, gem_home: Gem.dir, helper_launcher: nil, installer: nil)
+    # @param lich_dir [String] the Lich installation directory
+    # @param gem_home [String] the RubyGems home the helper promotes into
+    # @param helper_launcher [#call, nil] test seam that starts the helper
+    # @param installer [#call, nil] test seam that installs one gem file
+    # @param relaunch [Boolean] whether the helper relaunches Lich with its
+    #   original arguments; GemCheck passes false for a one-shot command
+    def initialize(lich_dir:, gem_home: Gem.dir, helper_launcher: nil, installer: nil, relaunch: true)
+      @relaunch = relaunch
       @lich_dir = File.expand_path(lich_dir)
       @gem_home = File.expand_path(gem_home)
       @helper_launcher = helper_launcher || method(:launch_macos_helper)
       @installer = installer || method(:install_gem)
     end
 
-    # Validates prerequisites for macOS Bundler recovery.
+    # Validates preconditions for macOS gem recovery.
     #
-    # Checks for macOS runtime support, required files and executables, and (when promoting
-    # native gems) development headers and build tools. Returns an error message if any
-    # check fails, or nil if all checks pass.
+    # Checks that macOS support is available, the Gemfile exists, Ruby and Bundler are
+    # executable, and (if native gems are missing) that build tools are installed.
     #
-    # @param missing [String, Array<String>] the gem name(s) being recovered
-    # @return [String, nil] error message if validation fails, nil if successful
+    # @param missing [Array<String>] gem names that failed to load
+    # @return [String, nil] an error message describing the first failed check, or nil if all checks pass
     # @example
-    #   recovery.preflight('ox') #=> nil (if all checks pass)
-    # @example
-    #   recovery.preflight('ox') #=> "Xcode Command Line Tools are required to build native Ruby gems" (if clang is missing)
+    #   instance.preflight(["ox", "sqlite3"]) #=> nil if all prerequisites are met
+    #   instance.preflight(["ox"]) #=> "Ruby development headers are not available at ..." if headers missing
     def preflight(missing)
       return 'macOS Bundler recovery is not supported by this Ruby runtime' unless self.class.supported?
       return "Gemfile not found at #{gemfile}" unless File.file?(gemfile)
@@ -252,8 +248,18 @@ module Lich
       {
         'schema' => 1, 'parent_pid' => Process.pid, 'lich_dir' => @lich_dir,
         'gem_home' => @gem_home, 'temp_dir' => temp_dir, 'work_dir' => work_dir,
-        'packages' => packages, 'restart' => { 'program' => File.join(@lich_dir, 'lich.rbw'), 'argv' => ARGV, 'chdir' => @lich_dir }
+        'packages' => packages, 'restart' => restart_target
       }
+    end
+
+    # What the helper relaunches once the repair is done, or nil when GemCheck
+    # asked for no relaunch (a one-shot command: its relaunch would run with
+    # output discarded, and its arguments can carry passwords that would
+    # otherwise be written into the payload).
+    def restart_target
+      return nil unless @relaunch
+
+      { 'program' => File.join(@lich_dir, 'lich.rbw'), 'argv' => ARGV, 'chdir' => @lich_dir }
     end
 
     def launch_macos_helper(payload_path)
@@ -288,7 +294,7 @@ module Lich
           raise
         end
       end
-      restart_lich(payload.fetch('restart'))
+      restart_lich(payload.fetch('restart')) if payload.fetch('restart')
     ensure
       FileUtils.rm_rf(cleanup_target) if defined?(cleanup_target) && cleanup_target
     end

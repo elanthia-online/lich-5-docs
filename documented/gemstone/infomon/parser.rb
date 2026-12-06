@@ -1,47 +1,38 @@
 # frozen_string_literal: true
 
-# Namespace for the Lich 5 scripting engine.
-#
-# @api private
+# Namespace for the Lich scripting engine and all official plugins.
 module Lich
-  # Namespace for GemStone IV game integration.
-  #
-  # @api private
+  # Namespace for game-specific integrations with GemStone IV and DragonRealms.
   module Gemstone
-    # Namespace for character information monitoring.
-    #
-    # @api private
+    # Namespace for Infomon, a persistent character information database that tracks stats, skills, spells, resources, and game state.
     module Infomon
       # this module handles all of the logic for parsing game lines that infomon depends on
       module Parser
-        # Namespace for regex patterns that match game output lines.
-        #
-        # Patterns are grouped by category: character stats, experience, skills,
-        # PSM (Profession Specialization Maneuvers), resources, wealth, status effects,
-        # spells, and enhancives. Each pattern uses named captures to extract game state.
+        # Regex patterns and compiled unions for parsing game output lines into Infomon database keys.
         module Pattern
           # Regex patterns grouped for Info, Exp, Skill and PSM parsing - calls upsert_batch to reduce db impact
-          CharRaceProf = /^Name:\s+(?<name>[A-z\s'-]+)\s+Race:\s+(?<race>[A-z]+|[A-z]+(?: |-)[A-z]+)\s+Profession:\s+(?<profession>[-A-z]+)/.freeze
-          CharGenderAgeExpLevel = /^Gender:\s+(?<gender>[A-z]+)\s+Age:\s+(?<age>[,0-9]+)\s+Expr:\s+(?<experience>[0-9,]+)\s+Level:\s+(?<level>[0-9]+)/.freeze
+          CharRaceProf = /^Name:\s+(?<name>[A-Za-z\s'-]+)\s+Race:\s+(?<race>[A-Za-z]+|[A-Za-z]+(?: |-)[A-Za-z]+)\s+Profession:\s+(?<profession>[-A-Za-z]+)/.freeze
+          CharGenderAgeExpLevel = /^Gender:\s+(?<gender>[A-Za-z]+)\s+Age:\s+(?<age>[,0-9]+)\s+Expr:\s+(?<experience>[0-9,]+)\s+Level:\s+(?<level>[0-9]+)/.freeze
           # Matches both 'info' (2 columns) and 'info full' (3 columns with base stats)
           # Base stats are optional - only present in 'info full' output
-          Stat = /^\s*(?<stat>[A-z]+)\s\((?:STR|CON|DEX|AGI|DIS|AUR|LOG|INT|WIS|INF)\):(?:\s+(?<base_value>\d+)\s+\((?<base_bonus>-?\d+)\)\s+[.]{3})?\s+(?<value>[0-9]+)\s\((?<bonus>-?[0-9]+)\)\s+[.]{3}\s+(?<enhanced_value>\d+)\s+\((?<enhanced_bonus>-?\d+)\)/.freeze
+          Stat = /^\s*(?<stat>[A-Za-z]+)\s\((?:STR|CON|DEX|AGI|DIS|AUR|LOG|INT|WIS|INF)\):(?:\s+(?<base_value>\d+)\s+\((?<base_bonus>-?\d+)\)\s+[.]{3})?\s+(?<value>[0-9]+)\s\((?<bonus>-?[0-9]+)\)\s+[.]{3}\s+(?<enhanced_value>\d+)\s+\((?<enhanced_bonus>-?\d+)\)/.freeze
           StatEnd = /^Mana:\s+-?\d+\s+Silver:\s(?<silver>-?[\d,]+)$/.freeze
           Fame = /^\s+Level: \d+\s+Fame: (?<fame>-?[\d,]+)$/.freeze # serves as ExprStart
           RealExp = %r{^\s+Experience: [\d,]+\s+Field Exp: (?<fxp_current>[\d,]+)/(?<fxp_max>[\d,]+)$}.freeze
           AscExp = /^\s+Ascension Exp: (?<ascension_experience>[\d,]+)\s+Recent Deaths: [\d,]+$/.freeze
           TotalExp = /^\s+Total Exp: (?<total_experience>[\d,]+)\s+Death's Sting: (?<deaths_sting>None|Light|Moderate|Sharp|Harsh|Piercing|Crushing)$/.freeze
-          # Matches the Long-Term Exp line from character status.
+          # Matches the Long-Term Exp and Deeds line from SKILLS output.
           #
-          # Captures the player's accumulated long-term experience (for exp penalty recovery)
-          # and deed count. Appears in the experience section of character info.
+          # Captures `long_term_experience` as a comma-separated integer string and `deeds` as an integer.
           #
-          # @return [Regexp] pattern with named captures: long_term_experience, deeds
+          # @return [Regexp] pattern with named capture groups
           # @example
-          #   "  Long-Term Exp: 50,000  Deeds: 3" =~ LTE
-          #   #=> Regexp.last_match[:long_term_experience] #=> "50,000"
-          #   #=> Regexp.last_match[:deeds] #=> "3"
-          # @see Pattern::Fame Pattern::RealExp
+          #   line = "   Long-Term Exp: 1,234,567     Deeds: 42"
+          #   line =~ Infomon::Parser::Pattern::LTE
+          #   Regexp.last_match[:long_term_experience] #=> "1,234,567"
+          #   Regexp.last_match[:deeds] #=> "42"
+          # @see Pattern.ExprEnd
+          # @see Parser.parse
           LTE = /^\s+Long-Term Exp: (?<long_term_experience>[\d,]+)\s+Deeds: (?<deeds>\d+)$/.freeze
           ExprEnd = /^\s+Exp (?:until lvl|to next TP): -?[\d,]+/.freeze
           SkillStart = /^\s\w+\s\(at level \d+\), your current skill bonuses and ranks/.freeze
@@ -52,20 +43,21 @@ module Lich
           GoalsEnded = /^Further information can be found in the FAQs\.$/.freeze
           InnCheckedOut = /^Leaving your room, you check back out of .*, wander over to the front desk and hand the room key back to the innkeeper\./.freeze
           PSMStart = /^\w+, the following (?<cat>Ascension Abilities|Armor Specializations|Combat Maneuvers|Feats|Shield Specializations|Weapon Techniques) are available:$/.freeze
-          # Matches a single PSM (Combat Maneuver, Feat, Specialization, Technique) ability line.
+          # Matches a Prestige Skill Move (PSM) entry line from ability list output.
           #
-          # Captures the ability name, its command, current ranks, and max ranks from
-          # the output of commands like COMBAT MANEUVERS, FEATS, or armor/shield/weapon lists.
+          # Captures the ability name, command for invocation, current ranks, and max ranks. Used by combat maneuvers, feats, weapon techniques, and armor/shield specializations.
           #
-          # @return [Regexp] pattern with named captures: name, command, ranks, max
+          # @return [Regexp] pattern with named capture groups: name, command, ranks, max
           # @example
-          #   "  Shield Bash     shieldbash  3/5" =~ PSM
-          #   #=> Regexp.last_match[:name] #=> "Shield Bash"
-          #   #=> Regexp.last_match[:command] #=> "shieldbash"
-          #   #=> Regexp.last_match[:ranks] #=> "3"
-          #   #=> Regexp.last_match[:max] #=> "5"
-          # @see Pattern::PSMStart Pattern::PSMEnd
-          PSM = /^\s+(?<name>[A-z\s\-':]+)\s+(?<command>[a-z]+)\s+(?<ranks>\d+)\/(?<max>\d+).*$/.freeze
+          #   line = "   Backstab           backstab           5/10   Cost: 15 Spirit Points (Passive)"
+          #   line =~ Infomon::Parser::Pattern::PSM
+          #   Regexp.last_match[:name] #=> "Backstab"
+          #   Regexp.last_match[:command] #=> "backstab"
+          #   Regexp.last_match[:ranks] #=> "5"
+          #   Regexp.last_match[:max] #=> "10"
+          # @see Pattern.PSMStart Pattern.PSMEnd
+          # @see Parser.parse
+          PSM = /^\s+(?<name>[A-Za-z\s\-':]+)\s+(?<command>[a-z]+)\s+(?<ranks>\d+)\/(?<max>\d+).*$/.freeze
           PSMEnd = /^   Subcategory: all$/.freeze
 
           # Single / low impact - single db write
@@ -80,12 +72,12 @@ module Lich
           SocietyResign = /^The Grandmaster says, "I'm sorry to hear that.  You are no longer in our service.|^The Poohbah looks at you sternly.  "I had high hopes for you," he says, "but if this be your decision, so be it\.  I hereby strip you of membership|^The Grandmaster says, "I'm sorry to hear that,.+I wish you well with any of your future endeavors./.freeze
           Warcries = /^\s+(?<name>(?:Bertrandt's Bellow|Yertie's Yowlp|Gerrelle's Growl|Seanette's Shout|Carn's Cry|Horland's Holler))$/.freeze
           NoWarcries = /^You must be an active member of the Warrior Guild to use this skill\.$/.freeze
-          LearnPSM = /^You have now achieved rank (?<rank>\d+) of (?<psm>[A-z\s]+), costing \d+ (?<cat>[A-z]+) .*?points\.$/
+          LearnPSM = /^You have now achieved rank (?<rank>\d+) of (?<psm>[A-Za-z\s\-':]+), costing \d+ (?<cat>[A-Za-z]+) .*?points\.$/
           # Technique covers Specialization (Armor and Shield), Technique (Weapon), and Feat
-          LearnTechnique = /^\[You have (?:gained|increased to) rank (?<rank>\d+) of (?<cat>[A-z]+).*: (?<psm>[A-z\s\-':]+)\.\]$/.freeze
-          UnlearnPSM = /^You decide to unlearn rank (?<rank>\d+) of (?<psm>[A-z\s\-':]+), regaining \d+ (?<cat>[A-z]+) .*?points\.$/
-          UnlearnTechnique = /^\[You have decreased to rank (?<rank>\d+) of (?<cat>[A-z]+).*: (?<psm>[A-z\s\-':]+)\.\]$/.freeze
-          LostTechnique = /^\[You are no longer trained in (?<cat>[A-z]+) .*: (?<psm>[A-z\s\-':]+)\.\]$/.freeze
+          LearnTechnique = /^\[You have (?:gained|increased to) rank (?<rank>\d+) of (?<cat>[A-Za-z]+).*: (?<psm>[A-Za-z\s\-':]+)\.\]$/.freeze
+          UnlearnPSM = /^You decide to unlearn rank (?<rank>\d+) of (?<psm>[A-Za-z\s\-':]+), regaining \d+ (?<cat>[A-Za-z]+) .*?points\.$/
+          UnlearnTechnique = /^\[You have decreased to rank (?<rank>\d+) of (?<cat>[A-Za-z]+).*: (?<psm>[A-Za-z\s\-':]+)\.\]$/.freeze
+          LostTechnique = /^\[You are no longer trained in (?<cat>[A-Za-z]+) .*: (?<psm>[A-Za-z\s\-':]+)\.\]$/.freeze
           Resource = /^(?:Essence|Necrotic Energy|Lore Knowledge|Motes of Tranquility|Devotion|Nature's Grace|Grit|Luck Inspiration|Guile|Vitality): (?<weekly>[0-9,]+)\/50,000 \(Weekly\)\s+(?<total>[0-9,]+)\/200,000 \(Total\)$/.freeze
           Suffused = /^Suffused (?<type>(?:Essence|Necrotic Energy|Lore Knowledge|Motes of Tranquility|Devotion|Nature's Grace|Grit|Luck Inspiration|Guile|Vitality)): (?<suffused>[0-9,]+)$/.freeze
           VolnFavor = /^Voln Favor: (?<favor>[-\d,]+)$/.freeze
@@ -116,7 +108,10 @@ module Lich
           AccountName = /^Account Name:     (?<name>[\w\d\-\_]+)$/.freeze
           AccountSubscription = /^Account Type:     (?<subscription>F2P|Standard|Premium|Platinum)(?: with Shattered)?(?: \(\w+\))?$/.freeze
           ProfileStart = /^PERSONAL INFORMATION$/.freeze
-          ProfileName = /^Name: (?<name>[\w\s]+)$/.freeze
+          # First word only: a surname can carry ' or - and the line can end in a
+          # status tag such as "(LOOKING FOR GROUP)", e.g.
+          #   Name: Somebody Ar'Example  (LOOKING FOR GROUP)
+          ProfileName = /^Name: (?<name>[A-Za-z]+)\b/.freeze
           ProfileHouseCHE = /^[A-Za-z\- ]+? (?:of House of the |of House of |of House |of )(?<house>Argent Aspis|Rising Phoenix|Paupers|Arcane Masters|Brigatta|Twilight Hall|Silvergate Inn|Sovyn|Sylvanfair|Helden Hall|White Haven|Beacon Hall|Rone Academy|Willow Hall|Moonstone Abbey|Obsidian Tower|Cairnfang Manor)(?: Archive)?$|^(?<none>No House affiliation)$/.freeze
           ResignCHE = /^(?:Once you have resigned from your House, you will be unable to rejoin without being inducted again by the |If you wish to renounce your membership in the |Before you can resign from the )(?:House |of House of the |of House of |of House |of )?(?<house>Argent Aspis|Rising Phoenix|Paupers|Arcane Masters|Brigatta|Twilight Hall|Silvergate Inn|Sovyn|Sylvanfair|Helden Hall|White Haven|Beacon Hall|Rone Academy|Willow Hall|Moonstone Abbey|Obsidian Tower|Cairnfang Manor)(?: Archive)?|^(?<none>The RESIGN command is for resigning your membership in a House, but you don't currently belong to any of the Cooperative Houses of Elanthia)\.$/.freeze
           ResignConfirmCHE = /^\[You have resigned from the (?:House |of House of the |of House of |of House |of )?(?<house>Argent Aspis|Rising Phoenix|Paupers|Arcane Masters|Brigatta|Twilight Hall|Silvergate Inn|Sovyn|Sylvanfair|Helden Hall|White Haven|Beacon Hall|Rone Academy|Willow Hall|Moonstone Abbey|Obsidian Tower|Cairnfang Manor)(?: Archive)?\.\]$/.freeze
@@ -171,15 +166,13 @@ module Lich
           EnhanciveOff = /^You (?:are no longer|already are not|are not currently) accepting the benefit(?:s)? of (?:your|any) enhancive (?:inventory )?items(?: in your inventory)?\./.freeze
           EnhancivePauses = /^You currently have (?<pauses>\d+) enhancive pauses? available\.$/.freeze
 
-          # List of all regex patterns used by Parser.parse for fast-path guarding.
+          # Comprehensive list of all anchored regex patterns that match game output lines.
           #
-          # These patterns are anchored to line start (^) and compiled into a union
-          # (AllStart) to enable O(1) matching: the regex engine attempts the match
-          # only at position 0 instead of scanning every position. Mid-line patterns
-          # that cannot use line-start anchoring are handled separately (AllMid).
+          # Every pattern is anchored to the start of the line (\A). Used by Parser.parse to build the AllStart fast-path guard; mid-line patterns are checked separately via AllMid.
           #
-          # @return [Array<Regexp>] all documented patterns, frozen
-          # @see Pattern::AllStart Pattern::AllMid
+          # @return [Array<Regexp>] all 54+ anchored patterns, frozen
+          # @see Pattern.AllStart Pattern.AllMid
+          # @see Parser.parse
           ALL_LIST = [CharRaceProf, CharGenderAgeExpLevel, Stat, StatEnd, Fame, RealExp, AscExp, TotalExp, LTE,
                       ExprEnd, SkillStart, Skill, SpellRanks, SkillEnd, PSMStart, PSM, PSMEnd, Levelup, SpellsSolo,
                       Citizenship, NoCitizenship, Society, NoSociety, SleepActive, SleepNoActive, BindActive,
@@ -209,15 +202,18 @@ module Lich
           AllStart = Regexp.new('\A(?:' + Regexp.union(ALL_LIST).source + ')').freeze
         end
 
-        # Tracks parser state during multi-line game output sequences.
+        # Tracks parser state machine for multi-line output sections (goals, profiles, enhancives).
         #
-        # Manages transitions between Ready, Goals training, Profile display,
-        # and multi-step Enhancive inventory reporting. Validates state transitions
-        # and prevents concurrent parsing of conflicting outputs.
+        # Prevents corruption of enhancive data when multiple INVENTORY ENHANCIVE output blocks are parsed concurrently. Only one enhancive section may parse at a time, enforced by mutex; state must be Ready before entering Goals/Profile, and must be in Profile before entering ProfileSelf.
+        #
+        # @api private
         module State
           @state = :ready
           Goals = :goals
           Profile = :profile
+          # PROFILE output whose Name: line is this character's; only this state
+          # may write CHE. Entered from Profile, left on the House line or prompt.
+          ProfileSelf = :profile_self
           Ready = :ready
           # Enhancive parsing states
           EnhanciveStats = :enhancive_stats
@@ -227,22 +223,24 @@ module Lich
           EnhanciveSpells = :enhancive_spells
           EnhanciveStatistics = :enhancive_statistics
 
-          # Transitions to a new parser state with validation.
+          # Transitions the parser to a new state, validating the transition is legal.
           #
-          # Goals and Profile states can only start from Ready. Enhancive states
-          # may start from Ready or transition between other Enhancive states.
-          # Raises if the transition is invalid for the current state.
+          # Goals and Profile may only be entered from Ready. ProfileSelf may only be entered from Profile. Enhancive states may be entered from Ready or transition between each other. Any invalid transition raises an error.
           #
-          # @param state [Symbol] the target state (one of Goals, Profile, Ready,
-          #   EnhanciveStats, EnhanciveSkills, EnhanciveResources, EnhanciveMartial,
-          #   EnhanciveSpells, EnhanciveStatistics)
+          # @param state [Symbol] the target state (:goals, :profile, :profile_self, :ready, :enhancive_stats, :enhancive_skills, :enhancive_resources, :enhancive_martial, :enhancive_spells, :enhancive_statistics)
           # @return [void]
-          # @raise [RuntimeError] if the state transition is invalid
+          # @raise [RuntimeError] if the transition from current state to target state is not permitted
+          # @api private
           # @see State.get State.enhancive_state?
           def self.set(state)
             case state
             when Goals, Profile
               unless @state.eql?(Ready)
+                Lich.log "error: Infomon::Parser::State is in invalid state(#{@state}) - caller: #{caller[0]}"
+                fail "--- Lich: error: Infomon::Parser::State is in invalid state(#{@state}) - caller: #{caller[0]}"
+              end
+            when ProfileSelf
+              unless @state.eql?(Profile)
                 Lich.log "error: Infomon::Parser::State is in invalid state(#{@state}) - caller: #{caller[0]}"
                 fail "--- Lich: error: Infomon::Parser::State is in invalid state(#{@state}) - caller: #{caller[0]}"
               end
@@ -258,17 +256,17 @@ module Lich
 
           # Returns the current parser state.
           #
-          # @return [Symbol] one of Goals, Profile, Ready, EnhanciveStats, EnhanciveSkills,
-          #   EnhanciveResources, EnhanciveMartial, EnhanciveSpells, or EnhanciveStatistics
-          # @see State.set
+          # @return [Symbol] the current state (:goals, :profile, :profile_self, :ready, :enhancive_stats, :enhancive_skills, :enhancive_resources, :enhancive_martial, :enhancive_spells, or :enhancive_statistics)
+          # @api private
+          # @see State.set State.enhancive_state?
           def self.get
             @state
           end
 
-          # Tests whether the parser is in an Enhancive multi-line sequence.
+          # Checks whether the parser is currently in one of the six enhancive parsing states.
           #
-          # @return [Boolean] true if in any Enhancive state (Stats, Skills, Resources,
-          #   Martial, Spells, or Statistics); false if Ready, Goals, or Profile
+          # @return [Boolean] true if state is one of :enhancive_stats, :enhancive_skills, :enhancive_resources, :enhancive_martial, :enhancive_spells, or :enhancive_statistics; false otherwise
+          # @api private
           # @see State.set State.get
           def self.enhancive_state?
             [EnhanciveStats, EnhanciveSkills, EnhanciveResources,
@@ -276,18 +274,18 @@ module Lich
           end
         end
 
-        # Normalizes a PSM category name to a database key.
+        # Maps a full category name from game output to its short database key.
         #
-        # Maps full category names from game output ("Armor Specializations",
-        # "Combat Maneuvers", etc.) to short codes for use as Infomon database keys.
+        # Used to standardize ability category strings for storage in Infomon.
         #
-        # @param category [String] the full category name from a PSMStart line
-        # @return [String] the normalized code: "Armor", "Ascension", "CMan", "Feat",
-        #   "Shield", or "Weapon"; returns nil if the category is unrecognized
+        # @param category [String] the category name from a game line, e.g. "Armor Specializations", "Combat Maneuvers"
+        # @return [String, nil] the short key ("Armor", "Ascension", "CMan", "Feat", "Shield", "Weapon"), or nil if the category is not recognized
         # @example
-        #   find_cat("Armor Specializations") #=> "Armor"
-        #   find_cat("Combat Maneuvers") #=> "CMan"
-        # @see Pattern::PSMStart
+        #   Parser.find_cat("Combat Maneuvers") #=> "CMan"
+        #   Parser.find_cat("Weapon Techniques") #=> "Weapon"
+        #   Parser.find_cat("Unknown") #=> nil
+        # @api private
+        # @see Parser.psm_key
         def self.find_cat(category)
           case category
           when /Armor/
@@ -303,6 +301,20 @@ module Lich
           when /Weapon/
             'Weapon'
           end
+        end
+
+        # Resolves a learn/unlearn line to its Infomon key.
+        #
+        # @param category [String] the category text from the game line
+        # @param psm [String] the ability name from the game line
+        # @return [String, nil] e.g. "ascension.kaistouch", or nil when the
+        #   name is not in that category's lookups (so no junk key is written)
+        def self.psm_key(category, psm)
+          cat = find_cat(category)
+          return nil unless cat
+
+          db_name = PSMS.find_name(psm, cat)
+          db_name && "#{cat.downcase}.#{db_name[:short_name]}"
         end
 
         # Updates character data from one game-output line.
@@ -536,25 +548,25 @@ module Lich
               :ok
             when Pattern::LearnPSM, Pattern::LearnTechnique
               match = Regexp.last_match
-              @psm_cat = find_cat(match[:cat])
-              seek_name = PSMS.name_normal(match[:psm])
-              db_name = PSMS.find_name(seek_name, @psm_cat)
-              Infomon.set("#{@psm_cat.downcase}.#{db_name[:short_name]}", match[:rank].to_i)
+              key = psm_key(match[:cat], match[:psm])
+              return :noop unless key
+
+              Infomon.set(key, match[:rank].to_i)
               :ok
             when Pattern::UnlearnPSM, Pattern::UnlearnTechnique
               match = Regexp.last_match
-              @psm_cat = find_cat(match[:cat])
-              seek_name = PSMS.name_normal(match[:psm])
+              key = psm_key(match[:cat], match[:psm])
+              return :noop unless key
+
               no_decrement = (match.string =~ /have decreased to/)
-              db_name = PSMS.find_name(seek_name, @psm_cat)
-              Infomon.set("#{@psm_cat.downcase}.#{db_name[:short_name]}", (no_decrement ? match[:rank].to_i : match[:rank].to_i - 1))
+              Infomon.set(key, (no_decrement ? match[:rank].to_i : match[:rank].to_i - 1))
               :ok
             when Pattern::LostTechnique
               match = Regexp.last_match
-              @psm_cat = find_cat(match[:cat])
-              seek_name = PSMS.name_normal(match[:psm])
-              db_name = PSMS.find_name(seek_name, @psm_cat)
-              Infomon.set("#{@psm_cat.downcase}.#{db_name[:short_name]}", 0)
+              key = psm_key(match[:cat], match[:psm])
+              return :noop unless key
+
+              Infomon.set(key, 0)
               :ok
             when Pattern::Resource
               match = Regexp.last_match
@@ -686,15 +698,17 @@ module Lich
               State.set(State::Profile)
               :ok
             when Pattern::ProfileName
-              match = Regexp.last_match
-              if State.get.eql?(State::Profile) && !match[:name].split(' ').include?(Char.name)
-                State.set(State::Ready)
+              if State.get.eql?(State::Profile)
+                # Fail closed: CHE is only written once the profile is confirmed to
+                # be this character's, so another player's House line (or a title
+                # such as "Chatelaine of Rone Academy") can never be recorded as ours.
+                State.set(Regexp.last_match[:name].eql?(Char.name) ? State::ProfileSelf : State::Ready)
                 :ok
               else
                 :noop
               end
             when Pattern::ProfileHouseCHE
-              if State.get.eql?(State::Profile)
+              if State.get.eql?(State::ProfileSelf)
                 match = Regexp.last_match
                 Infomon.set('che', (match[:none] ? 'none' : Lich::Util.normalize_name(match[:house])))
                 State.set(State::Ready)

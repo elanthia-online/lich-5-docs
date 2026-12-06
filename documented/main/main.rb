@@ -197,7 +197,7 @@ reconnect_if_wanted = proc {
 
   ## GUI starts here
 
-  elsif defined?(Gtk) and (ARGV.empty? or @argv_options[:gui])
+  elsif defined?(Gtk) and (Lich::GemCheck.launch_args.empty? or @argv_options[:gui])
     require File.join(LIB_DIR, 'common', 'gui_login.rb')
     gui_login
   end
@@ -515,7 +515,7 @@ reconnect_if_wanted = proc {
                        else
                          spawn(launcher_cmd)
                        end
-        Lich::Common::Frontend.pid = frontend_pid if defined?(Lich::Common::Frontend)
+        Lich::Common::Frontend.launched_pid = frontend_pid if defined?(Lich::Common::Frontend)
       rescue
         Lich.log "error: #{$!.to_s.sub(game_key.to_s, '[scrubbed key]')}\n\t#{$!.backtrace.join("\n\t")}"
         Lich.msgbox(:message => "error: #{$!.to_s.sub(game_key.to_s, '[scrubbed key]')}", :icon => :error)
@@ -870,10 +870,14 @@ reconnect_if_wanted = proc {
       # conditional, so no other reader can still be pending.
       game_key = nil
 
+      # A client that gets the script list from the session's set (no
+      # declaration of its own) is sent it now; a declaring one, on declaring.
+      Lich::Common::ScriptListFeed.client_ready($_CLIENT_)
+
       begin
         while (client_string = $_CLIENT_.gets)
           # SET_FRONTEND_CAPS: the rich-stream rewrites this client handles
-          # itself (docs/frontends/capability-declaration.md). Never sent to the game.
+          # itself (https://github.com/elanthia-online/lich-5/wiki/Front-End-Capability-Declaration). Never sent to the game.
           next if Lich::Common::ClientCapabilities.declare($_CLIENT_, client_string)
 
           if Frontend.supports_gsl?

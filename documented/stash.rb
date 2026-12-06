@@ -4,30 +4,30 @@ stash.rb: Core lich file for extending free_hands, empty_hands functions in
   required to be maintained.
 =end
 
-# Namespace for the Lich scripting engine.
+# Namespace for the Lich scripting engine and its core functionality.
 module Lich
-  # Container management and item manipulation for script inventory and hand control.
+  # Container and hand management for item stashing, equipping, and wielding.
   #
-  # Provides methods to stash items from hands, equip items into hands, find containers
-  # and items, and track bandolier weapons. Caches container and bandolier state to avoid
-  # redundant lookups.
+  # Provides methods to find containers by name, move items between hands and
+  # storage, manage ready-list integration, and synchronize hand state without
+  # dropping items. Extends the game's native free_hands and empty_hands behavior
+  # to work consistently across container types.
   module Stash
     @weapon_displayer ||= []
     @bandolier_weapon ||= {}
     @worn_items ||= {}
 
-    # Finds a container in inventory matching a name pattern.
+    # Finds a container in inventory by name, matching case-insensitively and
+    # allowing words to be non-adjacent (e.g., "leather pack" matches "leather
+    # reinforced pack").
     #
-    # Searches inventory with substring matching and allows words to be non-adjacent
-    # ("vultite bag" matches "vultite leather sack"). Accepts GameObj or String.
-    #
-    # @param param [GameObj, String] a container name or GameObj with a name to match
-    # @param loud_fail [Boolean] raise RuntimeError if container not found (default true)
+    # @param param [GameObj, String] a GameObj, or a container name to match
+    # @param loud_fail [Boolean] raise if no container matches; default true
     # @return [GameObj, nil] the container, or nil if loud_fail is false and not found
-    # @raise [RuntimeError] when loud_fail is true and the container cannot be found
+    # @raise [RuntimeError] when loud_fail and no container matches
     # @example
-    #   Lich::Stash.find_container("lootsack") #=> #<GameObj ...>
-    #   Lich::Stash.find_container("vultite bag") #=> matches "vultite leather bag"
+    #   Lich::Stash.find_container("leather pack")
+    #   Lich::Stash.find_container("leather pack", loud_fail: false)
     def self.find_container(param, loud_fail: true)
       param = param.name if param.is_a?(GameObj) # (Lich::Gemstone::GameObj)
       found_container = GameObj.inv.find do |container|
@@ -40,35 +40,35 @@ module Lich
       end
     end
 
-    # Gets a container and opens it if closed, caching it in @weapon_displayer.
+    # Ensures a container is ready to use: opens it if closed, displays its
+    # contents via the game's listing system when needed, and caches its id for
+    # future reference.
     #
-    # Calls find_container, opens it if needed via look-in and open commands, and tracks
-    # the container id in @weapon_displayer to avoid re-checking on future calls.
-    #
-    # @param param [GameObj, String] container name or GameObj
-    # @return [GameObj] the opened container
-    # @raise [RuntimeError] if the container cannot be found
-    # @see .find_container
+    # @param param [GameObj, String] a GameObj or container name
+    # @return [GameObj] the prepared container
+    # @raise [RuntimeError] when find_container fails
+    # @example
+    #   Lich::Stash.container("leather pack")
+    # @api private
     def self.container(param)
       container_to_check = find_container(param)
       unless @weapon_displayer.include?(container_to_check.id)
         result = Lich::Util.issue_command("look in ##{container_to_check.id}", /In the .*$|That is closed\.|^You glance at/, silent: true, quiet: true) if container_to_check.contents.nil?
-        fput "open ##{container_to_check.id}" if result.include?('That is closed.')
+        fput "open ##{container_to_check.id}" if result&.include?('That is closed.')
         @weapon_displayer.push(container_to_check.id) if GameObj.containers.find { |item| item[0] == container_to_check.id }.nil?
       end
       return container_to_check
     end
 
-    # Issues a command and waits for a condition with a timeout.
+    # Sends a command and waits for a user-supplied condition, raising if the
+    # condition is not met within the timeout.
     #
-    # Sends a command via fput, then polls the block until it returns true or the
-    # timeout expires. Raises if the timeout is exceeded.
-    #
-    # @param seconds [Integer] timeout in seconds (default 2)
+    # @param seconds [Integer] timeout in seconds; default 2
     # @param command [String] the command to send via fput
-    # @yield [String] the result of the command; block should return true when done
-    # @return [void]
-    # @raise [RuntimeError] when the block never returns true within the timeout
+    # @yield [result] the string result from fput; should return truthy to succeed
+    # @raise [RuntimeError] when the block does not return truthy before timeout
+    # @example
+    #   Lich::Stash.try_or_fail(seconds: 3, command: "get sword") { |result| result =~ /You pick up/ }
     # @api private
     def self.try_or_fail(seconds: 2, command: nil)
       result = fput(command)
@@ -77,17 +77,24 @@ module Lich
       fail "Error[command: #{command}, seconds: #{seconds}]" if Time.now > expiry
     end
 
-    # Drags an item into a bag using _drag, with special handling for bandolier weapons.
+    # Moves an item into a container using the _drag command, waiting up to 2
+    # seconds to confirm arrival, and caching bandolier weapons on success.
     #
-    # Sends _drag command and waits for the item to leave both hands or arrive in the bag.
-    # If the item dissolves into vapor (bandolier), records it and returns true. Retries
-    # for up to 2 seconds, polling every 0.1 seconds.
+    # Returns false only when the _drag command appears to have succeeded but the
+    # item never appeared in the container listing; in this case the item has gone
+    # somewhere and another container cannot help. Nil items and items without ids
+    # (empty hands) return false immediately.
     #
-    # @param bag [GameObj, String] the destination container name or GameObj
-    # @param item [GameObj] the item to move
-    # @return [Boolean] true if the item was placed, false if the operation timed out
-    # @see .container
+    # @param bag [GameObj, String] a GameObj container or container name
+    # @param item [GameObj] the item to stash; may be nil
+    # @return [Boolean, nil] true when item is in container or was vaporized; false when stash failed; nil when item or id is nil
+    # @example
+    #   Lich::Stash.add_to_bag("leather pack", GameObj[12345])
+    # @api private
     def self.add_to_bag(bag, item)
+      # An empty hand is a GameObj with a nil id; "_drag # #bag" reaches the game.
+      return false if item.nil? || item.id.nil?
+
       bag = container(bag)
       try_or_fail(command: "_drag ##{item.id} ##{bag.id}") do |result|
         # Check for vapor message first (bandolier)
@@ -107,14 +114,13 @@ module Lich
       end
     end
 
-    # Attempts to wear an item, moving it from inventory to worn slots.
+    # Attempts to move a worn item into inventory using the wear command, which
+    # sometimes succeeds by actually removing worn-layer items into the inventory.
     #
-    # Sends wear command and waits for the item to leave both hands and appear in inventory.
-    # Returns false if the wear location is full ("You can only wear two items in that location.").
-    # Retries for up to 2 seconds, polling every 0.1 seconds. Records worn status in @worn_items.
-    #
-    # @param item [GameObj] the item to wear
-    # @return [Boolean] true if successfully worn, false if the location is full or worn failed
+    # @param item [GameObj] the item to move from worn inventory
+    # @return [Boolean] false when the move completes or the item is ethereal
+    # @example
+    #   Lich::Stash.wear_to_inv(GameObj[shield_id])
     # @api private
     def self.wear_to_inv(item)
       try_or_fail(command: "wear ##{item.id}") do |result|
@@ -128,15 +134,14 @@ module Lich
       end
     end
 
-    # Finds the bandolier bag containing an item, using the mist indicator.
+    # Finds which bandolier bag holds an item by checking the "Surrounded by some
+    # swirling mist is" indicator from container lookups, using item noun matching.
+    # Caches the result for reuse and marks items not found as "unknown".
     #
-    # Issues "inventory containers" and searches each container for the item by looking
-    # for the line "Surrounded by some swirling mist is <noun>". Caches the result in
-    # @bandolier_weapon[item.name]. Returns nil (stored as "unknown") if not found in any
-    # container. Waits for round time before each command.
-    #
-    # @param item [GameObj] the item to find in a bandolier
-    # @return [String, nil] the cached container id, or nil if the item is in no bandolier
+    # @param item [GameObj] the item to locate in a bandolier bag
+    # @return [String, nil] the bandolier bag id if found; nil if not found or unknown
+    # @example
+    #   Lich::Stash.find_bandolier_bag(GameObj[sword_id])
     # @api private
     def self.find_bandolier_bag(item)
       # Return cached value if valid and item exists in inventory
@@ -187,20 +192,23 @@ module Lich
       @bandolier_weapon[item.name] = found_container&.id || "unknown"
     end
 
-    # Removes an item or items from hand(s) and stashes them, recording restore actions.
+    # Empties one or both hands by moving items to sheaths (from ReadyList),
+    # StowList default, weaponsack (UserVars.weaponsack), lootsack (UserVars.lootsack),
+    # or other available containers. Pushes "restore" actions onto the process-wide
+    # $fill_*_hand_actions stacks to be called later by equip_hands.
     #
-    # Removes items from one or both hands using remove/wear for worn items, or get for
-    # other locations. Consulted the ReadyList to decide whether to stow in a sheath or
-    # default stow container. Pushes a proc onto $fill_right_hand_actions, $fill_left_hand_actions,
-    # or $fill_hands_actions that will restore the item when equip_hands is called with
-    # the matching flag. Does nothing if the hand is already empty. Uses ReadyList and
-    # StowList for sheath and stow container configuration.
+    # Handles worn items (shields, cloaks) by wearing them back; ethereal items via
+    # tattoo rubbing; and bandolier weapons via bandolier activation. Never drops
+    # items. When no container can hold an item it remains in hand and the restore
+    # action still fires.
     #
-    # @param right [Boolean] stash the right hand (default false)
-    # @param left [Boolean] stash the left hand (default false)
-    # @param both [Boolean] stash both hands; overrides right and left (default false)
+    # @param right [Boolean] empty the right hand; default false
+    # @param left [Boolean] empty the left hand; default false
+    # @param both [Boolean] empty both hands; default false (overrides right/left)
     # @return [void]
-    # @see .equip_hands
+    # @example
+    #   Lich::Stash.stash_hands(right: true)
+    #   Lich::Stash.stash_hands(both: true)
     def self.stash_hands(right: false, left: false, both: false)
       $fill_hands_actions ||= Array.new
       $fill_left_hand_actions ||= Array.new
@@ -244,7 +252,7 @@ module Lich
       other_containers_var = nil
       other_containers = proc {
         results = Lich::Util.issue_command('inventory containers', /^(?:You are (?:carrying nothing|holding no containers) at this time|You are wearing)/, silent: true, quiet: true)
-        other_containers_ids = results.to_s.scan(/exist=\\"(.*?)\\"/).flatten - [lootsack.id]
+        other_containers_ids = results.to_s.scan(/exist=\\"(.*?)\\"/).flatten - [lootsack&.id]
         other_containers_var = GameObj.inv.find_all { |obj| other_containers_ids.include?(obj.id) }
         other_containers_var
       }
@@ -290,10 +298,13 @@ module Lich
           else
             result = nil
           end
-          if result.nil? || !result
+          # add_to_bag is false when a container's listing never showed the item,
+          # even though the drag landed. Once the item has left the hand it has
+          # gone somewhere, so another container cannot help.
+          if (result.nil? || !result) && in_hand?(left_hand)
             for container in other_containers.call
-              result = Lich::Stash::add_to_bag(container, GameObj.left_hand)
-              break if result
+              result = Lich::Stash::add_to_bag(container, left_hand)
+              break if result || !in_hand?(left_hand)
             end
           end
         end
@@ -330,10 +341,11 @@ module Lich
           result = nil
         end
         sleep 0.1
-        if result.nil? || !result
+        # See the left hand above: an unconfirmed drag may still have landed.
+        if (result.nil? || !result) && in_hand?(right_hand)
           for container in other_containers.call
-            result = Lich::Stash::add_to_bag(container, GameObj.right_hand)
-            break if result
+            result = Lich::Stash::add_to_bag(container, right_hand)
+            break if result || !in_hand?(right_hand)
           end
         end
       end
@@ -351,9 +363,10 @@ module Lich
     # Every command is sent by id, so an ambiguous noun never reaches the game.
     # -------------------------------------------------------------------------
 
-    # Symbol array of valid hand names.
+    # Valid hand symbols for hand-manipulation methods.
     #
-    # @see .wield .hands .empty_hand?
+    # @example
+    #   Lich::Stash::HANDS #=> [:right, :left]
     HANDS = %i[right left].freeze
 
     ITEM_CONFIRM_TRIES = 20
@@ -436,14 +449,14 @@ module Lich
       true
     end
 
-    # Pattern matching responses to open attempts.
+    # Pattern matching success and failure responses from the open command.
     #
-    # Matches success ("You open", already open), failure ("You can't", "locked"),
-    # and permission errors ("You don't seem", "You need").
+    # Matches game messages indicating a container is now open, already open,
+    # locked, or cannot be opened for other reasons.
     #
     # @example
-    #   "You open the bag." =~ OPEN_CONFIRM #=> 0
-    #   "That is locked." =~ OPEN_CONFIRM #=> 24
+    #   "You open the leather pack." =~ Lich::Stash::OPEN_CONFIRM #=> 0
+    #   "That is locked." =~ Lich::Stash::OPEN_CONFIRM #=> 7
     # @see .open_container
     OPEN_CONFIRM = /^You open|^That is already open|^It is already open|^You can't|^You don't seem|^You need|is locked/.freeze
 
@@ -706,18 +719,21 @@ module Lich
 
     private_class_method :find_ready_item, :known_items, :known_items_ranked, :match_specificity, :name_matches?, :inventory_matches
 
-    # Executes stashed restore actions for one or both hands.
+    # Pops and executes the most recent stash actions from the process-wide
+    # $fill_hands_actions, $fill_left_hand_actions, or $fill_right_hand_actions
+    # stack(s), restoring items that were moved by stash_hands.
     #
-    # Pops the most recent proc from $fill_left_hand_actions, $fill_right_hand_actions,
-    # or $fill_hands_actions and calls it to restore the item(s) that were in hand before
-    # the matching stash_hands call. When no hand is specified, prefers right hand if
-    # available, then left hand. Does nothing if no matching actions are queued.
+    # When no hand is specified, right takes priority if its stack is not empty,
+    # otherwise left is used.
     #
-    # @param left [Boolean] restore the left hand (default false)
-    # @param right [Boolean] restore the right hand (default false)
-    # @param both [Boolean] restore both hands; overrides left and right (default false)
+    # @param right [Boolean] restore the right hand; default false
+    # @param left [Boolean] restore the left hand; default false
+    # @param both [Boolean] restore both hands; default false (overrides right/left)
     # @return [void]
-    # @see .stash_hands
+    # @example
+    #   Lich::Stash.stash_hands(right: true)
+    #   # ... do work ...
+    #   Lich::Stash.equip_hands(right: true)
     def self.equip_hands(left: false, right: false, both: false)
       if both
         for action in $fill_hands_actions.pop

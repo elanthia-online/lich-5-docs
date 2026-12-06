@@ -4,11 +4,11 @@ require "net/http"
 require "uri"
 require_relative "launch_result"
 
-# Namespace for Lich 5, the Ruby scripting engine for GemStone IV and DragonRealms.
+# Namespace for the Lich 5 scripting engine and all its components.
 module Lich
-  # Namespace for shared functionality across Lich subsystems.
+  # Namespace for shared utilities across Lich 5.
   module Common
-    # Namespace for account authentication backends.
+    # Namespace for authentication backends against game servers.
     module Authentication
       # HTTPS-based fallback authentication against play.net's web login flow
       # (www.play.net), for use when the TLS EAccess protocol
@@ -17,7 +17,7 @@ module Lich
       # Mirrors EAccess's public interface (.auth / .auth_with_timeout) and
       # returns the same login_info hash shape (lowercase GAMEHOST/GAMEPORT/KEY
       # keys, etc.) so Authenticator can select a backend without callers
-      # changing. See docs/web-login-protocol-analysis.md for how this
+      # changing. See https://github.com/elanthia-online/lich-5/wiki/Web-Login-Protocol-Analysis for how this
       # contract was reverse-engineered from a live browser capture, and for
       # what remains unconfirmed.
       #
@@ -36,14 +36,14 @@ module Lich
       module WebLogin
         # Raised on login failure or when a character/game code can't be resolved.
         # error_code is a best-effort label, not a stable server-provided code
-        # like EAccess's REJECT/NORECORD/etc -- see docs/web-login-protocol-analysis.md
+        # like EAccess's REJECT/NORECORD/etc -- see https://github.com/elanthia-online/lich-5/wiki/Web-Login-Protocol-Analysis
         # "Open Questions" for what remains unconfirmed.
         class AuthenticationError < StandardError
           attr_reader :error_code
 
-          # Initializes the error with a best-effort error code label.
+          # Initializes an AuthenticationError with the given error code.
           #
-          # @param error_code [String] the error code label (e.g. "LOGIN_FAILED", "CHARACTER_NOT_FOUND")
+          # @param error_code [String] a label describing the error condition (e.g. "LOGIN_FAILED", "CHARACTER_NOT_FOUND")
           # @return [void]
           def initialize(error_code)
             @error_code = error_code
@@ -133,7 +133,7 @@ module Lich
         # DR/DRT/GSF -- only GS3->GS4 has ever diverged) so a tester who does
         # have access can exercise this without a code change. See
         # .extract_connection_info for what "unverified" relaxes and what it
-        # still enforces, and docs/web-login-protocol-analysis.md for what to
+        # still enforces, and https://github.com/elanthia-online/lich-5/wiki/Web-Login-Protocol-Analysis for what to
         # do once a real result comes back: hardcode the observed host/port
         # here and this comment no longer applies.
         #
@@ -317,7 +317,7 @@ module Lich
 
         # Step 1a: scrape the requested instance's character-selection page
         # for the charID matching `character`. See
-        # docs/web-login-protocol-analysis.md for the exact markup this
+        # https://github.com/elanthia-online/lich-5/wiki/Web-Login-Protocol-Analysis for the exact markup this
         # depends on and why it's the most fragile part of this module.
         #
         # @param http [Net::HTTP] open connection to BASE_HOST
@@ -326,7 +326,7 @@ module Lich
         # @param character [String] character name to match (case-insensitive)
         # @return [String] the matched charID (e.g. "W_ACCOUNT_000")
         # @raise [AuthenticationError] "NO_SUBSCRIPTION" if the account has no active subscription
-        #   on this instance, "CHARACTER_NOT_FOUND" if no radio input matches a 200 response, or
+        #   on this instance, "CHARACTER_NOT_FOUND" if no character label on a 200 response names it (with its id present in the page), or
         #   "UNEXPECTED_CHARACTER_LIST_RESPONSE" for any other non-200 response (a 3xx to anywhere
         #   but subscription_needed.asp, or a 4xx/5xx)
         # @api private
@@ -366,8 +366,15 @@ module Lich
           raise AuthenticationError, "UNEXPECTED_CHARACTER_LIST_RESPONSE" unless code == 200
 
           body = response.body.to_s
-          body.scan(/id="(W_[A-Za-z0-9_]+)"[^>]*>\s*<label for="\1"><span[^>]*>([^<]+)<\/span>/).each do |char_code, name|
-            return char_code if name.strip.casecmp?(character)
+          # Each character is a radio input plus a label naming it:
+          #   <input type=radio name="charID" id="W_ACCT_000" ...>
+          #   <label for="W_ACCT_000"><span class="normS1">Name</span></label>
+          # Match the label alone, then check that its id also appears in the
+          # page (a string check, not a parse of the radio input). Matching
+          # the input's id with a backreference would turn off Ruby's regexp
+          # memoization and make the scan quadratic on a hostile body.
+          body.scan(/<label for="(W_[A-Za-z0-9_]+)"><span[^<>]*>([^<]+)<\/span>/).each do |char_code, name|
+            return char_code if name.strip.casecmp?(character) && body.include?(%(id="#{char_code}"))
           end
 
           raise AuthenticationError, "CHARACTER_NOT_FOUND"
@@ -390,7 +397,7 @@ module Lich
           request.body = URI.encode_www_form(
             charID: char_code,
             # Present in every confirmed live capture except GemStone Test's
-            # (see docs/web-login-protocol-analysis.md) -- sent unconditionally
+            # (see https://github.com/elanthia-online/lich-5/wiki/Web-Login-Protocol-Analysis) -- sent unconditionally
             # since an extra form field the server doesn't need for that one
             # case is far cheaper than silently omitting one it does need.
             NEWCHARSUB: "TRUE",

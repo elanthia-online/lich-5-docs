@@ -37,26 +37,23 @@ require_relative('./psms/warcry.rb')
 require_relative('./psms/ascension.rb')
 require_relative('./psms/qstrike.rb')
 
-# Namespace for the Lich scripting engine.
+# Namespace for the Lich scripting engine and its subsystems.
 module Lich
-  # Namespace for GemStone IV scripting interfaces and game data.
+  # Namespace for GemStone IV game mechanics and APIs.
   module Gemstone
-    # Unified interface for Player System Manager (PSM) skills in GemStone IV.
+    # Provides a unified interface for interacting with Player System Manager (PSM) skills in GemStone IV.
     #
-    # Provides centralized utilities for Combat Maneuvers, Shield Specializations, Feats,
-    # Warcries, Weapon Techniques, Armor Specializations, and Ascension abilities.
-    # Handles skill lookup, stamina cost validation, cooldown checks, and command generation.
+    # This module acts as a central registry and utility for normalizing skill names, querying available PSM skills
+    # by type (Combat Maneuvers, Shield Specializations, Feats, Warcries, Weapon Techniques, Armor Specializations),
+    # determining stamina costs, evaluating eligibility for forced roundtime actions, and detecting common failure
+    # responses via pattern matching. Each PSM category is defined in its own submodule.
     #
-    # PSM categories are defined in separate submodules, each loadable as a file
-    # under psms/: {Lich::Gemstone::CMan}, {Lich::Gemstone::Shield}, {Lich::Gemstone::Feat},
-    # {Lich::Gemstone::Weapon}, {Lich::Gemstone::Armor}, {Lich::Gemstone::Warcry},
-    # {Lich::Gemstone::Ascension}, and {Lich::Gemstone::QStrike}.
-    #
-    # @example Check if a combat maneuver can be used with current stamina
-    #   PSMS.assess("bullrush", "CMan", true)
-    #
-    # @example Generate a technique command
-    #   PSMS.command("cman", "bullrush", GameObj.targets.first)
+    # @see Lich::Gemstone::CMan
+    # @see Lich::Gemstone::Shield
+    # @see Lich::Gemstone::Feat
+    # @see Lich::Gemstone::Weapon
+    # @see Lich::Gemstone::Armor
+    # @see Lich::Gemstone::Warcry
     module PSMS
       # Normalizes a name for internal lookup consistency.
       #
@@ -86,7 +83,8 @@ module Lich
       #   PSMS.find_name("feint", "CMan")
       #   # => { long_name: "combat_feint", short_name: "feint", cost: 10 }
       def self.find_name(name, type)
-        name = self.name_normal(name)
+        # squeeze: "Elemental Lore - Air" normalizes to elemental_lore___air
+        name = self.name_normal(name).squeeze("_")
         Object.const_get("Lich::Gemstone::#{type}").method("#{type.downcase}_lookups").call
               .find { |h| h[:long_name].eql?(name) || h[:short_name].eql?(name) }
       end

@@ -15,39 +15,32 @@ require_relative '../util/deep_freeze'
 # the main Frontend implementation continues in the module reopening below.
 module Lich
   module Common
-    # Catalog and capabilities interface for game frontends.
-    #
-    # Manages frontend definitions and capabilities (xml, gsl, streams, mono, etc.),
-    # maintaining both built-in defaults (wrayth, stormfront, genie, etc.) and
-    # user-defined custom frontends from settings. The registry is thread-safe and
-    # snapshot-backed for atomic reloads.
-    #
-    # Script authors query capabilities via {.supports_xml?}, {.supports_streams?},
-    # {.has_capability?}, and retrieval via {.definition_for}. Frontend detection and
-    # launch fall to the bootstrapping layer.
     module Frontend
-      # Canonical platform identifiers recognized by frontend discovery and launch plans.
+      # Canonical platform keys used by discovery and launch-plan metadata.
       #
       # @return [Array<Symbol>]
-      # @see .platform_key
       PLATFORM_KEYS = %i[darwin linux windows unsupported].freeze
-      # Capabilities that may be declared by custom frontends.
+      # Permitted capability symbols for custom frontend registration.
       #
-      # Runtime-only implementation details (e.g., negotiated during login) are
-      # deliberately excluded from this public vocabulary.
+      # :xml - Frontend understands XML protocol.
+      # :gsl - Frontend understands game script language (GSL).
+      # :streams - Frontend supports stream-based data delivery.
+      # :mono - Frontend renders monospace output.
+      # :room_window - Frontend has a dedicated room display window.
+      # :sentinel - Frontend supports the origin sentinel marker.
+      # :room_element - Frontend renders inline <room> blocks natively.
+      # :game_links - Frontend handles DragonRealms object links (<a exist>).
+      # :double_bold - Frontend handles doubled bold tags on creatures.
+      # :script_list - Frontend displays active script list.
       #
       # @return [Array<Symbol>]
-      # @see .capability_vocabulary
-      CAPABILITY_VOCABULARY = %i[xml gsl streams mono room_window sentinel room_element game_links double_bold].freeze
-      # Manifest of shipped frontend definitions paired with their file paths.
+      CAPABILITY_VOCABULARY = %i[xml gsl streams mono room_window sentinel room_element game_links double_bold script_list].freeze
+      # Pairs of [canonical_id, filename] for shipped frontend definitions.
       #
-      # Each entry is [canonical_id, file_name]: the id is lowercased and used for
-      # canonical lookup and to validate each definition file's :id field; the file_name
-      # is loaded from the frontend/ subdirectory. Order is preserved in GTK selectors
-      # and legacy capability constants.
+      # Each entry loads the corresponding .rb file from frontend/ and registers it
+      # via the catalog. Order is preserved in the GTK selector.
       #
       # @return [Array<Array<String>>]
-      # @see BUILT_IN_FRONTEND_IDS
       BUILT_IN_DEFINITION_FILES = [
         %w[stormfront wrayth],
         %w[profanity profanity],
@@ -58,10 +51,12 @@ module Lich
         %w[avalon avalon],
         %w[saga saga]
       ].freeze
-      # Stable canonical identifiers for built-in frontends, in registration order.
+      # Canonical identifiers owned by Lich's shipped frontend catalog.
+      #
+      # User configuration may only override launch-specific fields; identity,
+      # protocol capabilities, and defaults remain sealed after initialization.
       #
       # @return [Array<String>]
-      # @see .built_in_frontends
       BUILT_IN_FRONTEND_IDS = BUILT_IN_DEFINITION_FILES.map(&:first).freeze
 
       # Native user32 bindings require a Windows MRI ABI, not merely a Windows host.
@@ -100,22 +95,34 @@ if Lich::Common::Frontend.native_windows_runtime?
   end
 end
 
+# Namespace for Lich's scripting engine and runtime state.
 module Lich
+  # Namespace for Lich's core library modules.
   module Common
+    # Registry and query interface for frontend clients, their capabilities, and
+    # launch metadata (continued).
+    #
+    # This reopening contains the main implementation: registry storage, public
+    # methods for querying and updating the catalog, and predicate methods for
+    # capability checking.
+    #
+    # @see Frontend.register
+    # @see Frontend.definition_for
     module Frontend
       @session_file = nil
       @tmp_session_dir = File.join Dir.tmpdir, "simutronics", "sessions"
       @frontend_pid = nil
+      @launched_pid = nil
       @pid_mutex = Mutex.new
       ORIGIN_SENTINEL = "\x1f"
 
-      # Recursively duplicates Hashes and Arrays; non-collections are shallow-copied.
+      # Recursively deep-copies the given value, handling Hash and Array containers.
       #
-      # Used internally when storing copies of user configuration to ensure registry
-      # isolation from caller mutations. Always returns a new object.
+      # Leaves non-container types as duplicates. Used internally to prevent mutations
+      # of registry state and definition snapshots.
       #
-      # @param value [Hash, Array, Object] the value to copy
-      # @return [Hash, Array, Object] a duplicate
+      # @param value [Object] the value to copy
+      # @return [Object] a deep copy of value
       # @api private
       def self.deep_copy(value)
         case value
@@ -549,12 +556,12 @@ module Lich
 
       seal_built_in_catalog!
 
-      # Launch environment variables for the Saga frontend on Linux.
+      # Environment variables and launch configuration for Saga (Linux).
       #
-      # Cached from the sealed built-in Saga definition; initialized at module load time.
+      # Extracted from the sealed Saga frontend definition after all built-in
+      # frontends are registered and the catalog is frozen.
       #
       # @return [Hash, nil]
-      # @see .definition_for
       SAGA_LICH_LAUNCH_ENVIRONMENT = definition_for(:saga)
                                      .dig(:metadata, :launch_plans, :linux, :environment)
 
@@ -568,35 +575,35 @@ module Lich
       # frontends are loaded. Runtime callers that need current custom frontend
       # membership must use frontends_with_capability or supports_*? instead.
       XML_FRONTENDS      = frontends_with_capability(:xml).freeze
-      # Frozen list of frontends claiming GSL capability, in registry order.
+      # Canonical frontends supporting game script language (GSL), frozen at initialization.
       #
-      # Preserves the membership exposed by older Lich versions; not updated when
-      # user-defined frontends are loaded. For current capability membership, use
-      # {.frontends_with_capability} or {.supports_gsl?} instead.
+      # This constant preserves backward compatibility and remains stable even when
+      # user-defined frontends are loaded. For current capability membership including
+      # custom frontends, use .frontends_with_capability(:gsl).
       #
       # @return [Array<String>]
       GSL_FRONTENDS      = frontends_with_capability(:gsl).freeze
-      # Frozen list of frontends claiming streams capability, in registry order.
+      # Canonical frontends supporting stream-based data delivery, frozen at initialization.
       #
-      # Preserves the membership exposed by older Lich versions; not updated when
-      # user-defined frontends are loaded. For current capability membership, use
-      # {.frontends_with_capability} or {.supports_streams?} instead.
+      # This constant preserves backward compatibility and remains stable even when
+      # user-defined frontends are loaded. For current capability membership including
+      # custom frontends, use .frontends_with_capability(:streams).
       #
       # @return [Array<String>]
       STREAM_FRONTENDS   = frontends_with_capability(:streams).freeze
-      # Frozen list of frontends claiming mono capability, in registry order.
+      # Canonical frontends rendering monospace output, frozen at initialization.
       #
-      # Preserves the membership exposed by older Lich versions; not updated when
-      # user-defined frontends are loaded. For current capability membership, use
-      # {.frontends_with_capability} or {.supports_mono?} instead.
+      # This constant preserves backward compatibility and remains stable even when
+      # user-defined frontends are loaded. For current capability membership including
+      # custom frontends, use .frontends_with_capability(:mono).
       #
       # @return [Array<String>]
       MONO_FRONTENDS     = frontends_with_capability(:mono).freeze
-      # Frozen list of frontends claiming sentinel capability, in registry order.
+      # Canonical frontends supporting the origin sentinel marker, frozen at initialization.
       #
-      # Preserves the membership exposed by older Lich versions; not updated when
-      # user-defined frontends are loaded. For current capability membership, use
-      # {.frontends_with_capability} or {.supports_sentinel?} instead.
+      # This constant preserves backward compatibility and remains stable even when
+      # user-defined frontends are loaded. For current capability membership including
+      # custom frontends, use .frontends_with_capability(:sentinel).
       #
       # @return [Array<String>]
       SENTINEL_FRONTENDS = frontends_with_capability(:sentinel).freeze
@@ -604,55 +611,47 @@ module Lich
       # --- Predicate Methods -------------------------------------
       # These now delegate to has_capability? for consistency.
 
-      # Checks if a frontend supports XML output.
+      # Checks whether the given frontend supports the XML protocol.
       #
-      # @param fe [String, nil] the frontend name (defaults to current $frontend)
-      # @return [Boolean] true if the frontend has :xml capability
-      # @example
-      #   Frontend.supports_xml?("wrayth") #=> true
-      # @see .has_capability?
+      # @param fe [String, nil] the frontend identifier; defaults to $frontend
+      # @return [Boolean] true if fe has the :xml capability
+      # @see Frontend.has_capability?
       def self.supports_xml?(fe = $frontend)
         has_capability?(fe, :xml)
       end
 
-      # Checks if a frontend supports GSL (GemStone Scripting Language) output.
+      # Checks whether the given frontend supports game script language (GSL).
       #
-      # @param fe [String, nil] the frontend name (defaults to current $frontend)
-      # @return [Boolean] true if the frontend has :gsl capability
-      # @example
-      #   Frontend.supports_gsl?("wrayth") #=> true
-      # @see .has_capability?
+      # @param fe [String, nil] the frontend identifier; defaults to $frontend
+      # @return [Boolean] true if fe has the :gsl capability
+      # @see Frontend.has_capability?
       def self.supports_gsl?(fe = $frontend)
         has_capability?(fe, :gsl)
       end
 
-      # Checks if a frontend supports game streams (segmented XML).
+      # Checks whether the given frontend supports stream-based data delivery.
       #
-      # @param fe [String, nil] the frontend name (defaults to current $frontend)
-      # @return [Boolean] true if the frontend has :streams capability
-      # @example
-      #   Frontend.supports_streams?("genie") #=> true
-      # @see .has_capability?
+      # @param fe [String, nil] the frontend identifier; defaults to $frontend
+      # @return [Boolean] true if fe has the :streams capability
+      # @see Frontend.has_capability?
       def self.supports_streams?(fe = $frontend)
         has_capability?(fe, :streams)
       end
 
-      # Checks if a frontend supports monospace output.
+      # Checks whether the given frontend renders monospace output.
       #
-      # @param fe [String, nil] the frontend name (defaults to current $frontend)
-      # @return [Boolean] true if the frontend has :mono capability
-      # @example
-      #   Frontend.supports_mono?("avalon") #=> true
-      # @see .has_capability?
+      # @param fe [String, nil] the frontend identifier; defaults to $frontend
+      # @return [Boolean] true if fe has the :mono capability
+      # @see Frontend.has_capability?
       def self.supports_mono?(fe = $frontend)
         has_capability?(fe, :mono)
       end
 
-      # Checks if a frontend supports a dedicated room window pane.
+      # Checks whether the given frontend has a dedicated room display window.
       #
-      # @param fe [String, nil] the frontend name (defaults to current $frontend)
-      # @return [Boolean] true if the frontend has :room_window capability
-      # @see .has_capability?
+      # @param fe [String, nil] the frontend identifier; defaults to $frontend
+      # @return [Boolean] true if fe has the :room_window capability
+      # @see Frontend.has_capability?
       def self.supports_room_window?(fe = $frontend)
         has_capability?(fe, :room_window)
       end
@@ -791,10 +790,10 @@ module Lich
       # slash, FE:), the only kind of line log_client_string echoes.
       LOGGABLE_CLIENT_STRING = %r{\A(?:<c>)?/?FE:}i
 
-      # Labels for client string logging, keyed by source symbol.
+      # Labels for client-string logging, keyed by source (:frontend or :game).
       #
-      # @return [Hash{Symbol => String}]
-      # @see .log_client_string
+      # @return [Hash<Symbol, String>]
+      # @see Frontend.log_client_string
       CLIENT_STRING_LOG_LABELS = { frontend: 'from front end', game: 'sent to game' }.freeze
 
       # log_client_string's note when Lich sent its client string in place of
@@ -865,19 +864,20 @@ module Lich
         end
       end
 
-      # Writes a temporary session descriptor for the frontend to detect.
+      # Writes a session descriptor (name, host, port) to a temporary file.
       #
-      # Creates the descriptor as JSON in the system temp directory
-      # (Simutronics/sessions), containing name, host, and port. The file path is
-      # stored for later cleanup. Nil name skips creation silently.
+      # The file is created in the system temp directory under simutronics/sessions/
+      # with the basename <Name>.session (name capitalized and lowercased). Used by
+      # some frontend launch adapters to pass connection details.
       #
-      # @param name [String, nil] the session/account name
-      # @param host [String] the game server hostname or IP
+      # @param name [String] the session name
+      # @param host [String] the game server hostname
       # @param port [Integer] the game server port
-      # @param display_session [Boolean] whether to log the descriptor (default true)
+      # @param display_session [Boolean] log the descriptor if true; default true
       # @return [void]
-      # @see .session_file_location
-      # @see .cleanup_session_file
+      # @example Create a session file
+      #   Frontend.create_session_file("account", "eaccess.play.net", 4900)
+      #   # Writes to /tmp/simutronics/sessions/Account.session
       def self.create_session_file(name, host, port, display_session: true)
         return if name.nil?
         FileUtils.mkdir_p @tmp_session_dir
@@ -889,21 +889,18 @@ module Lich
         end
       end
 
-      # Returns the path to the current session descriptor file, if created.
+      # Returns the path to the session descriptor file, or nil if none was created.
       #
-      # @return [String, nil] the file path, or nil if no session file was created
-      # @see .create_session_file
+      # @return [String, nil]
       def self.session_file_location
         @session_file
       end
 
-      # Deletes the temporary session descriptor file, if it exists.
+      # Deletes the session descriptor file if it exists.
       #
-      # Called during shutdown to clean up the file created by {.create_session_file}.
-      # Silently succeeds if no file was created or it has already been deleted.
+      # Called during shutdown to clean up the temporary file.
       #
       # @return [void]
-      # @see .create_session_file
       def self.cleanup_session_file
         return if @session_file.nil?
         File.delete(@session_file) if File.exist? @session_file
@@ -923,6 +920,22 @@ module Lich
       def self.pid=(value)
         value = value.to_i
         @pid_mutex.synchronize { @frontend_pid = value }
+      end
+
+      # The PID of the frontend Lich launched itself, or nil when it launched
+      # none. Frontend.pid goes back to this when no detachable client that
+      # declared a PID is attached any more.
+      # @return [Integer, nil]
+      def self.launched_pid
+        @pid_mutex.synchronize { @launched_pid }
+      end
+
+      # Records the launched frontend's PID and makes it the current one.
+      # @param value [Integer] The PID of the launched frontend process
+      # @return [Integer] The stored PID
+      def self.launched_pid=(value)
+        value = value.to_i
+        @pid_mutex.synchronize { @launched_pid = @frontend_pid = value }
       end
 
       # Initialize PID from parent process (for Warlock)

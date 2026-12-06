@@ -4,20 +4,11 @@ require_relative '../../common/watchable'
 
 # Namespace for the Lich scripting engine.
 module Lich
-  # Namespace for DragonRealms-specific functionality.
+  # Namespace for DragonRealms-specific scripting and game state features.
   module DragonRealms
-    # Populates initial game state after login and manages startup completion tracking.
-    #
-    # Sends game commands (info, played, exp all 0, ability, flag) whose output is parsed
-    # by DRParser to populate XMLData with character stats, skills, spells, and other
-    # essential state. Uses ExecScript to ensure commands block until responses are parsed.
-    #
-    # Scripts should check {.startup_complete?} before issuing their own info/played/exp/ability
-    # commands to avoid sending duplicates during initialization.
-    #
-    # Includes automatic filesystem warnings about obsolete scripts and shadowed custom files.
-    #
-    # @see Lich::Common::Watchable
+    # Populates and maintains the DragonRealms game state after login by issuing
+    # commands and parsing responses. Handles startup initialization, revival refreshes
+    # when the character dies and returns to life, and post-startup filesystem checks.
     module DRInfomon
       extend Lich::Common::Watchable
       # Populates initial game state after login by issuing
@@ -35,27 +26,63 @@ module Lich
       #     Use this to avoid sending duplicate info/played/exp/ability commands.
       @@startup_complete = false
 
-      # Returns whether DRInfomon has finished populating initial game state after login.
+      # Returns true once all startup commands have finished populating the initial game state.
       #
-      # @return [Boolean] true if startup commands have all completed, false otherwise
+      # Script authors should check this before sending duplicate info/played/exp/ability commands.
+      #
+      # @return [Boolean] true after startup has completed, false otherwise
       # @example
-      #   unless DRInfomon.startup_complete?
-      #     wait_while { !DRInfomon.startup_complete? }
+      #   if DRInfomon.startup_complete?
+      #     # Safe to issue game commands that depend on populated state
       #   end
       def self.startup_complete?
         @@startup_complete
       end
 
-      # Self-watching thread that triggers startup when ready
-      # Follows the ActiveSpell.watch! pattern for lifecycle management
+      # Script source shared by startup and the revival refresh.
+      # `info` is skipped while dead, so a character who logs in dead gets
+      # no guild/circle/stats until the revival watcher re-sends it.
+      INFO_COMMAND = 'Lich::Util.issue_command("info", /^Name/, /^<output class=""/, quiet: true, timeout: 1) unless dead?'
+      # Script source that populates all skill ranks and learning rates by issuing
+      # the `exp all 0` command and parsing output matching circle number and help text.
+      #
+      # Used by both startup and revival refresh to repopulate DRStats skill data.
+      #
+      # @return [String] a Lich::Util.issue_command call that queries and parses exp output
+      # @example
+      #   # Matches command output like:
+      #   # Circle: 10
+      #   # EXP HELP
+      # @see #INFO_COMMAND
+      EXP_COMMAND = 'Lich::Util.issue_command("exp all 0", /^Circle: \d+/, /^EXP HELP/, quiet: true, timeout: 1)'
+
+      # Seconds between dead? checks in the revival watcher.
+      REVIVAL_POLL_INTERVAL = 0.5
+
+      # Extra refreshes sent when a finished refresh still leaves the guild nil
+      # (e.g. the script died before `info` went out). Reset by each death.
+      REFRESH_RETRIES = 2
+
+      # Starts the background thread that handles startup and revival watching.
+      #
+      # Creates a single thread (memoized to @startup_thread) that waits for the game to be ready,
+      # runs startup initialization once, then continuously monitors for character death and
+      # issues refresh scripts on every dead-to-alive transition. Errors are logged but do not
+      # terminate the thread.
+      #
+      # @return [void]
+      # @see .ready_for_startup?
       def self.watch!
         @startup_thread ||= Thread.new do
           begin
             # Wait for character to be ready
-            sleep 0.1 until GameBase::Game.autostarted? && XMLData.name && !XMLData.name.empty?
+            sleep 0.1 until ready_for_startup?
 
             # Run startup once
             startup
+
+            # Re-populate stats/skills whenever the character comes back to life
+            watch_for_revival
           rescue StandardError => e
             Lich::Messaging.msg('error', 'DRInfomon: Error in startup thread')
             Lich::Messaging.msg('error', "DRInfomon: #{e.inspect}")
@@ -64,41 +91,41 @@ module Lich
         end
       end
 
-      # Runs the startup script that populates initial game state.
+      # @return [Boolean] true once autostart has begun and the character name is known
+      def self.ready_for_startup?
+        GameBase::Game.autostarted? && XMLData.name && !XMLData.name.empty?
+      end
+
+      # Executes the startup script via ExecScript, populating initial game state.
       #
-      # Executes {.startup_script} via ExecScript with quiet mode and a descriptive name.
-      # Called once by the {.watch!} lifecycle hook after the character is ready.
+      # Issues commands that parse into DRStats, DRSkills, and other game state.
+      # Blocks until all commands complete before the calling script resumes.
       #
       # @return [void]
-      # @api private
+      # @see .startup_script
       def self.startup
         ExecScript.start(startup_script, { quiet: true, name: 'drinfomon_startup' })
       end
 
-      # Generates the startup script content that populates game state.
+      # Builds the multi-command script that populates stats, skills, spells, and game flags.
       #
-      # Constructs a heredoc string containing game commands issued in order:
-      # - info: populates character stats (name, race, guild, circle)
-      # - played: populates account name and subscription level
-      # - exp all 0: populates all skill ranks and learning rates
-      # - ability: populates spells, barbarian abilities, or thief khri (guild-dependent)
-      # - flag: ensures MonsterBold is enabled (one-time per character)
+      # Issues `info`, `played`, `exp all 0`, `ability`, and `flag` commands to populate
+      # DRStats, account info, skills, known spells/abilities/khri, and ensure MonsterBold
+      # is enabled. The `info` command is skipped if the character is dead (logged in dead);
+      # the revival watcher re-sends it once alive.
       #
-      # Each command uses Lich::Util.issue_command with regex patterns and 1-second timeout.
-      # Completes by calling {.startup_completed!} to signal readiness.
-      #
-      # @return [String] the startup script as a heredoc
-      # @api private
+      # @return [String] the executable script source for ExecScript
+      # @see .startup
       def self.startup_script
         <<~SCRIPT
           # Populate stats, race, guild, circle, etc.
-          Lich::Util.issue_command("info", /^Name/, /^<output class=""/, quiet: true, timeout: 1) unless dead?
+          #{INFO_COMMAND}
 
           # Populate account name and subscription level
           Lich::Util.issue_command("played", /^Account Info for/, quiet: true, timeout: 1)
 
           # Populate all skill ranks and learning rates
-          Lich::Util.issue_command("exp all 0", /^Circle: \\d+/, /^EXP HELP/, quiet: true, timeout: 1)
+          #{EXP_COMMAND}
 
           # Populate known spells/abilities/khri
           # The `ability` command works for all guilds:
@@ -125,13 +152,96 @@ module Lich
         SCRIPT
       end
 
-      # Marks startup as complete and triggers post-startup housekeeping.
+      # Blocking loop run on the startup thread once startup is issued. Waits
+      # for startup to finish, then polls dead? and refreshes stats/skills on
+      # every dead -> alive transition.
       #
-      # Sets the startup_complete flag to true, calls PostLoad.game_loaded! if available,
-      # and runs {.post_startup_checks} to warn about obsolete and shadowed scripts.
+      # A nil guild after startup also counts as pending: startup's `info`
+      # was skipped (dead at login) or never landed, so the refresh fires as
+      # soon as the character is alive instead of leaving the guild nil all
+      # session.
+      #
+      # @return [void] never returns
+      def self.watch_for_revival
+        sleep 0.1 until startup_complete?
+        state = { pending: dead? || DRStats.guild.nil?, refresh: nil, retries: REFRESH_RETRIES }
+        loop do
+          revival_tick(state)
+          sleep REVIVAL_POLL_INTERVAL
+        end
+      end
+
+      # One poll of the revival watcher.
+      #
+      # Refreshes when one is pending and the character is alive. Once that
+      # refresh script has finished, a guild that is still nil gets up to
+      # REFRESH_RETRIES more refreshes; a refresh that raises is not retried.
+      #
+      # @param state [Hash] mutated in place:
+      #   :pending [Boolean] a refresh is owed once alive
+      #   :refresh [Script, false, nil] the last refresh script started
+      #   :retries [Integer] retries left for a guild still nil after a refresh
+      # @return [void]
+      def self.revival_tick(state)
+        if dead?
+          state[:pending] = true
+          state[:retries] = REFRESH_RETRIES
+          return
+        end
+        return if refresh_running?(state[:refresh])
+
+        unless state[:pending]
+          return unless state[:refresh] && state[:retries].positive? && DRStats.guild.nil?
+
+          state[:retries] -= 1
+        end
+        state[:pending] = false
+        state[:refresh] = refresh_stats
+      rescue StandardError => e
+        # Drop the pending refresh rather than retrying every poll.
+        state[:pending] = false
+        state[:refresh] = nil
+        safe_message('error', "DRInfomon: revival refresh failed: #{e.message}")
+        safe_log("DRInfomon: revival refresh error: #{e.inspect}\n\t#{e.backtrace&.first(5)&.join("\n\t")}")
+      end
+
+      # @param script [Script, false, nil] value returned by ExecScript.start
+      # @return [Boolean] true while that refresh script is still running
+      def self.refresh_running?(script)
+        script.respond_to?(:running?) && script.running?
+      end
+
+      # @return [Script, false] the started script (false if Lich is shutting down)
+      def self.refresh_stats
+        ExecScript.start(refresh_script, { quiet: true, name: 'drinfomon_refresh' })
+      end
+
+      # Builds the refresh script that re-populates stats and skills after revival.
+      #
+      # Issues `info` and `exp all 0` commands to refresh DRStats and DRSkills data
+      # after the character comes back to life or when startup's initial `info` was skipped
+      # due to logging in dead.
+      #
+      # @return [String] the executable script source for ExecScript
+      # @see .watch_for_revival
+      def self.refresh_script
+        <<~SCRIPT
+          # Re-populate stats, race, guild, circle, etc.
+          #{INFO_COMMAND}
+
+          # Re-populate all skill ranks and learning rates
+          #{EXP_COMMAND}
+        SCRIPT
+      end
+
+      # Marks startup complete and triggers post-startup initialization.
+      #
+      # Sets the flag that startup_complete? returns true, calls PostLoad.game_loaded! if defined,
+      # and runs post_startup_checks to validate obsolete scripts and data files.
       #
       # @return [void]
-      # @api private
+      # @see .startup_complete?
+      # @see .post_startup_checks
       def self.startup_completed!
         @@startup_complete = true
         PostLoad.game_loaded! if defined?(PostLoad)
@@ -151,6 +261,8 @@ module Lich
         # Drop CustomSubstitutions' memoized lists so a fresh login re-reads any
         # edited custom_* settings (its cache is separate from $setupfiles').
         Lich::DragonRealms::CustomSubstitutions.reset! if defined?(Lich::DragonRealms::CustomSubstitutions)
+        # Likewise the wear/remove replies built from the gear: section.
+        Lich::DragonRealms::GearMessages.reset! if defined?(Lich::DragonRealms::GearMessages)
       rescue StandardError => e
         safe_message('error', "DRInfomon: post_startup_checks failed: #{e.message}")
         safe_log("DRInfomon: post_startup_checks error: #{e.inspect}\n\t#{e.backtrace&.first(5)&.join("\n\t")}")
@@ -239,7 +351,7 @@ module Lich
     end
   end
 
-  # Namespace for Lich-wide common functionality and constants.
+  # Namespace for Lich core utilities and common functionality.
   module Common
     CORE_DR_STARTUP = true
   end

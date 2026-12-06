@@ -12,15 +12,17 @@ require_relative 'common/client_capabilities'
 # Original module carve out from lich.rbw
 # Refactored on 2025-04-01
 
-# Root namespace for Lich5, a Ruby scripting engine for GemStone IV and DragonRealms.
-# Encapsulates game connection management, XML parsing, client communication, and
-# game-specific behavior (GemStone versus DragonRealms).
+# Lich 5 - Ruby scripting engine for text-based games.
+#
+# Primary namespace for the GemStone IV and DragonRealms scripting framework.
+# Provides game connection management, XML stream parsing, script execution,
+# and client communication infrastructure.
 module Lich
   # Base module for game-specific functionality
   # Unknown game type module
   module Unknown
-    # Placeholder module for unknown game types; games with identifiable types
-    # load concrete implementations under Lich::Gemstone or Lich::DragonRealms.
+    # Namespace for unknown or unrecognized game types.
+    #
     # @api private
     module Game
       # Placeholder for unknown game types
@@ -32,8 +34,10 @@ module Lich
     # Placeholder for common game functionality
   end
 
-  # Namespace for game-instance base classes, mixins, and shared server-stream
-  # processing logic used by both GemStone and DragonRealms.
+  # Base game infrastructure shared by all game instances (GemStone, DragonRealms).
+  #
+  # Provides XML parsing, server communication, client write paths, stream processing,
+  # and game-agnostic room display formatting.
   module GameBase
     # Game-agnostic formatting for the Lich-injected room annotations
     # (room number, obvious exits, and StringProc exits). Both the GemStone
@@ -167,15 +171,14 @@ module Lich
 
     # Factory for creating game-specific objects
     module GameInstanceFactory
-      # Factory method that instantiates a game-specific handler.
+      # Creates a game-specific instance based on the game type code.
       #
-      # Dispatches on the game type ("GS" for GemStone, "DR" for DragonRealms) and
-      # returns the appropriate GameInstance subclass. Falls back to a basic no-op
-      # implementation if the game type is unknown.
-      #
-      # @param game_type [String] the game identifier (e.g., "GS", "DR")
-      # @return [Lich::GameBase::GameInstance::Base] a concrete game handler
-      # @api private
+      # @param game_type [String] the game identifier ("GS" for GemStone, "DR" for DragonRealms)
+      # @return [Gemstone::GameInstance, DragonRealms::GameInstance, GameInstance::Base] an instance matching the game type, or a base instance if unrecognized
+      # @example
+      #   GameInstanceFactory.create("GS") #=> Gemstone::GameInstance.new
+      # @example
+      #   GameInstanceFactory.create("DR") #=> DragonRealms::GameInstance.new
       def self.create(game_type)
         case game_type
         when /^GS/
@@ -229,18 +232,13 @@ module Lich
           server_string
         end
 
-        # Tracks and suppresses the atmospherics stream tag pair.
+        # Manages the atmospherics push/pop stream state across server strings.
         #
-        # The atmospherics stream (e.g., empath appraisals, echoes from spells/abilities)
-        # wraps its content in <pushStream id="atmospherics" /> and <popStream />.
-        # Some game states emit a prompt immediately after the open tag, causing a stray
-        # "[story]>" to appear. This method detects and suppresses that condition,
-        # tracking state in @atmospherics across calls.
+        # Tracks whether a stream is open and closes it on subsequent strings if needed.
+        # Handles edge cases where game spells incorrectly push atmospherics without popping.
         #
-        # Modifies server_string in place.
-        #
-        # @param server_string [String] the server line being processed
-        # @return [String] the line with atmospherics artifacts removed or suppressed
+        # @param server_string [String] the server string to process
+        # @return [String] the modified server string
         # @api private
         def handle_atmospherics(server_string)
           if @atmospherics
@@ -271,15 +269,15 @@ module Lich
           raise NotImplementedError, "#{self.class} must implement #modify_room_display"
         end
 
-        # Renders room exits, StringProc destinations, and optional room-number lines.
+        # Rewrites a prompt line to inject room exits, StringProc exits, and room numbers.
         #
-        # Subclasses override to prepend "Room Exits:" and "StringProcs:" lines, and for
-        # DragonRealms, a "Room Number:" line and room-window subtitle. Called when a
-        # prompt appears after a room block, honoring the room-display toggles
-        # (display_exits, display_stringprocs, display_lichid, display_uid).
+        # Renders "Room Exits:" and "StringProcs:" lines (or omits them if empty),
+        # styled as mono text if Lich.display_room_mono is on, with optional clickable
+        # <d> links if Lich.display_room_links is on. The base class raises NotImplementedError.
         #
-        # @param alt_string [String] the server string being rewritten
-        # @return [String] the rewritten string with room lines prepended
+        # @param alt_string [String] the server string on its way to the client
+        # @return [String] the rewritten string with exit lines prepended
+        # @raise [NotImplementedError] always; override in subclass
         # @api private
         def process_room_display(alt_string)
           raise NotImplementedError, "#{self.class} must implement #process_room_display"
@@ -299,18 +297,15 @@ module Lich
           alt_string
         end
 
-        # Returns the current count of open combat streams.
+        # Returns the current depth of open combat streams.
         #
-        # Incremented when <pushStream id="combat" /> appears, decremented on
-        # <popStream id="combat" />. Used to track whether combat text is active.
-        #
-        # @return [Integer] the count (0 or more)
+        # @return [Integer] number of unmatched <pushStream id=\"combat\" /> tags
         # @api private
         def combat_count
           @combat_count
         end
 
-        # Returns whether atmospherics stream is currently open and waiting for closure.
+        # Whether an atmospherics stream is currently open.
         #
         # @return [Boolean]
         # @api private
@@ -371,17 +366,14 @@ module Lich
     # XML string cleaner module
     module XMLCleaner
       class << self
-        # Repairs nested quotes inside XML attribute values.
+        # Escapes nested single and double quotes in XML attributes to prevent parse errors.
         #
-        # The server occasionally sends attributes with nested quotes (e.g.,
-        # title='Tsetem\'s Items', or the settingsInfo space-not-found bug)
-        # that break XML parsers. This method escapes the inner quotes as &apos; or &quot;
-        # and logs the repair.
+        # Detects malformed attributes where a quoted value contains the same quote character
+        # (e.g., title='Tsetem's Items' has an unescaped apostrophe) and escapes inner quotes
+        # to &apos; or &quot;, then logs both the detection and the fix.
         #
-        # Modifies server_string in place.
-        #
-        # @param server_string [String] the malformed server line
-        # @return [String] the repaired line
+        # @param server_string [String] the XML line, modified in place
+        # @return [String] the modified string
         # @api private
         def clean_nested_quotes(server_string)
           # Fix nested single quotes
@@ -405,15 +397,13 @@ module Lich
           server_string
         end
 
-        # Strips invalid characters that break XML parsing.
+        # Removes invalid control characters that break XML parsing.
         #
-        # Removes bell characters (\a) and other encodings that Ox cannot tolerate.
-        # Logs each detected and repaired instance.
+        # Strips bell characters (\a) which cause Ox parser errors. No other characters
+        # are escaped (bare & is intentionally left for the permissive Ox parser).
         #
-        # Modifies server_string in place.
-        #
-        # @param server_string [String] the server line
-        # @return [String] the cleaned line
+        # @param server_string [String] the XML line, modified in place
+        # @return [String] the modified string
         # @api private
         def fix_invalid_characters(server_string)
           # Note: a bare '&' is intentionally not escaped here. REXML raised on it
@@ -430,15 +420,14 @@ module Lich
           server_string
         end
 
-        # Repairs common XML tag malformations from the game stream.
+        # Repairs malformed or incomplete XML tags in server output.
         #
-        # Fixes open-ended dynaStream and component tags, removes dangling closing tags,
-        # and strips unclosed tags in long empath-appraisal strings. Logs each repair.
+        # Handles three cases: open-ended dynaStream/component tags (adds closing tag at \r\n),
+        # dangling closing tags (removes them), and unclosed tags in long empath appraisal strings
+        # (truncates gracefully).
         #
-        # Modifies server_string in place.
-        #
-        # @param server_string [String] the server line
-        # @return [String] the repaired line
+        # @param server_string [String] the XML line, modified in place
+        # @return [String] the modified string
         # @api private
         def fix_xml_tags(server_string)
           # Fix open-ended XML tags
@@ -519,9 +508,9 @@ module Lich
 
     # Base Game class with common functionality
     class Game
-      # Exception raised when the server-stream processing queue reaches capacity.
+      # Raised when the server queue exceeds capacity.
       #
-      # @api private
+      # Signals that the parser cannot keep up with incoming data and recovery is impossible.
       class ServerQueueOverflow < StandardError; end
 
       # Seconds to wait for readable game socket data before one read timeout.
@@ -552,7 +541,7 @@ module Lich
           value if value.is_a?(Numeric) && value.real? && value.finite? && value >= 0
         end
 
-        # Returns whether the autostart script has run.
+        # Whether the autostart script has run on this session.
         #
         # @return [Boolean]
         # @api private
@@ -560,22 +549,22 @@ module Lich
           @@autostarted
         end
 
-        # Prepends the origin sentinel to every line in a multi-line string.
+        # Prefixes each line of a string with the origin sentinel marker.
         #
-        # Used for front ends that support the origin-sentinel feature; each line
-        # receives the sentinel prefix so the client can tag output as game-sourced.
+        # Used by clients that support it to track where server output came from.
+        # Every line (split by \n) gets the sentinel prepended.
         #
-        # @param string [String] a server string with one or more \r\n-delimited lines
-        # @return [String] the same string with Frontend::ORIGIN_SENTINEL prepended to each line
+        # @param string [String] the multi-line server string
+        # @return [String] the string with sentinel prefixes added
         # @api private
         def prefix_origin_sentinel(string)
           string.gsub(/^.+$/) { |line| "#{Frontend::ORIGIN_SENTINEL}#{line}" }
         end
 
-        # Returns whether the client settings record needs initialization.
+        # Whether the client settings record needs to be seeded on login.
         #
-        # Set to true when the settingsInfo XML is repaired from the space-not-found bug,
-        # signaling gameloader's PostLoad hook to seed a valid client entry.
+        # Set to true when a malformed <settingsInfo> tag is detected and repaired.
+        # Used by the gameloader to create a valid client record after the fix.
         #
         # @return [Boolean]
         # @api private
@@ -583,12 +572,11 @@ module Lich
           @@settings_init_needed
         end
 
-        # Initializes or resets Game thread state and buffers.
+        # Initializes all shared buffers, queues, and thread state.
         #
-        # Clears socket, mutexes, queues, and buffers; sets thread references to nil;
-        # resets autostart and CLI-script flags. Called at startup and on reconnect/reset.
-        # Also clears the global strip_xml multiline carry-over so a fragment left open
-        # before a disconnect does not bleed into the next session.
+        # Sets up the socket, mutexes, server queue (sized at SERVER_QUEUE_CAPACITY),
+        # shared text buffers, and global state for autostart and settings repair.
+        # Clears any multiline carry from a prior session.
         #
         # @return [void]
         # @api private
@@ -616,11 +604,7 @@ module Lich
           $strip_xml_multiline = {}
         end
 
-        # Instantiates the game-specific handler for the identified game.
-        #
-        # Called after the server identifies itself (via XMLData.game). Dispatches to
-        # GameInstanceFactory.create, which returns the appropriate subclass
-        # (Gemstone::GameInstance or DragonRealms::GameInstance).
+        # Creates and stores a game-specific instance for this game connection.
         #
         # @param game_type [String] the game identifier ("GS" or "DR")
         # @return [void]
@@ -691,12 +675,11 @@ module Lich
           end
         end
 
-        # Starts a thread that sends 'look' if autostart takes too long.
+        # Starts a thread that sends 'look' after a brief startup delay.
         #
-        # Vacuum the database if due, then spawn a thread that waits up to 6 seconds for
-        # the autostart script to complete. If the script has not set @@autostarted by then,
-        # send 'look' to prompt for a room description. Ensures the player sees room data
-        # even if autostart hangs or fails.
+        # Runs database vacuum and waits up to 6 seconds for autostart to complete.
+        # If not autostarted by then, sends 'look' to prime the socket. Runs only once
+        # per connection startup.
         #
         # @return [void]
         # @api private
@@ -718,7 +701,7 @@ module Lich
           end
         end
 
-        # Returns whether the game socket is closed or nil.
+        # Whether the game socket is closed.
         #
         # @return [Boolean]
         # @api private
@@ -731,13 +714,11 @@ module Lich
           @remote_eof == true
         end
 
-        # Zeroes queue and timing statistics.
+        # Resets all server queue and parser timing statistics to zero.
         #
-        # Clears counters for enqueue/dequeue events, queue depth tracking, hook/enqueue/
-        # parse timings, and reader/parser thread status. Called at startup and when
-        # explicitly requested via server_queue_stats(reset: true).
+        # Called when initializing buffers or when explicitly requested by diagnostics.
         #
-        # @return [void]
+        # @return [nil]
         # @api private
         def reset_server_queue_stats!
           @server_queue_enqueued = 0
@@ -764,15 +745,14 @@ module Lich
           nil
         end
 
-        # Returns a snapshot of server-stream queue and timing statistics.
+        # Returns a snapshot of server queue and parser performance metrics.
         #
-        # Computes averages from totals, converts timings to milliseconds, and reports
-        # thread status. Useful for monitoring parser performance and diagnosing stalls.
-        # Can optionally reset counters after collection.
+        # Includes queue depth, enqueue/dequeue counts, wait times (last/max/avg),
+        # reader hook/process times, and thread statuses. All times are in seconds and
+        # milliseconds. Optionally resets stats to zero after returning.
         #
-        # @param reset [Boolean] whether to zero statistics after this snapshot
-        # @return [Hash] keys include depth, max_depth, enqueued, dequeued, *_wait_ms,
-        #   *_max_ms, *_avg_ms, reader_status, parser_status
+        # @param reset [Boolean] whether to reset counters to zero after returning
+        # @return [Hash] a hash with keys like :depth, :max_wait_ms, :parser_status, etc.
         # @api private
         def server_queue_stats(reset: false)
           depth = @server_queue&.length.to_i
@@ -826,7 +806,9 @@ module Lich
           stats
         end
 
-        # Closes the game socket and stops reader/parser threads.
+        # Closes the game socket and kills all reader and parser threads.
+        #
+        # Silently ignores errors if the socket or threads are already dead.
         #
         # @return [void]
         # @api private
@@ -912,27 +894,29 @@ module Lich
           $_LASTUPSTREAM_ = "[#{script_name}]#{$SEND_CHARACTER}#{str}"
         end
 
-        # Reads one stripped server line from the main buffer.
+        # Reads one line of text from the main buffer (stripped of XML).
         #
-        # @return [String, nil] a line from the parsed stream, or nil if buffer is exhausted
+        # @return [String, nil] the next buffered text line, or nil if the buffer is empty
         # @api private
         def gets
           @buffer.gets
         end
 
-        # Reads one raw server line from the internal buffer (testing only).
+        # Reads one line of raw server output from the internal buffer.
         #
-        # @return [String, nil] a line as the server sent it, or nil if buffer is exhausted
+        # Used during testing to access unstripped server strings.
+        #
+        # @return [String, nil] the next buffered raw line, or nil if the buffer is empty
         # @api private
         def _gets
           @_buffer.gets
         end
 
-        # Initializes the server-stream queue and spawns reader and processor threads.
+        # Starts the socket reader and server processor threads.
         #
-        # Creates a fresh SizedQueue and resets stats, then starts the socket-reader thread
-        # (which pulls raw lines from the game socket) and the server-processor thread
-        # (which parses and hooks into those lines). Both run until close or an error.
+        # Reinitializes the server queue and stats, then spawns both the reader thread
+        # (which reads from the game socket) and the processor thread (which parses and
+        # dispatches queued strings).
         #
         # @return [void]
         # @api private
@@ -943,9 +927,10 @@ module Lich
           start_server_processor_thread
         end
 
-        # Records an enqueue event in queue statistics.
+        # Records an enqueue event and updates queue depth statistics.
         #
-        # Increments @server_queue_enqueued, updates depth tracking and timestamp.
+        # Increments the enqueue counter, tracks current and max depth, and records
+        # the timestamp of this enqueue for diagnostics.
         #
         # @return [nil]
         # @api private
@@ -958,17 +943,17 @@ module Lich
           nil
         end
 
-        # Pushes a parsed server string into the processing queue.
+        # Pushes a server string onto the parsing queue with timing metadata.
         #
-        # Records the enqueue time (monotonic, for wait-time stats) and ingress time
-        # (when the socket reader first received it). Raises ServerQueueOverflow if the
-        # queue is at capacity; this should not occur in normal operation.
+        # Records two monotonic timestamps: when the string was enqueued (for queue-wait time)
+        # and when it was first received from the socket (for end-to-end ingress time).
+        # The ingress time defaults to the enqueue time if not provided separately.
         #
-        # @param server_string [String] the line to process
+        # @param server_string [String] the raw server output
         # @param enqueued_monotonic_at [Numeric] monotonic timestamp of enqueue
         # @param ingress_monotonic_at [Numeric] monotonic timestamp of socket receipt
         # @return [void]
-        # @raise [ServerQueueOverflow] if queue capacity is exceeded
+        # @raise [ServerQueueOverflow] if the queue is full
         # @api private
         def enqueue_server_string(server_string, enqueued_monotonic_at, ingress_monotonic_at: enqueued_monotonic_at)
           @server_queue.push([server_string, enqueued_monotonic_at, ingress_monotonic_at], true)
@@ -977,14 +962,14 @@ module Lich
           raise ServerQueueOverflow, "game parser queue exceeded #{SERVER_QUEUE_CAPACITY} records"
         end
 
-        # Records timing samples from the socket-reader thread.
+        # Records timing metrics from the socket reader thread.
         #
-        # Captures elapsed seconds for hook execution, enqueue, and total reader-process
-        # time. Updates running max and total for average calculation.
+        # Tracks the time spent in read hooks, enqueuing, and total reader processing
+        # for diagnostics and performance tuning.
         #
-        # @param hook_time [Numeric] seconds spent in SocketReadHook.run
-        # @param enqueue_time [Numeric] seconds spent enqueuing to the parser queue
-        # @param process_time [Numeric] seconds elapsed from reader start to enqueue finish
+        # @param hook_time [Numeric] seconds spent running SocketReadHook callbacks
+        # @param enqueue_time [Numeric] seconds spent pushing to the queue
+        # @param process_time [Numeric] seconds spent in total reader processing
         # @return [nil]
         # @api private
         def record_server_reader_timing(hook_time:, enqueue_time:, process_time:)
@@ -1002,13 +987,12 @@ module Lich
           nil
         end
 
-        # Records a dequeue event and computes queue wait time.
+        # Records a dequeue event and calculates queue-wait time.
         #
-        # Increments @server_queue_dequeued, updates depth and timestamp, and if
-        # enqueued_monotonic_at is provided, calculates and records the wait time
-        # (from enqueue to dequeue) for averaging.
+        # Increments the dequeue counter, updates depth, and if an enqueue timestamp is
+        # provided, calculates and records the duration the string waited in the queue.
         #
-        # @param enqueued_monotonic_at [Numeric, nil] monotonic enqueue timestamp
+        # @param enqueued_monotonic_at [Numeric, nil] the monotonic time it was enqueued
         # @return [nil]
         # @api private
         def record_server_queue_dequeue(enqueued_monotonic_at = nil)
@@ -1027,9 +1011,11 @@ module Lich
           nil
         end
 
-        # Records timing for one parse/dispatch cycle.
+        # Records the time spent parsing one server string.
         #
-        # @param parse_time [Numeric] elapsed seconds for this cycle
+        # Tracks the last parse time and running totals for diagnostics.
+        #
+        # @param parse_time [Numeric] seconds spent in process_xml_data for this string
         # @return [nil]
         # @api private
         def record_server_parser_timing(parse_time)
@@ -1039,13 +1025,14 @@ module Lich
           nil
         end
 
-        # Normalizes a server-queue item into [server_string, enqueued_monotonic_at, ingress_monotonic_at].
+        # Extracts server string and timing metadata from a queued item.
         #
-        # Handles legacy 2-element tuples (assuming enqueue time is also ingress time),
-        # 3-element tuples, and bare strings. Returns a 3-tuple for uniform processing.
+        # Handles backward compatibility: 3-element arrays have distinct enqueue and
+        # ingress times; 2-element arrays reuse the same time for both; raw strings
+        # are returned with nil timestamps.
         #
-        # @param item [Array, String] a queue entry
-        # @return [Array<(String, Numeric, Numeric)>, Array<(String, nil, nil)>] normalized tuple
+        # @param item [String, Array] the queued item
+        # @return [Array] [server_string, enqueued_monotonic_at, ingress_monotonic_at]
         # @api private
         def unwrap_server_queue_item(item)
           if item.is_a?(Array) && item.length == 3 && item[1].is_a?(Numeric)
@@ -1057,13 +1044,12 @@ module Lich
           end
         end
 
-        # Spawns the thread that reads raw game-server lines and enqueues them.
+        # Starts the background thread that reads from the game socket.
         #
-        # Runs read_server_string in a loop with timeout handling: up to
-        # MAX_CONSECUTIVE_READ_TIMEOUTS silent retries before treating the connection
-        # as dead. Detects EOF, connection errors, and truncated/desynced fragments.
-        # On error, records the shutdown reason and halts the thread. Passes each line
-        # through SocketReadHook (if defined) before enqueuing.
+        # Loops forever reading server strings, tracking consecutive timeouts, running
+        # read hooks, and enqueueing strings for the parser. Handles disconnection and
+        # error recovery with configurable timeout thresholds. Pushes nil to signal the
+        # parser thread to exit.
         #
         # @return [void]
         # @api private
@@ -1167,12 +1153,11 @@ module Lich
           @reader_thread.priority = 5
         end
 
-        # Spawns the thread that dequeues, parses, and hooks server strings.
+        # Starts the background thread that processes (parses and dispatches) queued server strings.
         #
-        # Pops items from @server_queue and calls process_server_string on each,
-        # recording timing and queue statistics. Exits cleanly on nil (end-of-queue
-        # signal from reader thread), or on unrecoverable error (logs and records
-        # shutdown reason).
+        # Dequeues items and calls process_server_string for each. Exits when it dequeues nil.
+        # Sets the ingress timestamp on the current thread for use by hooks during parsing.
+        # Logs and records fatal errors but does not retry on this thread.
         #
         # @return [void]
         # @api private
@@ -1231,18 +1216,20 @@ module Lich
           READ_TIMEOUT_SECONDS * timeout_count
         end
 
-        # Main entry point for processing one raw server line.
+        # Performs all parsing and dispatch steps for one server string.
         #
-        # Detects game identity from XML, instantiates the game handler if needed,
-        # cleans and buffers the line, handles autostart and CLI scripts, parses XML,
-        # observes inventory if tracked, and runs downstream hooks. Called once per
-        # server string by the parser thread.
+        # Handles cmd_prefix detection, game instance creation, game-specific cleaning,
+        # autostart handling, CLI script startup, XML parsing, inventory observation,
+        # and downstream hook dispatch. The core entry point for the game-to-client pipeline.
         #
-        # @param server_string [String] one line from the game socket
+        # @param server_string [String] raw server output from the socket
         # @return [void]
         # @api private
         def process_server_string(server_string)
           $cmd_prefix = String.new if server_string =~ /^\034GSw/
+          # No text lines for this string until process_xml_data decodes it
+          # (it may not, e.g. for <settings> or a desynced fragment).
+          Thread.current[Lich::Common::Markup::DOWNSTREAM_TEXT_KEY] = []
 
           # Load game-specific modules if needed
           unless (XMLData.game.nil? || XMLData.game.empty?)
@@ -1289,14 +1276,12 @@ module Lich
           process_downstream_hooks(server_string)
         end
 
-        # Runs autostart initialization: version checks, core updates, script syncs, and the autostart script.
+        # Runs one-time startup tasks when the game sends the first character prompt.
         #
-        # Compares LICH_VERSION to Lich.core_updated_with_lich_version; if a newer version is detected,
-        # updates core scripts. Spawns a background thread to sync all script repositories (to avoid
-        # blocking the parser while XMLData.name is populated). Starts the 'autostart' script if it
-        # exists. Sets @@autostarted to true and optionally displays a Ruby-version warning.
-        #
-        # Called when the first <app char> tag arrives (login complete).
+        # Checks for Lich version updates and installs newest core scripts if needed,
+        # spawns background thread to sync script repositories, starts the 'autostart' script
+        # if it exists, and displays a Ruby version warning if the installed version is below
+        # the recommended minimum.
         #
         # @return [void]
         # @api private
@@ -1334,10 +1319,10 @@ module Lich
           display_ruby_warning if defined?(RECOMMENDED_RUBY) && Gem::Version.new(RUBY_VERSION) < Gem::Version.new(RECOMMENDED_RUBY)
         end
 
-        # Displays a formatted warning if the Ruby version is below the recommended threshold.
+        # Displays a formatted warning that the current Ruby version is below recommended.
         #
-        # Renders a bordered table with the current and recommended versions and a link to
-        # the game-specific installation guide. Uses the game instance's #get_documentation_url.
+        # Shows a table with upgrade guidance and links from the game instance documentation.
+        # Used during autostart when RUBY_VERSION < RECOMMENDED_RUBY.
         #
         # @return [void]
         # @api private
@@ -1364,13 +1349,10 @@ module Lich
           end
         end
 
-        # Starts scripts specified via --start-scripts command-line argument.
+        # Starts any scripts specified in the --start-scripts command-line argument.
         #
-        # Parses --start-scripts=script1,script2 and calls Script.start on each.
-        # Sets @cli_scripts to true after processing, so this runs only once. Logs the
-        # logged-in character and game.
-        #
-        # Called when XMLData.name is populated (after autostart check).
+        # Splits comma-separated script names and starts each via Script.start. Called once
+        # per session when the player first logs in.
         #
         # @return [void]
         # @api private
@@ -1384,20 +1366,19 @@ module Lich
           Lich.log("info: logged in as #{XMLData.game}:#{XMLData.name}")
         end
 
-        # Parses one server string as XML and updates game state.
+        # Parses a server string as XML and processes any repairs needed.
         #
-        # Uses Ox SAX parsing in permissive mode (tolerates unescaped ampersands, missing
-        # end tags, bare text). Repairs nested quotes and malformed attributes before
-        # parsing; if truncation/desync is detected, logs the error, resets XMLData, and
-        # returns early. On success, strips tags, splits lines, and dispatches downstream
-        # to Script and Inventory observers.
+        # Uses Ox.sax_parse with XMLData as the handler (permissive parsing: no REXML retry loop).
+        # Repairs malformed attributes (nested quotes, missing settingsInfo values) and reparsed
+        # on repair. Checks for stream desync errors and resets XMLData if truncation is detected.
+        # Strips XML and dispatches text lines to downstream hooks and scripts.
         #
-        # Skips parsing for <settings> blocks (those come raw).
-        #
-        # @param server_string [String] one server line
+        # @param server_string [String] raw server output
         # @return [void]
         # @api private
         def process_xml_data(server_string)
+          # Nothing decoded yet for this string, whichever way it returns.
+          Thread.current[Lich::Common::Markup::DOWNSTREAM_TEXT_KEY] = []
           begin
             # Ox is a permissive parser: it handles Simu's not-quite-XML stream
             # without the clean/retry dance REXML required (nested quotes, missing
@@ -1446,10 +1427,17 @@ module Lich
           Script.new_downstream_xml(server_string) if defined?(Script)
 
           # Process stripped server string
+          text_lines = []
           stripped_server.split("\r\n").each do |line|
             @buffer.update(line) if defined?(TESTING) && TESTING
-            Script.new_downstream(line) if defined?(Script) && !line.empty?
+            next if line.empty?
+
+            Script.new_downstream(line) if defined?(Script)
+            text_lines << line
           end
+          # The downstream hooks that follow read the same lines (see
+          # Markup::DOWNSTREAM_TEXT_KEY), e.g. Util.capture_command in text mode.
+          Thread.current[Lich::Common::Markup::DOWNSTREAM_TEXT_KEY] = text_lines.freeze
         end
 
         # Promote truncation-class Ox parse errors to GameStreamDesyncError so
@@ -1626,16 +1614,14 @@ module Lich
           alt_string
         end
 
-        # Detects room-display lines and queues them for formatting.
+        # Marks a room-name line for display processing if ID settings are enabled.
         #
-        # Matches the legacy roomName style or the Saga-identity <room> block.
-        # If display_lichid, display_uid, or hide_uid_flag is on, calls the game
-        # instance's #modify_room_display to edit the line in place, then sets
-        # @room_number_after_ready = true so finish_client_line will call
-        # #process_room_display when the next prompt arrives.
+        # Detects the roomName or Saga <room> block and sets @room_number_after_ready to true
+        # (triggering room display rewrite on the next prompt). Modifies alt_string in place
+        # if Lich.display_lichid, Lich.display_uid, or Lich.hide_uid_flag is enabled.
         #
-        # @param alt_string [String] the server line
-        # @return [String] the (possibly modified) string
+        # @param alt_string [String] the server string on its way to the client
+        # @return [String] the modified string
         # @api private
         def process_room_information(alt_string)
           # The legacy roomName style, or the Saga-identity <room> block (see
@@ -1669,16 +1655,14 @@ module Lich
           $_CLIENT_ ? [$_CLIENT_] : []
         end
 
-        # Determines whether the reader thread should retry after an error.
+        # Decides whether to retry the reader thread after an error, or shut down.
         #
-        # Classifies the error (timeout, connection, protocol, queue overflow, desync,
-        # or unknown) and returns true (retry) or false (exit). Fatal errors (connection
-        # reset, protocol violation, desync) always return false. Timeouts after
-        # consecutive-retry exhaustion return false. Unknown errors check socket/client
-        # state; if both are alive, retry is allowed. Logs all errors.
+        # Returns false (fatal, no retry) for timeouts, connection resets, WebSocket protocol
+        # errors, stream desync, queue overflow, or when the client is dead.
+        # Returns true (safe to retry) for transient errors if the socket and client are still alive.
         #
-        # @param error [StandardError] the exception caught by the reader thread
-        # @return [Boolean] true if the thread should retry, false to exit
+        # @param error [StandardError] the exception caught by the reader loop
+        # @return [Boolean] true to retry, false to exit
         # @api private
         def handle_thread_error(error)
           if recognized_connection_disruption?(error)
@@ -1727,13 +1711,13 @@ module Lich
           end
         end
 
-        # Maps an error to a shutdown-coordinator reason code.
+        # Maps an exception to a symbolic shutdown reason for logging.
         #
-        # Used by the reader thread to record why it is exiting (timeout, connection
-        # error, protocol error, desync, queue overflow, etc.).
+        # Used to categorize why the reader thread is exiting (timeout, connection reset, etc.).
+        # Returns a symbol from the ShutdownCoordinator reason set.
         #
-        # @param error [StandardError] the exception
-        # @return [Symbol] a reason key (e.g., :game_timeout, :connection_reset)
+        # @param error [StandardError] the exception caught by the reader loop
+        # @return [Symbol] a reason like :game_timeout, :connection_reset, or :unrecoverable_game_thread_error
         # @api private
         def shutdown_reason_for_thread_exit(error)
           case error
@@ -1758,11 +1742,14 @@ module Lich
           end
         end
 
-        # Records a shutdown event via the ShutdownCoordinator.
+        # Records why the game thread is exiting to the ShutdownCoordinator.
         #
-        # @param reason [Symbol] the shutdown reason code
-        # @param source [Symbol] which thread/component initiated (e.g., :game_reader)
-        # @param detail [Class, nil] optional error class for context
+        # Used for diagnostics and proper cleanup sequencing. Silently ignores errors if
+        # ShutdownCoordinator is not defined (e.g., during early startup failure).
+        #
+        # @param reason [Symbol] the symbolic shutdown reason
+        # @param source [Symbol] where the shutdown originated (:game_reader or :game_parser)
+        # @param detail [Symbol, nil] exception class name, if applicable
         # @return [void]
         # @api private
         def record_shutdown_reason(reason, source:, detail: nil)
@@ -1773,20 +1760,21 @@ module Lich
           shutdown_log.warning("failed to record shutdown reason #{reason.inspect}: #{e.class}: #{e.message}")
         end
 
-        # Returns the ShutdownLog for thread-safe error recording.
+        # Returns the logger for connection shutdown events.
         #
-        # @return [Lich::Common::ShutdownLog]
+        # @return [Lich::Common::ShutdownLog] the logger instance
         # @api private
         def shutdown_log
           Lich::Common::ShutdownLog
         end
 
-        # Detects whether an error is the result of an orderly user-initiated shutdown.
+        # Whether an error is a benign socket close during orderly user shutdown.
         #
-        # Returns true only if a shutdown is in progress, the socket is closed, and the
-        # error is a file-descriptor or stream-closure error (EBADF, stream closed, etc.).
+        # Returns true only if ShutdownCoordinator confirms an orderly exit is in progress,
+        # the socket is closed, and the error is a file-descriptor or stream-closed exception.
+        # Prevents spurious error logging for expected disconnections.
         #
-        # @param error [StandardError] the exception
+        # @param error [StandardError] the exception to classify
         # @return [Boolean]
         # @api private
         def intentional_shutdown_close_error?(error)
@@ -1798,12 +1786,12 @@ module Lich
             error.to_s =~ /stream closed in another thread|closed stream|bad file descriptor/i
         end
 
-        # Returns whether the error is a known connection or stream condition.
+        # Whether an error is a known connection problem (not a code bug).
         #
-        # Recognized errors: timeouts, connection resets/aborts/pipe errors, TLS errors,
-        # WebSocket protocol errors, and game-stream desync. Used for logging classification.
+        # Returns true for timeout, connection reset, pipe, abort, TLS, WebSocket protocol,
+        # or stream desync errors. Used to log at info level instead of error level.
         #
-        # @param error [StandardError] the exception
+        # @param error [StandardError] the exception to classify
         # @return [Boolean]
         # @api private
         def recognized_connection_disruption?(error)
@@ -1818,13 +1806,13 @@ module Lich
             error.is_a?(GameStreamDesyncError)
         end
 
-        # Formats an error as a one-line log message for connection disruptions.
+        # Formats an exception message for shutdown logging.
         #
-        # Extracts the first line of desync-error messages; for other errors, returns
-        # "ClassName: message".
+        # Extracts the first line of GameStreamDesyncError messages; falls back to
+        # "class: message" format for other recognized disruption errors.
         #
         # @param error [StandardError] the exception
-        # @return [String] a short log line
+        # @return [String] a formatted message suitable for logging
         # @api private
         def connection_disruption_log_message(error)
           return "GameStreamDesyncError: #{error.message.lines.first&.strip}" if error.is_a?(GameStreamDesyncError)
@@ -1848,14 +1836,18 @@ module Lich
     # Base class for character status tracking
     class CharacterStatus
       class << self
-        # Sets the GemStone injury display mode (wounds, scars, or both).
+        # Sets the injury display mode for GemStone character status.
         #
-        # Sends _injury commands to the server and waits up to 7.5 seconds for XMLData.injury_mode
-        # to reflect the change. Allows scripts to ensure a consistent view of character wounds/scars.
+        # Sends the _injury command and waits up to 7.5 seconds for XMLData.injury_mode
+        # to match the requested mode. Silently returns without error if the timeout expires.
         #
-        # @param mode [String] "scar"/"scars", "wound"/"wounds", or "both" (default)
+        # @param mode [String] the injury display mode: 'scar'/'scars' (mode 1), 'wound'/'wounds' (mode 0), or 'both' (mode 2, default)
         # @return [void]
-        # @raise [ArgumentError] if mode is invalid
+        # @raise [ArgumentError] if mode is not one of the recognized values
+        # @example
+        #   CharacterStatus.fix_injury_mode('scar')   # Show scars only
+        # @example
+        #   CharacterStatus.fix_injury_mode('both')   # Show both wounds and scars (default)
         # @api private
         def fix_injury_mode(mode = 'both') # Default mode 'both' handles wounds (precedence) then scars
           case mode
@@ -1879,11 +1871,12 @@ module Lich
           end
         end
 
-        # Responds to unknown CharacterStatus class methods with a helpful error.
+        # Handles calls to undefined injury area methods on CharacterStatus.
         #
-        # Returns a bold error message listing valid injury areas (arms, limbs, torso, etc.).
+        # Returns a formatted error message listing valid areas (from XMLData.injuries keys)
+        # and showing 'arms', 'limbs', and 'torso' as the standard options.
         #
-        # @return [nil]
+        # @return [nil] the response from Lich::Messaging._respond
         # @api private
         def method_missing(_method_name = nil)
           result = Lich::Messaging.mono(Lich::Messaging.msg_format("bold", "#{self.name.split('::').last}: Invalid area, try one of these: arms, limbs, torso, #{XMLData.injuries.keys.join(', ')}"))
@@ -1912,13 +1905,13 @@ module Lich
         "https://gswiki.play.net/Lich:Software/Installation"
       end
 
-      # Parses GemStone character data: injuries, spells, vitals, and combat info.
+      # Parses GemStone Infomon XML and line data into the game state.
       #
-      # Runs Infomon::XMLParser on the raw line, then Infomon::Parser on each stripped
-      # text line. This populates the XMLData injury and spell trees used by scripts.
+      # Sends the raw XML to Infomon::XMLParser, then each stripped text line to
+      # Infomon::Parser for infomon-window state tracking.
       #
-      # @param server_string [String] the raw server line (needed for XML-level parsing)
-      # @param stripped_server [String, nil] pre-stripped lines from the server string
+      # @param server_string [String] raw server output (XML)
+      # @param stripped_server [String, nil] the text with XML tags removed
       # @return [void]
       # @api private
       def process_game_specific_data(server_string, stripped_server = nil)
@@ -1931,15 +1924,13 @@ module Lich
         end
       end
 
-      # Edits the GemStone room-name line to show Lich ID or game UID.
+      # Rewrites the room title to show Lich-managed IDs (lich ID and/or game UID).
       #
-      # Injects or replaces room identifiers based on display_lichid and display_uid
-      # settings. Maps game UIDs to Lich room IDs via Room["uXXX"]. When display_uid
-      # is enabled, replaces the game UID with the Lich UID format; when display_lichid
-      # is enabled, injects the Lich ID before the closing bracket.
+      # Injects Lich.display_lichid after the closing bracket if enabled, and replaces or
+      # appends Lich.display_uid or hides the game-supplied UID as configured.
       #
-      # @param alt_string [String] the room-name line, modified in place
-      # @return [String] the rewritten line
+      # @param alt_string [String] the room-name server string, modified in place
+      # @return [String] the rewritten string
       # @api private
       def modify_room_display(alt_string)
         uid_from_string = alt_string.match(/] \((?<uid>\d+)\)/)
@@ -1948,13 +1939,14 @@ module Lich
         else
           lichid_from_uid_string = Room["u#{uid_from_string[:uid]}"].id.to_i
         end
-        if Lich.display_lichid == true
-          alt_string.sub!(']') { " - #{lichid_from_uid_string}]" }
+        if Lich.display_lichid == true && (close = alt_string.index(']'))
+          alt_string.insert(close, " - #{lichid_from_uid_string}")
         end
 
         if Lich.display_uid == true
           alt_string.sub!(/] \(\d+\)/) { "]" }
-          alt_string.sub!(']') { "] (#{(uid_from_string.nil? || XMLData.room_id == uid_from_string[:uid].to_i) ? ((XMLData.room_id == 0 || XMLData.room_id > 4294967296) ? "unknown" : "u#{XMLData.room_id}") : uid_from_string[:uid].to_i})" }
+          close = alt_string.index(']')
+          alt_string.insert(close + 1, " (#{(uid_from_string.nil? || XMLData.room_id == uid_from_string[:uid].to_i) ? ((XMLData.room_id == 0 || XMLData.room_id > 4294967296) ? "unknown" : "u#{XMLData.room_id}") : uid_from_string[:uid].to_i})") if close
         end
 
         alt_string
@@ -1997,14 +1989,14 @@ module Lich
 
     # DragonRealms-specific game instance
     class GameInstance < GameBase::GameInstance::Base
-      # Cleans DragonRealms server strings: rejoin split lines, fix XML, handle combat/atmospherics.
+      # Cleans server output for DragonRealms, handling roundtime splits, combat, and XML issues.
       #
-      # Rejoins lines cut by roundtime refusals, removes superfluous combat push/pop pairs,
-      # strips invalid characters, fixes malformed XML tags, removes duplicate push streams,
-      # and processes combat/atmospherics state via #handle_combat_tags and #handle_atmospherics.
+      # Rejoins lines split by roundtime refusals, removes superfluous combat stream tags,
+      # fixes encoding issues, repairs XML malformations, removes duplicate pushStreams,
+      # and manages combat/atmospheric stream state.
       #
-      # @param server_string [String] the raw server line
-      # @return [String] the cleaned line
+      # @param server_string [String] raw server output
+      # @return [String] the cleaned server string
       # @api private
       def clean_serverstring(server_string)
         # Rejoin lines cut by a "...wait N seconds." roundtime refusal
@@ -2035,22 +2027,21 @@ module Lich
         server_string
       end
 
-      # Returns the DragonRealms installation documentation URL.
+      # Returns the DragonRealms-specific documentation URL.
       #
-      # @return [String] "https://github.com/elanthia-online/lich-5/wiki/Documentation-for-Installing-and-Upgrading-Lich"
+      # @return [String] the Lich 5 wiki installation and upgrade documentation
       # @api private
       def get_documentation_url
         "https://github.com/elanthia-online/lich-5/wiki/Documentation-for-Installing-and-Upgrading-Lich"
       end
 
-      # Parses DragonRealms character data: experiences, injuries, and inline richness.
+      # Parses DragonRealms-specific data via DRParser.
       #
-      # Calls DRParser.parse, which modifies server_string in place via in-string markup
-      # injection (e.g., expanded experience gains, creature bold toggles). The parser
-      # operates on the raw XML, allowing inline edits that survive downstream.
+      # Sends the raw server string to DRParser.parse for inline exp display and
+      # other dynamic rewriting. The parser may modify the string in place.
       #
-      # @param server_string [String] the raw server line
-      # @param _stripped_server [String, nil] unused; kept for signature compatibility
+      # @param server_string [String] raw server output (XML)
+      # @param _stripped_server [String, nil] unused; kept for interface compatibility
       # @return [void]
       # @api private
       def process_game_specific_data(server_string, _stripped_server = nil)
@@ -2081,7 +2072,8 @@ module Lich
         if room_id_in_title?
           alt_string.sub!(/] \((?:\d+|\*\*)\)/) { "]" } if suppress_game_realid?
           room_number = room_number_display
-          alt_string.sub!(']') { " - #{room_number}]" } unless room_number.empty?
+          close = alt_string.index(']')
+          alt_string.insert(close, " - #{room_number}") unless close.nil? || room_number.empty?
         elsif suppress_game_realid?
           alt_string.sub!(/] \((?:\d+|\*\*)\)/) { "]" }
         end
@@ -2214,9 +2206,10 @@ module Lich
     # Game class for DragonRealms
     class Game < GameBase::Game
       class << self
-        # Initializes the DragonRealms game handler.
+        # Initializes the DragonRealms game connection state.
         #
-        # Calls initialize_buffers and sets the game instance type to 'DR'.
+        # Sets up buffers and assigns a DragonRealms::GameInstance for game-specific behavior.
+        # Runs only once if @socket is nil.
         #
         # @return [void]
         # @api private

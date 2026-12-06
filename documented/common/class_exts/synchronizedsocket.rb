@@ -1,6 +1,8 @@
 # frozen_string_literal: true
 
+# Namespace for Lich 5, the scripting engine for text-based games GemStone IV and DragonRealms.
 module Lich
+  # Namespace for common utilities and low-level infrastructure shared across Lich components.
   module Common
     # Thread-safe socket wrapper with write-side resilience.
     #
@@ -32,12 +34,10 @@ module Lich
     # while a frontend stream is open and released after the matching popStream
     # or prompt has entered the queue.
     class SynchronizedSocket
-      # Raised when the pending write queue exceeds capacity and cannot be
-      # compacted enough to recover space.
+      # Raised when the pending write queue reaches capacity and cannot be compacted further.
       #
-      # When this error is raised, the socket is marked dead, the delegate closed,
-      # and all still-pending writes are dumped to the log for diagnosis of
-      # stalled frontends.
+      # When this error occurs, the socket is marked dead, the delegate is closed,
+      # and all pending writes are dumped to the log for diagnosis.
       class WriteQueueOverflow < StandardError; end
 
       # Errors that indicate a permanently broken write path.
@@ -49,12 +49,11 @@ module Lich
         IOError,
       ].freeze
 
-      # Global mutex protecting lazy initialization of the writer thread
-      # and its associated queue and stream state.
+      # Synchronizes lazy initialization of the writer thread and its associated state.
       #
-      # Serializes access to @writer_thread, @write_queue, @stream_stack,
-      # @stream_mutex, and @deferred_main_stream across concurrent calls to
-      # #ensure_writer! from different enqueue paths.
+      # Multiple threads may race to call {#ensure_writer!}; this mutex ensures only
+      # one writer is created and that +@write_queue+, +@stream_mutex+, +@stream_stack+,
+      # and +@deferred_main_stream+ are initialized exactly once.
       WRITER_INIT_MUTEX = Mutex.new
       DEFAULT_WRITE_QUEUE_CAPACITY = 4_096
       # Number of trailing prompt-delimited groups retained when the write queue
@@ -66,16 +65,16 @@ module Lich
       # resync prompt and the client-visible notice. Kept in sync with
       # +drop_preamble+, which never returns more than this many items.
       DROP_PREAMBLE_SIZE = 2
-      # Regexp matching the start of a +<prompt>+ tag (case-insensitive).
+      # Regexp that matches opening <prompt> tags (case-insensitive, word-boundary).
       #
-      # Used to detect prompt boundaries that demarcate output groups safe to drop
-      # during write queue compaction. A prompt clears the frontend's stream stack,
-      # so cutting at a prompt boundary preserves stream nesting invariants.
+      # Used to identify prompt-delimited groups in the write queue; a prompt clears
+      # the stream stack and is a safe point to discard older display output during
+      # queue compaction.
       #
       # @example
-      #   "<prompt type=\"room state\">" =~ PROMPT_TAG #=> 0
-      #   "<Prompt>" =~ PROMPT_TAG #=> 0
-      #   "<other>" =~ PROMPT_TAG #=> nil
+      #   PROMPT_TAG.match?("<prompt>") #=> true
+      #   PROMPT_TAG.match?("<PROMPT foo=bar>") #=> true
+      #   PROMPT_TAG.match?("<promptitude>") #=> false
       PROMPT_TAG = /<prompt\b/i
       # Per-argument byte cap applied when dumping pending writes after an
       # overflow. Longer payloads are truncated with their full byte size noted.
@@ -84,21 +83,18 @@ module Lich
       # Bounds a single log record at roughly 400 entries per section instead of
       # the full queue capacity.
       OVERFLOW_DUMP_EDGE_ENTRIES = 200
-      # Valid socket roles controlling failure behavior.
+      # Valid socket roles that determine whether write failure ends the session.
       #
-      # +:primary+ — socket failure ends the game session via ShutdownCoordinator.
-      # +:detachable+ — socket failure only closes this connection; the session
-      #   continues and the frontend can reconnect.
-      #
-      # @see #initialize
+      # +:primary+ - failure closes the entire game connection and ends the session
+      # +:detachable+ - failure closes only the frontend connection; the game continues
       ROLES = %i[primary detachable].freeze
-      # Sentinel object marking the initial state of a +:detachable+ socket's
-      # stream stack.
+      # Sentinel object marking the base of the stream stack for detachable sockets.
       #
-      # A detachable frontend can reconnect after disconnection, potentially leaving
-      # the parser with an orphaned open stream. This sentinel in the stack indicates
-      # pre-connection state; if found during stream tracking, it is cleared rather
-      # than triggering an unbalanced popStream error.
+      # Detachable sockets (secondary/frontend connections) start with this sentinel
+      # in the stream stack so that +popStream+ and +<prompt>+ operations can clear
+      # frontend-specific streams without affecting the main game session's state.
+      #
+      # @see #note_stream_xml!
       ATTACHMENT_STREAM_SENTINEL = Object.new.freeze
 
       # @param delegate [#puts, #write, #gets, #close] the underlying socket
@@ -118,6 +114,8 @@ module Lich
         @role = role
         @write_queue_capacity = write_queue_capacity
         @declared_capabilities = nil
+        @declared_feeds = nil
+        @declared_pid = nil
       end
 
       # Whether the socket is usable for I/O.
@@ -201,6 +199,28 @@ module Lich
         @declared_capabilities = capabilities.nil? ? nil : capabilities.dup.freeze
       end
 
+      # The feeds this client asked for with SET_FRONTEND_CAPS (for example
+      # :script_list), or nil when it has not named any. Kept apart from the
+      # rewrite set so a client can ask for a feed without restating its
+      # rewrites. A frozen Array replaced whole, like declared_capabilities.
+      #
+      # @return [Array<Symbol>, nil]
+      def declared_feeds
+        @declared_feeds
+      end
+
+      # @param feeds [Array<Symbol>, nil]
+      def declared_feeds=(feeds)
+        @declared_feeds = feeds.nil? ? nil : feeds.dup.freeze
+      end
+
+      # The process ID this client reported with a SET_FRONTEND_PID line, or
+      # nil when it has not reported one. Recorded whether or not the client is
+      # the primary one, so Frontend.pid can follow it if it is promoted later.
+      #
+      # @return [Integer, nil]
+      attr_accessor :declared_pid
+
       # Delegates all non-write methods to the underlying socket.
       #
       # Read-side errors propagate normally so that connection
@@ -239,9 +259,32 @@ module Lich
         WRITER_INIT_MUTEX.synchronize do
           return if writer_alive?
 
-          @writer_thread = Thread.new { writer_loop }
+          # Immediate interrupts and the move to ThreadGroup::Default detach the
+          # writer from whichever thread wrote first (see #adopt_writer_thread).
+          @writer_thread = Thread.new { Thread.handle_interrupt(Object => :immediate) { writer_loop } }
           @writer_thread.name = 'client socket writer' if @writer_thread.respond_to?(:name=)
+          adopt_writer_thread(@writer_thread)
         end
+      end
+
+      # The writer belongs to the socket, not to the thread whose write started
+      # it. Thread.new copies the creating thread's ThreadGroup and interrupt
+      # mask. A writer started from a script thread therefore joined that
+      # script's group, and Script#kill killed it, possibly mid-write. A writer
+      # started inside Thread.handle_interrupt(Object => :never) could not be
+      # killed at all, which left Script#kill's cleanup waiting in Thread#join.
+      # #ensure_writer! resets the mask; this moves the writer out of the
+      # script's group. An enclosed source group refuses the move: the writer
+      # then stays there as before, and the reset mask keeps it killable, so
+      # the next write starts a replacement.
+      #
+      # @param writer [Thread] the newly started writer thread
+      # @return [void]
+      # @api private
+      def adopt_writer_thread(writer)
+        ThreadGroup::Default.add(writer)
+      rescue ThreadError
+        nil
       end
 
       def writer_loop
@@ -317,7 +360,7 @@ module Lich
       end
 
       def note_stream_xml!(payload)
-        payload.to_s.scan(/<[^>]+>/) do |tag|
+        payload.to_s.scan(/<[^<>]+>/) do |tag|
           if tag.match?(/\A<pushStream\b/i)
             @stream_stack << (tag[/\bid=(["'])(.*?)\1/, 2] || true)
           elsif tag.match?(/\A<popStream\b/i)

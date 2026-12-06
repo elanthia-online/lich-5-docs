@@ -90,34 +90,39 @@ require 'sqlite3'
 require 'securerandom'
 require_relative '../../common/events'
 
-# Namespace for the Lich 5 scripting engine and its subsystems.
+# Namespace for Lich 5, a Ruby scripting engine for the text-based games GemStone IV and DragonRealms.
 module Lich
-  # Namespace for GemStone IV and DragonRealms-specific functionality.
+  # Namespace for GemStone IV-specific scripting APIs.
   module Gemstone
-    # Namespace for combat event processing and analytics.
+    # Namespace for combat event recording and analysis.
     module Combat
-      # Persists the combat observer event stream to SQLite for forensic analysis.
+      # Persists the observer event stream to SQLite.
       #
-      # Maintains a seven-table relational schema that captures attacks, resolutions,
-      # flares, hits, and status changes within hunt sessions. Sessions are bounded by
-      # idle gaps (default 5 minutes without events) or explicit start/finish calls.
+      # A Combat Recorder writes a seven-table relational schema tracking sessions
+      # (hunts bounded by 5-minute idle gaps), creatures encountered, attacks launched,
+      # damage dealt, flares triggered, and status effects applied. Sources of truth
+      # are carefully controlled: the :attack payload unpacks to attacks/resolutions/flares/hits;
+      # status/stun/roundtime/spell_loss/ucs events fill the statuses table. Spawn trees
+      # (initiating shot + flares + echoed attacks) resolve inside one prompt-bounded blob
+      # with root_attack_id pointing every event back to its initiating shot.
       #
-      # Thread-safe for concurrent record() calls on the AsyncProcessor worker thread
-      # and check_idle!/close calls from the script's own loop via internal mutex
-      # serialization.
+      # Thread safety: record fires on the AsyncProcessor worker thread while check_idle!/close
+      # run on the consuming script's own loop. Every public entry point serializes on a
+      # non-reentrant mutex.
       #
-      # @example Auto-sessioned live recording
-      #   rec = Combat::Recorder.new('/tmp/combat.db', character: Char.name, idle_timeout: 300)
-      #   rec.subscribe!
-      #   loop { rec.check_idle!; sleep 1 }
+      # @see Combat::Processor
       #
-      # @example Explicit sessions for replay
-      #   rec = Combat::Recorder.new('/tmp/combat.db')
-      #   rec.start_session(character: 'Nisugi', source: '/path/to/log.txt', at: t0)
-      #   # ... feed events via record() ...
+      # @example Live auto-sessioned recording
+      #   rec = Combat::Recorder.new("/tmp/combat.db", character: Char.name, idle_timeout: 300)
+      #   rec.subscribe!            # named handler, idempotent
+      #   rec.check_idle!           # close session if gap exceeds idle_timeout; call from your loop
+      #   rec.close                 # on exit
+      #
+      # @example Explicit sessions (replay/headless)
+      #   rec = Combat::Recorder.new("/tmp/combat.db")
+      #   rec.start_session(character: 'Nisugi', source: '/path/to/log', at: t0)
+      #   # feed events via record(:attack, data), etc.
       #   rec.finish_session(at: t1)
-      #
-      # @see Lich::Common::Events.emit
       class Recorder
         HANDLER_NAME = 'combat_recorder'
         # :recorded_attack is an optional post-commit observer receipt. Its
@@ -127,22 +132,16 @@ module Lich
         # Receipts neither enable recording nor prove an encounter is complete.
         RECEIPT_PROTOCOL = 1
 
-        # SQLite schema: seven-table relational schema for combat analytics.
+        # SQLite schema: seven-table relational design for combat recording.
         #
         # Tables:
-        #   - sessions: one per hunt/replay, the recount unit
-        #   - creatures: subject registry per (session_id, exist_id)
-        #   - attacks: one row per :attack event; includes attribution flags (inbound/foreign_caster/unowned/orphan)
-        #     and spawn-tree links (root_attack_id/parent_attack_id/parent_confidence)
-        #   - resolutions: roll lines (AS/DS/CS/TD as printed values; d100 separate for deterministic margin)
-        #   - flares: one row per flare on an attack; hits/resolutions reference their flare
-        #   - hits: one row per damage fact with denormalized crit and creature info for join-free aggregation
-        #   - statuses: status add/remove stream (creature/self/ambient), spell losses, UCS facts;
-        #     attack-attributed when the emission falls inside that attack's window
-        #
-        # Indexes optimize queries by session, creature, attack, and location.
-        #
-        # @see #initialize
+        # - sessions: one per hunt (5-minute idle-bounded window)
+        # - creatures: subject registry per session, (session_id, exist_id) unique
+        # - attacks: one row per :attack event (swing, cast, inbound, orphan, spawned echo)
+        # - resolutions: roll lines (AS/DS/CS/TD, d100 separate for deterministic margin)
+        # - flares: one row per flare on an attack; hits/resolutions reference them
+        # - hits: damage facts with denormalized crit/location/rank and creature context
+        # - statuses: status add/remove stream (creature, self, ambient), spell losses, UCS facts
         SCHEMA = <<~SQL
           CREATE TABLE IF NOT EXISTS sessions (
             id          INTEGER PRIMARY KEY,
@@ -162,7 +161,7 @@ module Lich
             last_seen   REAL,
             killed_at   REAL,
             killed_by_attack_id INTEGER,
-            kill_credit TEXT,                             -- how killed_by_attack_id was chosen: 'crit' (fatal crit, ground truth) | 'window' (room-feed death inside an attack window) | 'last_own_hit' (no window: the last damaging attack on it was ours) | 'last_hit' (no window: the last damaging attack on it was someone else's) | NULL (unknown / pre-migration)
+            kill_credit TEXT,                             -- how killed_by_attack_id was chosen: 'crit' (fatal crit, ground truth) | 'window' (room-feed death inside an attack window) | 'last_own_hit' (no window, or only an unowned tick's: the last damaging attack on it was ours) | 'last_hit' (same, someone else's) | 'last_own_attack' (no damaging attack at all: the last attack that touched it was ours) | 'last_attack' (same, someone else's) | NULL (unknown / pre-migration)
             UNIQUE (session_id, exist_id)
           );
 
@@ -341,19 +340,20 @@ module Lich
           @mutex = Mutex.new
         end
 
-        # Starts a new session (hunt) with optional character and source metadata.
+        # Starts a new session, closing any open one first.
         #
-        # Acquires the internal mutex before calling start_session_locked, ensuring
-        # thread-safe initialization when called concurrently with record().
-        # Closes any existing session first.
+        # Explicit session management for headless replay drivers and testing.
+        # A hunt is bounded by a 5-minute gap without combat events. With idle_timeout set,
+        # the recorder opens a session lazily on the first event and closes it at the last
+        # event's time once the gap elapses (town time never pads a hunt's duration).
         #
-        # @param character [String, nil] the player name; defaults to @character from initialize
-        # @param source [String, nil] replay log path or 'live'; defaults to @source from initialize
-        # @param at [Time] session start time; defaults to Time.now
-        # @return [Integer] the id of the newly created session
-        #
-        # @example Start a session for explicit replay
-        #   rec.start_session(character: 'Nisugi', source: '/var/log/combat.txt', at: Time.at(1000))
+        # @param character [String, nil] character name for this session; defaults to the
+        #   character set at initialization
+        # @param source [String, nil] origin label (e.g. log file path); defaults to 'live'
+        # @param at [Time] session start timestamp; defaults to Time.now
+        # @return [Integer] the row id of the opened session
+        # @example
+        #   rec.start_session(character: 'Nisugi', source: '/tmp/log.txt', at: Time.at(1234567890))
         def start_session(character: nil, source: nil, at: Time.now)
           @mutex.synchronize { start_session_locked(character: character, source: source, at: at) }
         end
@@ -380,16 +380,17 @@ module Lich
           s.empty? ? nil : s
         end
 
-        # Opens a session without acquiring the mutex; internal to record_locked and start_session.
-        #
-        # Closes any currently open session, inserts a sessions row, and initializes
-        # the creature cache. Resets the attack sequence counter.
-        #
         # @api private
-        # @param character [String, nil] the player name
-        # @param source [String, nil] replay log path or event source identifier
+        # Starts a new session without acquiring the mutex.
+        #
+        # Internal variant called from record_locked and start_session. Closes the current
+        # session first (if one exists), then inserts a fresh sessions row and resets internal
+        # state (@seq, @creature_cache, @closed_session).
+        #
+        # @param character [String, nil] character name
+        # @param source [String, nil] origin label
         # @param at [Time] session start timestamp
-        # @return [Integer] the id of the newly created session
+        # @return [Integer] the row id of the opened session
         def start_session_locked(character: nil, source: nil, at: Time.now)
           finish_session_locked if @session_id
           @db.execute('INSERT INTO sessions (character, source, started_at) VALUES (?, ?, ?)',
@@ -431,14 +432,13 @@ module Lich
           end
         end
 
-        # Fires session-finished callbacks for all pending sessions outside the mutex.
-        #
-        # Drains @finished_to_notify within the mutex, then invokes all registered
-        # callbacks (from #on_session_finished) with each session id. Runs after public
-        # methods (start_session, finish_session, check_idle!, close) return so callbacks
-        # never hold the recorder lock.
-        #
         # @api private
+        # Fires registered session-finished callbacks for all closed sessions.
+        #
+        # Runs outside the recorder's mutex so subscribers may inspect the database without
+        # deadlock. Called after every public entry point that closes a session (check_idle!,
+        # record, close, finish_session).
+        #
         # @return [void]
         def notify_finished_sessions!
           ids = @mutex.synchronize do
@@ -449,15 +449,17 @@ module Lich
           ids.each { |id| @session_finished_callbacks.each { |cb| cb.call(id) } }
         end
 
-        # Closes the current session without acquiring the mutex; internal to record_locked and finish_session.
-        #
-        # Updates the session row's ended_at, queues the session id for callback
-        # notification, saves a snapshot of the creature cache for trailing-fact detection,
-        # and clears the attack window and chunk maps. Returns nil if no session was open.
-        #
         # @api private
-        # @param at [Time] session end timestamp (typically @last_event_at or Time.now)
-        # @return [Integer, nil] the id of the session that was closed, or nil
+        # Closes the current session without acquiring the mutex.
+        #
+        # Internal variant called from start_session_locked, record_locked, check_idle_locked!,
+        # and close. Stamps ended_at on the sessions row, queues the id for callback notification,
+        # and remembers the closed session's creature cache so a lagged room-feed death can still
+        # resolve to its hunt. Resets @open_attack, @chunk_rows, and @chunk_flares so a new
+        # session's per-chunk uids do not resolve to the previous session's attack rows.
+        #
+        # @param at [Time] session end timestamp; defaults to Time.now
+        # @return [Integer, nil] the id of the session just closed, or nil if none was open
         def finish_session_locked(at: Time.now)
           return unless @session_id
 
@@ -493,9 +495,12 @@ module Lich
           end
         end
 
-        # Unregisters the named combat event handler from the live observer feed.
-        #
         # @api private
+        # Unregisters the named event handler from the live observer feed.
+        #
+        # Inverse of subscribe!. Called by close to prevent further events from being recorded
+        # after the database is released.
+        #
         # @return [void]
         def unsubscribe!
           Lich::Common::Events.off(HANDLER_NAME)
@@ -511,13 +516,14 @@ module Lich
           result
         end
 
-        # Closes the current session if the idle timeout has elapsed, without acquiring the mutex.
-        #
-        # Returns early if idle_timeout is nil (explicit sessions only), or if no session
-        # is open, or if insufficient time has passed since the last recorded event.
-        #
         # @api private
-        # @param now [Time] the time to check against @last_event_at; defaults to Time.now
+        # Closes the current session if the idle gap has elapsed, without acquiring the mutex.
+        #
+        # Internal variant called from check_idle! and record_locked. The idle timeout is
+        # bounded by @last_event_at (the last real attack's timestamp), never the current time,
+        # so town time never pads a hunt's duration.
+        #
+        # @param now [Time] current time for comparison; defaults to Time.now
         # @return [void]
         def check_idle_locked!(now = Time.now)
           return unless @idle_timeout && @session_id && @last_event_at
@@ -617,25 +623,22 @@ module Lich
           true
         end
 
-        # Persists one observer event without acquiring the mutex; internal to record().
-        #
-        # Dispatches to record_attack for :attack events, or to record_status for
-        # :status/:stun/:roundtime/:spell_loss/:ucs events. Manages auto-sessioning:
-        # judges ownership before idle close, reopens closed sessions for trailing facts,
-        # opens a new session on the first owned event, and updates @last_event_at only
-        # for owned non-trailing events.
-        #
-        # When idle_timeout is set, a nearby player's event, orphan, or bare fact about
-        # an unknown creature is foreign and neither opens nor keeps a session alive.
-        # A bare fact about a known creature is a trailing fact and does not extend the
-        # hunt's duration (ended_at stays at the last real attack).
-        #
-        # Wraps database operations in exception handling; errors log via Lich.log or warn.
-        #
         # @api private
-        # @param type [Symbol] observer event type: :attack, :status, :stun, :roundtime, :spell_loss, or :ucs
+        # Persists one observer event without acquiring the mutex.
+        #
+        # Internal variant called from record. Judges ownership (ours vs. foreign), handles idle
+        # session close/open/reopen logic, dispatches to record_attack or record_status based on type,
+        # and manages the @last_event_at timestamp. Non-attack events about creatures this recorder
+        # already knows (trailing facts) do not extend hunts and can reopen a closed session to
+        # land their kill-credit on the correct creature row.
+        #
+        # @param type [Symbol] observer event type (:attack, :status, :stun, :roundtime, :spell_loss, :ucs)
         # @param data [Hash] observer event payload
-        # @return [Hash, Object, nil] the result of record_attack for attacks, or the existing result for other types
+        # @return [Hash, Object, nil] an attack receipt (returned by record_attack), or nil/the existing
+        #   result for other types
+        # @see #record
+        # @see #foreign_event?
+        # @see #trailing_fact?
         def record_locked(type, data)
           if @idle_timeout
             now = Time.now
@@ -693,13 +696,12 @@ module Lich
         # the same swing's (both are emitted while one event persists).
         STUN_PAIR_WINDOW = 2.0
 
-        # Schema migrations: columns added after the initial release.
+        # Schema migrations: columns added after the first release.
         #
-        # Maps table name to a Hash of newly-added columns and their SQL types.
-        # Each column is nullable so existing rows can be backfilled. Used by migrate!
-        # to ALTER TABLE and populate columns that did not exist in older databases.
-        #
-        # Keep entries append-only; never remove or modify existing entries.
+        # CREATE TABLE IF NOT EXISTS never alters existing tables, so each column added after
+        # initial release is listed here and ALTERed in when absent. Every column must be nullable
+        # since existing rows cannot supply a value. Backfills (derive values from existing columns)
+        # run in migrate! only when the column was just added.
         #
         # @see #migrate!
         ADDED_COLUMNS = {
@@ -1142,6 +1144,16 @@ module Lich
             if status == 'dead' && action == 'add' && creature_row
               credit_id = attack_id
               credit = attack_id ? 'window' : nil
+              window_tick = nil
+              # A death inside an UNOWNED effect tick's window (a creature
+              # bleeding out from our hamstring) would credit the tick, which
+              # is nobody's ability, so the kill counted for no one (#2415).
+              # Credit it as if there were no window; the tick stays the
+              # credit only if nothing else touched the creature.
+              if credit_id && @db.get_first_value('SELECT unowned FROM attacks WHERE id = ?', [credit_id]).to_i == 1
+                window_tick = credit_id
+                credit_id = credit = nil
+              end
               if credit_id.nil?
                 # No window and no event link (the death message lagged past
                 # the swing): credit the LAST damaging attack on it from ANY
@@ -1153,7 +1165,7 @@ module Lich
                   SELECT a.id, (a.ours = 1 OR COALESCE(f.ours, 0) = 1) FROM hits h
                   JOIN attacks a ON a.id = h.attack_id
                   LEFT JOIN flares f ON f.id = h.flare_id
-                  WHERE h.creature_id = ? AND a.session_id = ? AND h.damage > 0
+                  WHERE h.creature_id = ? AND a.session_id = ? AND h.damage > 0 AND a.unowned = 0
                   ORDER BY a.occurred_at DESC, COALESCE(a.chunk_seq, -1) DESC, COALESCE(h.line_seq, -1) DESC, h.id DESC LIMIT 1
                 SQL
                 # ordering: the chunk's time, then which chunk (prompt times
@@ -1166,6 +1178,48 @@ module Lich
                 if last
                   credit_id = last[0]
                   credit = last[1] == 1 ? 'last_own_hit' : 'last_hit'
+                else
+                  # No damaging hit at all (area spells such as tremors or a
+                  # cold snap record our attack with no damage, and the death
+                  # arrives with no message): credit the last attack that
+                  # touched the creature in any way - a hit of any size, the
+                  # attack's own target, or a status it applied (#2415).
+                  # Ours as in the damaging fallback: our own row, or our
+                  # reactive flare (thorns, a shield spike) on this creature
+                  # riding an inbound row. The subqueries carry session_id so
+                  # they use the (session_id, creature_id) indexes; creature
+                  # rows are per session, so it changes no match.
+                  last = @db.get_first_row(<<~SQL, [creature_row, @session_id, creature_row, @session_id, creature_row, @session_id, creature_row])
+                    SELECT a.id, (a.ours = 1 OR EXISTS (SELECT 1 FROM flares f
+                                                        WHERE f.attack_id = a.id AND f.ours = 1 AND f.creature_id = ?))
+                    FROM attacks a
+                    WHERE a.session_id = ? AND a.unowned = 0
+                      AND (a.creature_id = ?
+                           OR a.id IN (SELECT attack_id FROM hits WHERE session_id = ? AND creature_id = ?)
+                           OR a.id IN (SELECT attack_id FROM statuses WHERE session_id = ? AND creature_id = ? AND attack_id IS NOT NULL))
+                    ORDER BY a.occurred_at DESC, COALESCE(a.chunk_seq, -1) DESC, a.id DESC LIMIT 1
+                  SQL
+                  if last
+                    credit_id = last[0]
+                    credit = last[1] == 1 ? 'last_own_attack' : 'last_attack'
+                  elsif window_tick
+                    credit_id = window_tick
+                    credit = 'window'
+                  else
+                    # Only unowned ticks ever touched it: credit the last
+                    # damaging one, as before this rule existed.
+                    last = @db.get_first_row(<<~SQL, [creature_row, @session_id])
+                      SELECT a.id, (a.ours = 1 OR COALESCE(f.ours, 0) = 1) FROM hits h
+                      JOIN attacks a ON a.id = h.attack_id
+                      LEFT JOIN flares f ON f.id = h.flare_id
+                      WHERE h.creature_id = ? AND a.session_id = ? AND h.damage > 0
+                      ORDER BY a.occurred_at DESC, COALESCE(a.chunk_seq, -1) DESC, COALESCE(h.line_seq, -1) DESC, h.id DESC LIMIT 1
+                    SQL
+                    if last
+                      credit_id = last[0]
+                      credit = last[1] == 1 ? 'last_own_hit' : 'last_hit'
+                    end
+                  end
                 end
               end
               @db.execute(<<~SQL, [at, credit_id, credit, creature_row])

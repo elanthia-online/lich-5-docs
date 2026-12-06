@@ -10,19 +10,23 @@
 
 require 'monitor'
 
-# Namespace for Lich5, a Ruby scripting engine for GemStone IV and DragonRealms.
+# Namespace for the Lich scripting engine.
 module Lich
-  # Namespace for Lich5 utility functions.
+  # Namespace for utility classes.
   module Util
-    # Namespace for Lich5 update and release management.
+    # Namespace for Lich5 release and update management.
     module Update
-      # Manages Lich5 installation from GitHub releases (stable and beta).
+      # Installs and manages Lich5 releases from GitHub (stable and beta).
       #
-      # Fetches release metadata, checks Ruby compatibility, downloads tarballs,
-      # extracts archives, validates structure, and coordinates library/script updates
-      # via FileUpdater and backup management via SnapshotManager. Synchronizes multiple
-      # concurrent commands (announcement, update, beta install) through class-level
-      # mutexes to prevent race conditions.
+      # Handles release announcements, tarball downloads, Ruby compatibility checks,
+      # and file extraction. Delegates to FileUpdater for data/script updates and
+      # SnapshotManager for backups. Maintains class-level locks (RELEASE_LOCK,
+      # BETA_LOCK) to coordinate concurrent operations across the session.
+      #
+      # @see GitHubClient
+      # @see ChannelResolver
+      # @see SnapshotManager
+      # @see FileUpdater
       class ReleaseInstaller
         # Top-level files (besides lib/ and lich.rbw) copied verbatim from the
         # release/branch archive into LICH_DIR during a self-update. lich.rbw is
@@ -40,21 +44,21 @@ module Lich
         # TOP_LEVEL_FILES so that optional payload (e.g. Gemfile.lock, which older
         # release tarballs may omit) never gates an update.
         REQUIRED_ARCHIVE_ITEMS = %w[lib lich.rbw Gemfile LICENSE].freeze
-        # Regex that extracts the REQUIRED_RUBY version string from version.rb.
+        # Regexp pattern that matches the REQUIRED_RUBY constant in version.rb files.
         #
-        # Matches lines like `REQUIRED_RUBY = "3.1.0"` or `REQUIRED_RUBY = '3.1.0'`
-        # and captures the version number (group 1).
+        # Captures the version string from lines like:
+        #   REQUIRED_RUBY = "3.0.0"
+        #   REQUIRED_RUBY = '2.7.0'
         #
-        # @example
-        #   match = /REQUIRED_RUBY\s*=\s*["']([^"']+)["']/.match("REQUIRED_RUBY = \"3.1.0\"")
-        #   match[1] #=> "3.1.0"
         # @see #ruby_upgrade_required?
         # @see #check_ruby_compatibility
+        # @example
+        #   version_content = "REQUIRED_RUBY = \"3.1.0\""
+        #   REQUIRED_RUBY_PATTERN.match(version_content)[1] #=> "3.1.0"
         REQUIRED_RUBY_PATTERN = /REQUIRED_RUBY\s*=\s*["']([^"']+)["']/.freeze
-        # URL to GemStone IV Lich installation and upgrade documentation.
+        # URL to the GemStone IV Lich installation and upgrade documentation.
         #
-        # Linked in error messages when the current Ruby version is too old for the
-        # target Lich release.
+        # Shown to players when a Ruby version upgrade is required before updating Lich.
         GEMSTONE_INSTALL_URL = 'https://gswiki.play.net/Lich:Software/Installation'.freeze
         # Seconds a beta notice stays open for `lich5-update --beta --confirm`.
         BETA_CONFIRM_WINDOW = 60
@@ -167,7 +171,7 @@ module Lich
             end
             @release_tag = latest['tag_name'].to_s
             @update_to = @release_tag.sub(/^v/, '')
-            @new_features = latest['body'].to_s.gsub(/\#\# What's Changed.+$/m, '').gsub(/<!--[\s\S]*?-->/, '')
+            @new_features = release_notes(latest['body'])
             @zipfile = release_asset.fetch('browser_download_url')
           end
         end
@@ -211,11 +215,18 @@ module Lich
         # client socket: this step only prints the notice and opens a
         # confirmation window; #confirm_betatest performs the install.
         #
+        # On a computer that cannot open the beta's windows, the full install
+        # is refused here, before the notice, and no confirmation window is
+        # opened; a session without windows is warned instead (see
+        # #beta_windows_unavailable?).
+        #
         # @param type [String, nil] file type ('script', 'library', 'data') or nil for full beta
         # @param requested_file [String, nil] file name if type is set
         # @return [void]
         def prep_betatest(type = nil, requested_file = nil)
           if type.nil?
+            return if beta_windows_unavailable?
+
             BETA_LOCK.synchronize { @beta_prompted_at = monotonic_now }
             respond 'You are electing to participate in the beta testing of the next Lich release.'
             respond 'This beta test will include only Lich code, and does not include Ruby updates.'
@@ -231,7 +242,9 @@ module Lich
 
         # Installs the latest beta if the notice from #prep_betatest was shown
         # within the last BETA_CONFIRM_WINDOW seconds. A notice can be confirmed
-        # only once; a second confirmation needs a fresh notice.
+        # only once; a second confirmation needs a fresh notice. The check that
+        # this computer can open the beta's windows runs again first, so the
+        # install never starts on one that cannot.
         #
         # @return [void]
         def confirm_betatest
@@ -250,6 +263,8 @@ module Lich
             respond "Your beta test request expired after #{BETA_CONFIRM_WINDOW} seconds.  Run #{$clean_lich_char}lich5-update --beta again to start over."
             return
           end
+
+          return if beta_windows_unavailable?(warn_headless: false)
 
           respond 'Beta test installation accepted.  Thank you for considering!'
           # Held from setting the beta target until the install clears it. The
@@ -299,35 +314,11 @@ module Lich
               respond
               respond "Downloading Lich5 version #{@update_to}"
               respond
-              filename = "lich5-#{@update_to}"
-              File.open(File.join(TEMP_DIR, "#{filename}.tar.gz"), "wb") do |file|
-                file.write URI.parse(@zipfile).open.read
+              installed = Tarball.with_extracted(@zipfile, "lich5-#{@update_to}") do |source_dir|
+                check_ruby_compatibility(source_dir, @update_to) &&
+                  perform_update(source_dir, @update_to, snapshot_dir)
               end
-
-              FileUtils.mkdir_p(File.join(TEMP_DIR, filename))
-              Gem::Package.new("").extract_tar_gz(File.open(File.join(TEMP_DIR, "#{filename}.tar.gz"), "rb"),
-                                                  File.join(TEMP_DIR, filename))
-              new_target = Dir.children(File.join(TEMP_DIR, filename))
-              FileUtils.cp_r(File.join(TEMP_DIR, filename, new_target[0]), TEMP_DIR)
-              FileUtils.remove_dir(File.join(TEMP_DIR, filename))
-              FileUtils.mv(File.join(TEMP_DIR, new_target[0]), File.join(TEMP_DIR, filename))
-
-              source_dir = File.join(TEMP_DIR, filename)
-
-              unless check_ruby_compatibility(source_dir, @update_to)
-                FileUtils.remove_dir(source_dir) if File.directory?(source_dir)
-                FileUtils.rm(File.join(TEMP_DIR, "#{filename}.tar.gz")) if File.exist?(File.join(TEMP_DIR, "#{filename}.tar.gz"))
-                next
-              end
-
-              unless perform_update(source_dir, @update_to, snapshot_dir)
-                FileUtils.remove_dir(source_dir) if File.directory?(source_dir)
-                FileUtils.rm(File.join(TEMP_DIR, "#{filename}.tar.gz")) if File.exist?(File.join(TEMP_DIR, "#{filename}.tar.gz"))
-                next
-              end
-
-              FileUtils.remove_dir(source_dir)
-              FileUtils.rm(File.join(TEMP_DIR, "#{filename}.tar.gz"))
+              next unless installed
 
               Lich::Util::Update.clear_branch_tracking
 
@@ -438,16 +429,80 @@ module Lich
         # @param version_file_path [String] path to version.rb
         # @return [String, nil] version string or nil
         def extract_version_from_file(version_file_path)
-          return nil unless File.exist?(version_file_path)
-
-          version_file_content = File.read(version_file_path)
-          if version_file_content =~ /LICH_VERSION\s*=\s*['"]([^'"]+)['"]/
-            return $1
-          end
-          nil
+          SnapshotManager.declared_version(version_file_path)
         end
 
+        # Where GitHub's generated changelog starts in a release body.
+        CHANGELOG_HEADING = "## What's Changed"
+
         private
+
+        # The part of a release body worth showing in the announcement: the
+        # text before the generated changelog, without HTML comments (release
+        # templates leave authoring notes in them).
+        #
+        # Both release paths share this one helper. A comment with no closing
+        # "-->" runs to the end of the body, as it would in a renderer, so a
+        # half-written authoring note is never shown.
+        #
+        # @param body [String, nil] release body from the GitHub API
+        # @return [String]
+        # @api private
+        def release_notes(body)
+          body = body.to_s
+          if (heading = body.index(CHANGELOG_HEADING))
+            body = body[0, heading]
+          end
+
+          notes = +''
+          pos = 0
+          while (open = body.index('<!--', pos))
+            notes << body[pos...open]
+            close = body.index('-->', open + 4)
+            return notes if close.nil?
+
+            pos = close + 3
+          end
+          notes << body[pos..]
+        end
+
+        # Tells the user when this computer cannot open the beta's windows:
+        # the beta needs a native window helper or a Chromium-based browser
+        # (see WebUIPreflight), and a full beta install is refused without one.
+        #
+        # A session started with --no-gui is warned instead of refused, so a
+        # computer that only runs Lich without windows can still take the
+        # beta: the install replaces what windowed sessions here start from,
+        # and they would not open their windows.
+        #
+        # @param warn_headless [Boolean] show the warning to a session without
+        #   windows; false when it was already shown for this request
+        # @return [Boolean] true when the beta must not be installed; the
+        #   reason and the ways forward have been shown
+        # @api private
+        def beta_windows_unavailable?(warn_headless: true)
+          reason = WebUIPreflight.refusal
+          return false unless reason
+
+          if WebUIPreflight.headless_session?
+            if warn_headless
+              respond 'Lich sessions with windows would not be able to open the beta\'s windows on this computer:'
+              respond "  #{reason}."
+              respond 'This session runs without windows, so the beta can still be installed here, but it replaces'
+              respond 'the installation every session on this computer starts from.  Before starting one with windows,'
+              respond "set the #{WebUIPreflight::BROWSER_VARIABLE} environment variable to the full path of Chrome, Edge, Brave or Arc."
+            end
+            return false
+          end
+
+          respond 'The Lich beta would not be able to open its windows on this computer:'
+          respond "  #{reason}."
+          respond 'The beta was not installed and nothing was changed.  You can stay on the stable release.'
+          respond "To install the beta, set the #{WebUIPreflight::BROWSER_VARIABLE} environment variable to the full path of"
+          respond "Chrome, Edge, Brave or Arc, restart Lich, then run #{$clean_lich_char}lich5-update --beta again."
+          respond 'If you run Lich without windows, start it with --no-gui instead.'
+          true
+        end
 
         # Resolves the latest beta reference and installs it.
         #
@@ -456,16 +511,19 @@ module Lich
           ref = @resolver.resolve_channel_ref(:beta)
           if ref.nil?
             if @resolver.last_error
-              StatusReporter.respond_github_failure(@resolver.last_error, 'No beta update was installed.')
+              StatusReporter.respond_github_failure(@resolver.last_error, 'No beta update was installed.', retried_by: :user)
             else
               respond 'No viable beta found. Aborting beta update.'
             end
             return
           end
 
-          releases_url = "https://api.github.com/repos/#{GITHUB_REPO}/releases"
-          update_info = URI.parse(releases_url).open.read
-          releases = JSON.parse(update_info)
+          releases = @client.fetch_github_json("https://api.github.com/repos/#{GITHUB_REPO}/releases")
+          unless releases.is_a?(Array)
+            StatusReporter.respond_github_failure(@client.last_error, 'No beta update was installed.', retried_by: :user)
+            return
+          end
+
           record = releases.find { |r| r['prerelease'] && r['tag_name'] == (ref.start_with?('v') ? ref : "v#{ref}") }
 
           if record
@@ -475,7 +533,7 @@ module Lich
               elsif entry.include? 'assets'
                 @holder = value
               elsif entry.include? 'body'
-                @new_features = value.gsub(/\#\# What's Changed.+$/m, '').gsub(/<!--[\s\S]*?-->/, '')
+                @new_features = release_notes(value)
               end
             end
             release_asset = @holder && @holder.find { |x| x['name'] =~ /\b#{ASSET_TARBALL_NAME}\b/ }

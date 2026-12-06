@@ -2,17 +2,13 @@
 
 # Namespace for the Lich scripting engine.
 module Lich
-  # Namespace for DragonRealms-specific functionality.
+  # Namespace for DragonRealms-specific scripting utilities.
   module DragonRealms
-    # Common travel utilities for DragonRealms scripts.
+    # DragonRealms Common Travel: utilities for navigation, merchant interaction,
+    # and room searching.
     #
-    # Provides methods to navigate between rooms, visit merchants to buy and sell
-    # items, and search for empty rooms. All navigation is performed via the go2
-    # script using the map.
-    #
-    # @see walk_to
-    # @see buy_item
-    # @see sell_item
+    # Most methods are module functions that act on the current character state via
+    # global APIs (Room, DRRoom, XMLData, etc.).
     module DRCT
       module_function
 
@@ -44,15 +40,13 @@ module Lich
         /There's folk around here that'd slit a throat for this/
       ].freeze unless defined?(SELL_FAILURE_PATTERNS)
 
-      # Patterns that match merchant responses containing the price for a buy offer.
+      # Patterns that match merchant price quotes when buying an item.
       #
-      # Each pattern includes a named capture group `amount` that extracts the price
-      # in the merchant's text. The amount may be numeric or spelled out (e.g.,
-      # "100" or "one hundred").
+      # Each pattern has a named capture group `amount` that extracts the price.
+      # Merchants vary in wording; these patterns handle common phrasings.
       #
-      # @see buy_item
-      # @example
-      #   "I'll give that to you for 1000 kronars" matches, captures amount: "1000"
+      # @example "prepared to offer it to you for 50 kronars"
+      # @see .buy_item
       BUY_PRICE_PATTERNS = [
         /prepared to offer it to you for (?<amount>.*) (?:kronar|lirum|dokora)s?/,
         /Let me but ask the humble sum of (?<amount>.*) coins/,
@@ -96,6 +90,26 @@ module Lich
         /To whom are you speaking/,
         /Usage: ASK/
       ].freeze unless defined?(ASK_FAILURE_PATTERNS)
+
+      # ORDER refusal when the character has no free hand for the item
+      ORDER_HANDS_FULL_PATTERN = /^You realize your hands are full, and stop\./ unless defined?(ORDER_HANDS_FULL_PATTERN)
+
+      # Replies to ORDER <n> FROM <npc>, used by {.order_from_npc_result}.
+      # The sale and "that much" are the Shard theurgist's (2026-12-04 log);
+      # "enough" is the reply theurgy.lic waits for from the monk.
+      ORDER_FROM_NPC_SUCCESS_PATTERN = /^You decide to purchase/ unless defined?(ORDER_FROM_NPC_SUCCESS_PATTERN)
+      # Pattern matching the NPC's reply when the character lacks coins to pay.
+      #
+      # Matched case-insensitively. Used by {.order_from_npc_result} to detect
+      # payment failure without retrying.
+      #
+      # @example "You realize you don't have enough"
+      # @see .order_from_npc_result
+      # @see ORDER_FROM_NPC_SUCCESS_PATTERN
+      ORDER_FROM_NPC_NO_COINS_PATTERN = /^You realize you don't have (?:that much|enough)/ unless defined?(ORDER_FROM_NPC_NO_COINS_PATTERN)
+
+      # The towns find.lic takes as its first argument, in its own spelling.
+      FIND_NPC_TOWNS = %w[crossing dirge shard boar riverhaven].freeze unless defined?(FIND_NPC_TOWNS)
 
       # Visit a merchant and sell an item.
       # Usually to sell junk at pawn shops.
@@ -153,12 +167,180 @@ module Lich
       #
       # Returns nil without ordering when the walk to +room+ fails: ORDER takes
       # a menu number, so the same ORDER in another shop could buy another item.
+      #
+      # Also returns nil when the character cannot pay (that reply is matched
+      # ignoring case, as bput matches it), or when either ORDER
+      # gets "You realize your hands are full, and stop." That refusal is
+      # matched so it returns at once instead of waiting out bput's timeout.
+      # On success it returns bput's match, 'takes some coins from you'.
+      #
+      # A timeout on either ORDER returns '' (bput's timeout value), which is
+      # truthy. Test the result with +.to_s.empty?+ or compare it with the
+      # success text; a plain truthiness check counts a timeout as a purchase.
       def order_item(room, item_number)
         return unless walk_to_merchant(room, "ordering #{item_number}")
 
-        return if DRC.bput("order #{item_number}", 'Just order it again', 'you don\'t have enough coins') == 'you don\'t have enough coins'
+        quote = DRC.bput("order #{item_number}", 'Just order it again', 'you don\'t have enough coins', ORDER_HANDS_FULL_PATTERN)
+        return if quote.match?(/you don't have enough coins/i) || quote.match?(ORDER_HANDS_FULL_PATTERN)
 
-        DRC.bput("order #{item_number}", 'takes some coins from you')
+        result = DRC.bput("order #{item_number}", 'takes some coins from you', ORDER_HANDS_FULL_PATTERN)
+        result unless result.match?(ORDER_HANDS_FULL_PATTERN)
+      end
+
+      # Visit a merchant and order from a menu, like {.order_item}, and say
+      # how it went. ORDER is sent twice: the first gets the merchant's
+      # quote ("Just order it again"), the second pays.
+      #
+      # When both hands already hold something it returns +:hands_full+
+      # before walking or ordering: the game refuses the paying ORDER with
+      # "You realize your hands are full, and stop." The hands are read from
+      # {DRCI.held_ids}, so an empty hand (id nil, name "Empty") counts as
+      # free.
+      #
+      # Differences from {.order_item}, which is unchanged: the up-front hands
+      # check, and no paying ORDER after the first ORDER timed out (order_item
+      # sends one). Otherwise both ORDERs wait for the same replies, so
+      # +:bought+ is exactly when order_item returns
+      # 'takes some coins from you'. Like order_item, the paying ORDER does
+      # not wait for "you don't have enough coins": that text is matched
+      # anywhere in a line, so speech quoting it could hide a sale that went
+      # through. Coins that run short between the two ORDERs give +:timeout+
+      # after bput's timeout.
+      #
+      # To get the id of the item bought, run it inside {DRCI.id_into_hand}.
+      #
+      # @param room [Integer, String] the shop's room id or map tag
+      # @param item_number [Integer, String] the menu number to ORDER
+      # @return [Symbol]
+      #   +:bought+ "takes some coins from you" on the paying ORDER;
+      #   +:hands_full+ both hands held something (nothing walked or sent),
+      #   or {ORDER_HANDS_FULL_PATTERN} on either ORDER (no paying ORDER after
+      #   the first);
+      #   +:unreachable+ the walk to +room+ failed (nothing sent);
+      #   +:no_coins+ "you don't have enough coins", ignoring case, on the
+      #   first ORDER (no paying ORDER);
+      #   +:timeout+ no matching reply to either ORDER (no paying ORDER after
+      #   the first)
+      #
+      # @example Leather 3 from the shop in room 8860, and its id
+      #   leather_id = DRCI.id_into_hand(name: 'leather') { DRCT.order_item_result(8860, 3) == :bought }
+      #   DRCI.put_away_item_result("##{leather_id}", '#758550') if leather_id
+      #
+      # @example Right hand leather, left hand cloth
+      #   DRCT.order_item_result(8860, 8) #=> :hands_full
+      #
+      # @see .order_item
+      def order_item_result(room, item_number)
+        if DRCI.held_ids.size >= 2
+          Lich::Messaging.msg('bold', "DRCT: Both hands are full, so not ordering #{item_number}.")
+          return :hands_full
+        end
+        return :unreachable unless walk_to_merchant(room, "ordering #{item_number}")
+
+        quote = DRC.bput("order #{item_number}", 'Just order it again', 'you don\'t have enough coins', ORDER_HANDS_FULL_PATTERN)
+        return order_reply_result(quote) unless quote.to_s.match?(/just order it again/i)
+
+        order_reply_result(DRC.bput("order #{item_number}", 'takes some coins from you', ORDER_HANDS_FULL_PATTERN))
+      end
+
+      # Internal to {.order_item_result}: the Symbol for the text bput
+      # matched on an ORDER ('' when nothing matched).
+      # @api private
+      def order_reply_result(reply)
+        case reply.to_s
+        when ORDER_HANDS_FULL_PATTERN then :hands_full
+        when /you don't have enough coins/i then :no_coins
+        when /takes some coins from you/i then :bought
+        else :timeout
+        end
+      end
+
+      # Find an NPC that wanders around town and order from its menu, e.g.
+      # the Shard theurgist's primers. The fixed-shop counterpart is
+      # {.order_item_result}; this differs in two ways:
+      # - the NPC is found with find.lic (the routes are +wandering_npcs+ in
+      #   base-town), not walked to by room id;
+      # - ORDER names the NPC (+order 103 from theurgist+) and is sent once:
+      #   the NPC sells at once, with no quote to confirm.
+      #
+      # Each call sends at most one ORDER, and each ORDER pays. It goes
+      # through bput's +no_resend+ option, so a type-ahead, +...wait+ or stun
+      # line (which may answer another script's command) is only read, never
+      # answered with a second ORDER. Only the replies below decide the
+      # result. Anything else, including silence, is +:timeout+: the ORDER
+      # may or may not have bought the item (a late reply, wording these
+      # patterns don't know, a refusal, or an NPC that walked off before the
+      # ORDER landed). The method never orders again on an unknown outcome,
+      # so a caller that wants to retry checks first whether it got the item.
+      #
+      # Like {.order_item_result} it returns +:hands_full+ without searching
+      # when both hands hold something, and matches
+      # {ORDER_HANDS_FULL_PATTERN} on the ORDER.
+      #
+      # @param npc [String] the NPC's noun, as find.lic and ORDER take it
+      #   (e.g. 'theurgist'); matched as a whole word against DRRoom.npcs
+      # @param item_number [Integer, String] the menu number to ORDER
+      # @param town [String, nil] the town to search, e.g. 'Shard' or
+      #   'Boar Clan'. Passed to find only when find knows it
+      #   ({FIND_NPC_TOWNS}); otherwise, and when nil, find picks the town
+      #   itself (the NPC's town for the NPCs it knows, such as theurgist ->
+      #   Shard; Crossing for the rest).
+      # @return [Symbol]
+      #   +:bought+ the sale ({ORDER_FROM_NPC_SUCCESS_PATTERN});
+      #   +:no_coins+ {ORDER_FROM_NPC_NO_COINS_PATTERN};
+      #   +:hands_full+ both hands held something (nothing searched or sent),
+      #   or {ORDER_HANDS_FULL_PATTERN} on the ORDER;
+      #   +:not_found+ find did not leave the NPC in the room (no ORDER sent);
+      #   +:timeout+ the ORDER was sent and got none of those replies; the
+      #   outcome is unknown
+      #
+      # @example A wolf primer from the Shard theurgist
+      #   DRCM.ensure_copper_on_hand(250, settings, 'Shard')
+      #   DRCT.order_from_npc_result('theurgist', 103, 'Shard') #=> :bought
+      #
+      # @see .order_item_result
+      def order_from_npc_result(npc, item_number, town = nil)
+        if DRCI.held_ids.size >= 2
+          Lich::Messaging.msg('bold', "DRCT: Both hands are full, so not ordering #{item_number} from #{npc}.")
+          return :hands_full
+        end
+
+        DRC.wait_for_script_to_complete('find', find_npc_args(npc, town))
+        unless npc_in_room?(npc)
+          Lich::Messaging.msg('bold', "DRCT: Could not find #{npc}, so not ordering #{item_number}.")
+          return :not_found
+        end
+
+        case DRC.bput("order #{item_number} from #{npc}", { 'no_resend' => true }, ORDER_FROM_NPC_SUCCESS_PATTERN, ORDER_FROM_NPC_NO_COINS_PATTERN, ORDER_HANDS_FULL_PATTERN).to_s
+        when ORDER_FROM_NPC_SUCCESS_PATTERN then :bought
+        when ORDER_FROM_NPC_NO_COINS_PATTERN then :no_coins
+        when ORDER_HANDS_FULL_PATTERN then :hands_full
+        else
+          Lich::Messaging.msg('bold', "DRCT: No known reply from #{npc} to order #{item_number}; not ordering again.")
+          :timeout
+        end
+      end
+
+      # Internal to {.order_from_npc_result}: find.lic's arguments, the town
+      # in find's spelling ('Boar Clan' -> 'boar') when find knows it.
+      #
+      # @param npc [String] the NPC's noun
+      # @param town [String, nil] the town to search, or nil
+      # @return [Array<String>] [town, npc] when find knows the town, else [npc]
+      # @api private
+      def find_npc_args(npc, town)
+        find_town = town.to_s.split.first.to_s.downcase
+        FIND_NPC_TOWNS.include?(find_town) ? [find_town, npc] : [npc]
+      end
+
+      # Internal to {.order_from_npc_result}: whether an NPC whose name has
+      # +npc+ as a whole word is in the room.
+      #
+      # @param npc [String] the NPC's noun
+      # @return [Boolean] true when DRRoom.npcs lists a matching NPC
+      # @api private
+      def npc_in_room?(npc)
+        DRRoom.npcs.to_a.any? { |room_npc| room_npc =~ /\b#{Regexp.escape(npc)}\b/i }
       end
 
       # Internal to the merchant helpers above; not meant for scripts.
@@ -197,19 +379,24 @@ module Lich
         room.is_a?(String) && room.count('a-zA-Z') > 0
       end
 
-      private_class_method :walk_to_merchant, :map_tag?
+      private_class_method :walk_to_merchant, :map_tag?, :order_reply_result
 
-      # Discards an item in a trash room or worn container.
+      # Dispose of an item by walking to a trash room and throwing it away.
       #
-      # Walks to the trash room if provided, then calls DRCI.dispose_trash to drop or
-      # remove the item from a worn container. If trash_room is nil, only attempts to
-      # dispose via the worn container.
+      # Walks to `trash_room` only if it is not nil, then calls DRCI.dispose_trash
+      # with the item and optional worn container details. Returns silently if `item`
+      # is nil without walking or attempting disposal.
       #
-      # @param item [String, nil] the item noun or "my <item>"; if nil, does nothing
-      # @param trash_room [Integer, String, nil] room id or map tag for the trash location
-      # @param worn_trashcan [String, nil] worn container noun, e.g. "my trash bag"
-      # @param worn_trashcan_verb [String, nil] verb to remove from container, e.g. "remove" or "open"
+      # @param item [String, nil] the item noun or reference (e.g. "junk" or "#123");
+      #   if nil, returns without walking or disposing
+      # @param trash_room [Integer, String, nil] the room id or map tag to walk to
+      #   before disposal (default: nil, do not walk)
+      # @param worn_trashcan [String, nil] the name of a worn container to dispose into
+      #   (passed to DRCI.dispose_trash)
+      # @param worn_trashcan_verb [String, nil] the verb to use when accessing the
+      #   container (passed to DRCI.dispose_trash)
       # @return [void]
+      # @see DRCI.dispose_trash
       def dispose(item, trash_room = nil, worn_trashcan = nil, worn_trashcan_verb = nil)
         return unless item
 
@@ -217,18 +404,24 @@ module Lich
         DRCI.dispose_trash(item, worn_trashcan, worn_trashcan_verb)
       end
 
-      # Buys lockpicks and stores them in a container at the locksmith.
+      # Buy lockpicks from the hometown locksmith and store them in a container.
       #
-      # Walks to the locksmith location for the hometown, buys the specified number
-      # of lockpicks, and puts them on the given container. If the locksmith location
-      # is not found, the walk fails, or putting away fails, logs a message and stops.
-      # Exits the shop when done (if an "out" exit exists) to keep the room clear.
+      # Looks up the locksmith location for `hometown` in the town data, walks there,
+      # and calls {.buy_item} `count` times with the specified `lockpick_type`. Each
+      # lockpick is put on (attached to) the container after purchase. Stops early if
+      # a put-away fails and logs a message; also politely moves out of the locksmith
+      # room afterward (some towns have restrictions). Returns silently if `count` < 1
+      # or if the locksmith location is not found.
       #
-      # @param lockpick_type [String] the lockpick type, e.g. "steel" or "veniom"
-      # @param hometown [String] the hometown key in the town data, e.g. "Wehnimer's Landing"
-      # @param container [String] the container noun, e.g. "my lockpick pouch"
-      # @param count [Integer] how many lockpicks to buy and store
+      # @param lockpick_type [String] the type of lockpick to buy
+      #   (e.g. "iron", "steel")
+      # @param hometown [String] the hometown key in the town data
+      #   (e.g. "Crossing", "Shard")
+      # @param container [String] the item noun of the container to store picks in
+      # @param count [Integer] the number of lockpicks to buy; if < 1, returns without
+      #   walking or buying
       # @return [void]
+      # @see .buy_item
       def refill_lockpick_container(lockpick_type, hometown, container, count)
         return if count < 1
 
@@ -372,12 +565,16 @@ module Lich
         walk_to_current_room&.id
       end
 
-      # @api private
-      # Logs that walk_to could not confirm arrival at a room because the current
-      # room could not be resolved, then returns false.
+      # Log and return false when the current room cannot be resolved.
       #
-      # @param room_num [Integer] the target room id
-      # @return [Boolean] false
+      # Internal helper that constructs a failure message indicating navigation to
+      # `room_num` is impossible due to unresolved Room.current.
+      #
+      # @param room_num [Integer] the target room id that could not be navigated to
+      # @return [Boolean] always false
+      # @api private
+      # @see .walk_to
+      # @see .walk_to_unresolved_message
       def walk_to_unresolved_failure(room_num)
         walk_to_unresolved_message("cannot walk to room #{room_num}")
         false
@@ -434,13 +631,16 @@ module Lich
         target_id
       end
 
-      # Calls DRC.retreat if there are unignored NPCs in the current room.
+      # Retreat from combat when unignored NPCs are present in the room.
       #
-      # Filters the NPCs in the room by the ignored_npcs list and only retreats
-      # if at least one NPC remains after filtering.
+      # Calls {DRC.retreat} only if DRRoom.unignored_npcs(ignored_npcs) is non-empty.
+      # This avoids retreating when the room contains only ignored or friendly NPCs.
       #
-      # @param ignored_npcs [Array<String>] NPC names to ignore, default empty
+      # @param ignored_npcs [Array<String>] NPC nouns to ignore during retreat check
+      #   (default: empty list; all NPCs are considered)
       # @return [void]
+      # @see DRC.retreat
+      # @see DRRoom.unignored_npcs
       def retreat(ignored_npcs = [])
         return if DRRoom.unignored_npcs(ignored_npcs).empty?
 
@@ -452,33 +652,44 @@ module Lich
       # but find it occupied are not counted: those wait for max_search_attempts.
       MAX_UNREACHABLE_SEARCHES = 3
 
-      # Finds and navigates to an empty room suitable for casting or resting.
+      # Search for an empty room suitable for scripted actions (hunting, casting, etc.).
       #
-      # Searches a list of rooms for one that is empty (no non-grouped players),
-      # optionally meets a custom predicate, and has sufficient mana if required.
-      # If no suitable room is found, waits at the idle room and retries. Stops after
-      # MAX_UNREACHABLE_SEARCHES consecutive unreachable searches or when max_search_attempts
-      # is reached.
+      # Loops through `search_rooms` checking if each is empty and meets optional
+      # criteria (mana, custom predicate). Between search attempts, waits at `idle_room`
+      # for a randomized duration (20–40 seconds). Gives up after three consecutive
+      # searches in which no search room could be reached, or when `max_search_attempts`
+      # is exhausted.
       #
-      # With prioritize_buddies true, first looks for a room with a friend and no
-      # nemesis, running the predicate only in such rooms. On reaching the last room
-      # without finding a suitable buddy room, retries without the buddy pass.
+      # When `prioritize_buddies` is true, the first pass looks for rooms with
+      # UserVars.friends and no UserVars.hunting_nemesis (optionally filtered by
+      # `predicate`). If no buddy room is found, retries without buddy priority.
+      # When false, searches for empty rooms (no non-grouped PCs) or rooms matching
+      # `predicate`.
       #
-      # Mana is checked if min_mana > 0 and the character is not a Moon Mage or Trader.
-      # If strict_mana is false (default), relaxes the mana requirement if empty rooms
-      # are found but none meet the mana threshold.
+      # Mana is checked only if `min_mana` > 0 and the character is neither a moon
+      # mage nor trader. If `strict_mana` is false and no rooms meet the mana
+      # requirement on a full search pass, relaxes the check and uses empty rooms
+      # anyway.
       #
-      # @param search_rooms [Array<Integer>] room ids to search
-      # @param idle_room [Integer, String, Array<Integer>, nil] where to wait between searches; if an Array, one is chosen randomly
-      # @param predicate [Proc, nil] callable that returns truthy if the current room (and search attempt) is suitable; called with the search attempt number
-      # @param min_mana [Integer] minimum mana percentage required, default 0 (no check)
-      # @param strict_mana [Boolean] if true, reject all empty rooms that don't meet min_mana; if false, relax mana when no strict rooms are found
-      # @param max_search_attempts [Integer, Float] maximum number of search attempts before giving up, default infinite
-      # @param prioritize_buddies [Boolean] if true, prioritize rooms with friends on the buddy pass
-      # @return [Boolean] true if a suitable room was found and occupied, false if search was abandoned
-      # @example
-      #   # Search three rooms, idle at the bank, need at least 50 mana
-      #   DRCT.find_empty_room([1234, 1235, 1236], 'bank', min_mana: 50) #=> true or false
+      # @param search_rooms [Array<Integer, String>] room ids or map tags to search
+      # @param idle_room [Integer, String, Array<Integer, String>, nil] room(s) to
+      #   wait in between searches; if an Array, one is chosen randomly each idle;
+      #   if nil, stops immediately when no suitable room is found
+      # @param predicate [Proc, nil] optional custom suitability check: called with
+      #   the current search attempt number, should return true if the room is
+      #   suitable (default: nil, checks for empty room or buddy presence)
+      # @param min_mana [Integer] minimum mana percentage required; only checked if
+      #   > 0 (default: 0, no mana check)
+      # @param strict_mana [Boolean] if false, relaxes the mana requirement if no
+      #   room meets it on a full pass (default: false)
+      # @param max_search_attempts [Integer, Float::INFINITY] maximum number of search
+      #   passes before giving up (default: Float::INFINITY, search until an
+      #   unreachable streak ends it)
+      # @param prioritize_buddies [Boolean] if true, search for rooms with friends
+      #   first, then fall back to empty room search (default: false)
+      # @return [Boolean] true if a suitable room was found and entered, false if
+      #   the search was exhausted or stopped early
+      # @see .find_empty_room_search
       def find_empty_room(search_rooms, idle_room, predicate = nil, min_mana = 0, strict_mana = false, max_search_attempts = Float::INFINITY, prioritize_buddies = false)
         find_empty_room_search(search_rooms, idle_room, predicate, min_mana, strict_mana, max_search_attempts, prioritize_buddies, [])
       end
@@ -609,15 +820,18 @@ module Lich
 
       private_class_method :find_empty_room_search
 
-      # Sorts a list of room ids by shortest path distance from the current room.
+      # Sort a list of room ids by shortest path distance from the current room.
       #
-      # Uses dijkstra pathfinding from the current room to order the targets from
-      # nearest to farthest. If a room has no path or pathfinding fails, it is
-      # removed (except the current room itself, which is always kept). Returns the
-      # input list if pathfinding fails entirely.
+      # Uses Dijkstra's algorithm (via Map.dijkstra) to compute shortest paths from
+      # Room.current.id to each target. Removes targets that are unreachable (infinite
+      # distance) unless they are the current room itself. Returns the target list
+      # unchanged if pathfinding fails (e.g., disconnected map region).
       #
-      # @param target_list [Array<Integer, String>] room ids (converted to integers)
-      # @return [Array<Integer>] sorted room ids, nearest first
+      # @param target_list [Array<Integer, String>] room ids to sort; converted to
+      #   integers
+      # @return [Array<Integer>] the target list sorted by ascending distance, with
+      #   unreachable rooms (except current) removed
+      # @see #time_to_room
       def sort_destinations(target_list)
         target_list = target_list.collect(&:to_i)
         _previous, shortest_distances = Map.dijkstra(Room.current.id)
@@ -631,28 +845,36 @@ module Lich
         target_list.sort_by { |room_num| shortest_distances[room_num] || Float::INFINITY }
       end
 
-      # Finds an empty room after sorting the search list by distance from the current room.
+      # Search for an empty room, prioritizing by distance from the current room.
       #
-      # Sorts the search rooms using sort_destinations, then calls find_empty_room
-      # to search them in order from nearest to farthest.
+      # Sorts `search_rooms` by shortest path distance using {.sort_destinations},
+      # then passes them to {.find_empty_room} for the standard search. This ensures
+      # closer rooms are checked first.
       #
-      # @param search_rooms [Array<Integer, String>] room ids to search
-      # @param idle_room [Integer, String, Array<Integer>, nil] where to wait between searches
-      # @param predicate [Proc, nil] callable that returns truthy if the current room is suitable
-      # @return [Boolean] true if a suitable empty room was found, false otherwise
+      # @param search_rooms [Array<Integer, String>] room ids or map tags to search
+      # @param idle_room [Integer, String, Array<Integer, String>, nil] room(s) to
+      #   wait in between searches
+      # @param predicate [Proc, nil] optional custom suitability check
+      # @return [Boolean] true if a suitable room was found and entered, false
+      #   otherwise
+      # @see .find_empty_room
+      # @see .sort_destinations
       def find_sorted_empty_room(search_rooms, idle_room, predicate = nil)
         sorted_rooms = sort_destinations(search_rooms)
         find_empty_room(sorted_rooms, idle_room, predicate)
       end
 
-      # Returns the shortest path distance in moves from origin to destination.
+      # Compute the shortest path distance from one room to another.
       #
-      # Uses dijkstra pathfinding to compute the minimum number of moves. Returns nil
-      # if pathfinding fails or no path exists.
+      # Uses Dijkstra's algorithm to find the minimum number of moves (edges)
+      # required to travel from `origin` to `destination`. Both arguments are
+      # converted to integers for lookup.
       #
-      # @param origin [Integer] starting room id
-      # @param destination [Integer, String] target room id (converted to integer)
-      # @return [Integer, nil] the distance in moves, or nil if unreachable or pathfinding failed
+      # @param origin [Integer, String] the starting room id
+      # @param destination [Integer, String] the target room id
+      # @return [Integer, nil] the shortest path length in moves, or nil if the
+      #   destination is unreachable or pathfinding fails
+      # @see Map.dijkstra
       def time_to_room(origin, destination)
         # Results are keyed by Integer room id, and dijkstra only terminates
         # early when the destination compares as an Integer.
@@ -663,15 +885,16 @@ module Lich
         shortest_paths[destination]
       end
 
-      # Reverses a path to travel backwards along the same route.
+      # Reverse a movement path, flipping each direction to its opposite.
       #
-      # Takes an array of directions and returns them in reverse order with each
-      # direction reversed using DIRECTION_REVERSE. Returns nil and logs an error
-      # if a direction has no reverse mapping (e.g. abbreviations like 'ne' instead
-      # of 'northeast').
+      # Reverses the array order and maps each direction to its opposite using
+      # {DIRECTION_REVERSE}. Returns nil and logs an error if any direction has no
+      # reverse mapping (e.g., abbreviated directions like "ne" instead of "northeast").
       #
-      # @param path [Array<String>] direction names, e.g. ["north", "east", "up"]
-      # @return [Array<String>, nil] the reversed directions, or nil if any direction lacks a reverse mapping
+      # @param path [Array<String>] an array of full direction names
+      #   (e.g. ["northeast", "up", "south"])
+      # @return [Array<String>, nil] the reversed and flipped path, or nil if any
+      #   direction has no reverse mapping
       # @example
       #   DRCT.reverse_path(["north", "east", "up"]) #=> ["down", "west", "south"]
       # @see DIRECTION_REVERSE
@@ -686,17 +909,19 @@ module Lich
         end
       end
 
-      # Looks up a room id for a location within a hometown.
+      # Look up the room id for a target location in a specific hometown.
       #
-      # Retrieves the id for a named target (e.g. 'bank', 'locksmithing') within a
-      # hometown from the town data. On first failure, waits 2 seconds and retries
-      # (to handle potential data loading delays). Logs debug messages if
-      # $common_travel_debug is truthy.
+      # Queries the town data for the given `hometown` and `target` (e.g. "bank",
+      # "pawn shop"). If the first lookup fails (data not loaded), waits 2 seconds
+      # and retries. Logs debug messages (if `$common_travel_debug` is set) on retry
+      # attempts. Returns nil if the target is not found after two attempts or the
+      # hometown data is missing.
       #
-      # @param hometown [String] the hometown key, e.g. "Wehnimer's Landing"
-      # @param target [String] the target name, e.g. "bank" or "locksmithing"
-      # @return [Integer, nil] the room id, or nil if not found after retry
-      # @note Mutates $common_travel_debug by reading it; consider it advisory only
+      # @param hometown [String] the hometown key (e.g. "Crossing", "Shard")
+      # @param target [String] the target location key (e.g. "bank", "pawn shop")
+      # @return [Integer, nil] the room id of the target, or nil if not found
+      # @example
+      #   DRCT.get_hometown_target_id("Crossing", "bank") #=> 1234
       def get_hometown_target_id(hometown, target)
         hometown_data = get_data('town')[hometown]
         target_id = hometown_data[target] && hometown_data[target]['id']

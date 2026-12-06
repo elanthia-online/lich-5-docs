@@ -2,13 +2,13 @@
 
 # Namespace for the Lich 5 scripting engine.
 module Lich
-  # Namespace for Lich's command-line interface and startup logic.
+  # Namespace for Lich's main entry point and CLI handling.
   module Main
     # Renders user-facing CLI help text by topic.
     module HelpText
-      # Valid help topic names available to render.
+      # Valid help topic keywords that may follow the --help flag.
       #
-      # @see .render
+      # @return [Array<String>] frozen array of topic names: "login", "accounts", "automation", "paths", "advanced"
       # @see .normalize_topic
       HELP_TOPICS = %w[login accounts automation paths advanced].freeze
 
@@ -64,11 +64,9 @@ module Lich
         end
       end
 
-      # Returns the default help text shown when no topic is specified.
+      # Renders the default help text shown when no topic is specified.
       #
-      # @return [String] formatted help text listing common commands and available topics
-      # @example
-      #   Lich::Main::HelpText.render #=> "Lich 5\nUsage:\n  lich [command] [options]\n..."
+      # @return [String] formatted help output listing common commands and available topics
       def self.default_help
         <<~TEXT
           Lich 5
@@ -79,7 +77,7 @@ module Lich
             lich --login CHARACTER
             lich --login CHARACTER --headless PORT
             lich --login CHARACTER --headless auto
-            lich --add-account ACCOUNT PASSWORD
+            lich --add-account ACCOUNT
 
           Help topics:
             lich --help login
@@ -94,13 +92,11 @@ module Lich
         TEXT
       end
 
-      # Returns formatted help text for the login topic.
+      # Renders help text for the login topic.
       #
-      # Covers login options, game selection, frontend selection, advanced launch options, and examples.
+      # Covers --login options, game and frontend selection, headless mode, and launch examples.
       #
-      # @return [String] formatted help text for login
-      # @example
-      #   Lich::Main::HelpText.render("login") #=> "Lich Help: login\n..."
+      # @return [String] formatted help output for login commands and options
       def self.login_help
         <<~TEXT
           Lich Help: login
@@ -153,13 +149,11 @@ module Lich
         TEXT
       end
 
-      # Returns formatted help text for the accounts topic.
+      # Renders help text for the accounts topic.
       #
-      # Covers account management commands, encryption modes, game codes, and examples.
+      # Covers account management commands, password input methods, encryption modes, game codes, and examples.
       #
-      # @return [String] formatted help text for accounts
-      # @example
-      #   Lich::Main::HelpText.render("accounts") #=> "Lich Help: accounts\n..."
+      # @return [String] formatted help output for account operations
       def self.accounts_help
         <<~TEXT
           Lich Help: accounts
@@ -168,14 +162,35 @@ module Lich
             lich [account command] [options]
 
           Commands:
-            --add-account ACCOUNT PASSWORD [--frontend FRONTEND]
+            --add-account ACCOUNT [--password-stdin] [--frontend FRONTEND]
             --refresh-characters ACCOUNT [--frontend FRONTEND]
             --add-character ACCOUNT CHAR_NAME --game-code CODE [--frontend FRONTEND]
-            --change-account-password ACCOUNT NEWPASSWORD
-            --change-master-password OLDPASSWORD [NEWPASSWORD]
-            --recover-master-password [NEWPASSWORD]
-            --convert-entries MODE
-            --change-encryption-mode MODE [--master-password PASSWORD]
+            --change-account-password ACCOUNT [--password-stdin]
+            --change-master-password [--password-stdin]
+            --recover-master-password [--password-stdin]
+            --convert-entries MODE [--password-stdin]
+            --change-encryption-mode MODE [--password-stdin]
+
+          Passwords for the commands above:
+            Prompted for on the terminal; what you type is not shown.
+            --password-stdin reads the password from standard input instead,
+            one line each. --change-master-password reads two lines: the
+            current master password, then the new one. Changing to plaintext
+            mode also reads a line after the password; it must be "yes".
+            Leading and trailing spaces are part of an account password. A new
+            master password cannot begin or end with a space.
+            A password on the command line is refused: it would be saved in
+            shell history and shown in the process list.
+            On Windows, pipe a password from PowerShell 7 (pwsh) or cmd.
+            Windows PowerShell 5.1 changes non-ASCII characters in a pipe, and
+            the changed text becomes the password.
+
+          Password for --add-account:
+            Prompted for on the terminal; what you type is not shown.
+            --password-stdin reads the first line of standard input instead.
+            Leading and trailing spaces are part of the password.
+            On Windows, pipe it from PowerShell 7 (pwsh) or cmd.
+            Windows PowerShell 5.1 changes non-ASCII characters in a pipe.
 
           Modes:
             plaintext
@@ -189,22 +204,28 @@ module Lich
                                           DRF  DragonRealms Fallen
 
           Examples:
-            lich --add-account MYACCOUNT MYPASSWORD --frontend stormfront
+            lich --add-account MYACCOUNT --frontend stormfront
+            # sh, bash, zsh:
+            printf '%s\\n' "$PASSWORD" | lich --add-account MYACCOUNT --password-stdin
+            # PowerShell 7:
+            $env:PASSWORD | lich --add-account MYACCOUNT --password-stdin
             lich --refresh-characters MYACCOUNT
             lich --add-character MYACCOUNT NewCharName --game-code DR
-            lich --change-account-password MYACCOUNT NEWPASSWORD
+            lich --change-account-password MYACCOUNT
+            lich --change-master-password
             lich --convert-entries enhanced
-            lich --change-encryption-mode enhanced --master-password SECRET
+            lich --change-encryption-mode enhanced
+            # sh, bash, zsh:
+            printf '%s\\n' "$MASTER" | lich --change-encryption-mode enhanced --password-stdin
+            printf '%s\\n%s\\n' "$OLD" "$NEW" | lich --change-master-password --password-stdin
         TEXT
       end
 
-      # Returns formatted help text for the automation topic.
+      # Renders help text for the automation topic.
       #
-      # Covers live session discovery and coordination through shared directories.
+      # Covers commands for querying active sessions and details on session coordination directories.
       #
-      # @return [String] formatted help text for automation
-      # @example
-      #   Lich::Main::HelpText.render("automation") #=> "Lich Help: automation\n..."
+      # @return [String] formatted help output for automation and session management
       def self.automation_help
         <<~TEXT
           Lich Help: automation
@@ -236,13 +257,11 @@ module Lich
         TEXT
       end
 
-      # Returns formatted help text for the paths topic.
+      # Renders help text for the paths topic.
       #
-      # Covers command-line options for customizing Lich's directory layout.
+      # Documents path-related options for configuring script, data, temp, map, log, backup, and other directories.
       #
-      # @return [String] formatted help text for paths
-      # @example
-      #   Lich::Main::HelpText.render("paths") #=> "Lich Help: paths\n..."
+      # @return [String] formatted help output for path options and examples
       def self.paths_help
         <<~TEXT
           Lich Help: paths
@@ -270,13 +289,11 @@ module Lich
         TEXT
       end
 
-      # Returns formatted help text for the advanced topic.
+      # Renders help text for the advanced topic.
       #
-      # Covers compatibility options, GUI behavior, frontend handshake manipulation, address binding, and detachable clients.
+      # Documents compatibility flags, frontend capabilities, binding options, detachable clients, and advanced launch modes.
       #
-      # @return [String] formatted help text for advanced
-      # @example
-      #   Lich::Main::HelpText.render("advanced") #=> "Lich Help: advanced\n..."
+      # @return [String] formatted help output for advanced and compatibility options
       def self.advanced_help
         <<~TEXT
           Lich Help: advanced
@@ -295,8 +312,18 @@ module Lich
             --keep-fe-string
             --game=HOST:PORT
             --bind-address=HOST
+            --bypass-gemcheck   Developer option: skip the startup gem check (also
+                                LICH_BYPASS_GEMCHECK=1)
 
           Notes:
+            --bypass-gemcheck (or LICH_BYPASS_GEMCHECK=1) skips the startup gem check
+            and its repairs, for example while the Gemfile and the Ruby4Lich5 manifest
+            disagree during development. A missing or incompatible gem then fails
+            where it is loaded, though Lich's built-in loaders still install a missing
+            ffi, os or kramdown. The flag carries over only to sessions Lich starts
+            directly; for a session Saga starts, set LICH_BYPASS_GEMCHECK instead,
+            which works only if Saga passes its environment to that Lich.
+            Do not use it for normal play.
             The GTK GUI starts by default. To suppress it, pass --no-gui or --no-gtk,
             including when using --headless.
             Prefer --headless PORT or --headless auto for new headless launches.
@@ -322,7 +349,10 @@ module Lich
             --frontend-caps=LIST names the DragonRealms rich-stream features every attached
             client renders itself (room_element, game_links, double_bold; comma-separated),
             in place of the frontend's defaults. Lich rewrites the rest to the legacy
-            stream. A client's own SET_FRONTEND_CAPS line takes precedence.
+            stream. script_list may be listed too: every client then gets the running
+            scripts as data (lich-5 wiki: Front-End-Script-List-Feed); the Lich-drawn
+            scripts window is the separate ;display scriptwindow setting. A client's
+            own SET_FRONTEND_CAPS line takes precedence.
             --bind-address=HOST sets the local address Lich binds its listen sockets to
             (the frontend, --game proxy, and detachable-client listeners).
             Defaults to 127.0.0.1.
