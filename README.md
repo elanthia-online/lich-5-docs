@@ -42,7 +42,7 @@ Pull lich-5 → diff via manifest → coverage-check changed files
 
 3. **Install YARD**
    ```bash
-   gem install yard --version 0.9.46   # same version CI uses
+   gem install yard
    ```
 
 4. **Configure API key**
