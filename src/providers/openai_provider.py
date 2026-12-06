@@ -6,7 +6,7 @@ Backup option when Gemini quality isn't sufficient
 import os
 import logging
 from typing import Optional
-from .base import LLMProvider, ProviderConfig
+from .base import LLMProvider, ProviderConfig, OutputTruncatedError
 
 # Import config for structured output settings
 try:
@@ -167,10 +167,16 @@ class OpenAIProvider(LLMProvider):
                 )
 
             # Extract response
-            result_text = response.choices[0].message.content
+            choice = response.choices[0]
+            result_text = choice.message.content or ""
 
             # Track costs
             self._track_cost(prompt + (system_prompt or ""), result_text)
+
+            if getattr(choice, 'finish_reason', None) == 'length':
+                raise OutputTruncatedError(
+                    f"OpenAI hit max_tokens ({self.config.max_tokens}); response is incomplete"
+                )
 
             # Log estimated cost
             if self.estimated_cost > 0:
@@ -178,6 +184,8 @@ class OpenAIProvider(LLMProvider):
 
             return result_text
 
+        except OutputTruncatedError:
+            raise
         except Exception as e:
             logger.error(f"OpenAI API error: {e}")
             if "insufficient_quota" in str(e):

@@ -3,7 +3,7 @@ LLM Provider Package
 Supports multiple LLM providers with a unified interface
 """
 
-from .base import LLMProvider, ProviderConfig
+from .base import LLMProvider, ProviderConfig, OutputTruncatedError
 from .mock import MockProvider
 from .factory import ProviderFactory, get_provider, get_parallel_workers
 
@@ -13,6 +13,7 @@ from .factory import ProviderFactory, get_provider, get_parallel_workers
 __all__ = [
     'LLMProvider',
     'ProviderConfig',
+    'OutputTruncatedError',
     'MockProvider',
     'ProviderFactory',
     'get_provider',

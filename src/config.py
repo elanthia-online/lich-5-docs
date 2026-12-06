@@ -31,6 +31,8 @@ class ProcessingConfig:
     exclusions: List[str] = field(default_factory=lambda: ["/critranks/", "/creatures/"])
     file_pattern: str = "*.rb"
     output_structure: str = "mirror"
+    # Gap-fill mode sends at most this many undocumented anchors per request
+    max_anchors_per_request: int = 40
 
 
 @dataclass
@@ -188,6 +190,7 @@ class ConfigManager:
             exclusions=processing_data.get('exclusions', ['/critranks/', '/creatures/']),
             file_pattern=processing_data.get('file_pattern', '*.rb'),
             output_structure=processing_data.get('output_structure', 'mirror'),
+            max_anchors_per_request=processing_data.get('max_anchors_per_request', 40),
         )
 
         # Parse providers
@@ -230,7 +233,7 @@ class ConfigManager:
             )
         if 'gemini' not in providers:
             providers['gemini'] = ProviderConfig(
-                model='gemini-2.0-flash-exp',
+                model='gemini-2.5-flash',
                 max_tokens=8192,
                 parallel_workers=1,
                 requests_per_minute=8,
