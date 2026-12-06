@@ -5,18 +5,17 @@ require_relative '../front-end'
 # login_helpers.rb: Core lich file for collection of utilities to extend Lich capabilities.
 # Entries added here should always be accessible from Lich::Common::Authentication::LoginHelpers.method namespace.
 
-# Namespace for the Lich scripting engine and its supporting infrastructure.
+# Namespace for the Lich scripting engine and its subsystems.
 module Lich
-  # Namespace for common utilities shared across Lich components.
+  # Namespace for common utilities and shared infrastructure across Lich.
   module Common
     # Namespace for authentication and login-related utilities.
     module Authentication
-      # Collection of utilities for game login, character selection, and CLI argument resolution.
+      # Collection of utilities for login argument parsing, character lookup, and game instance resolution.
       #
-      # Provides methods to parse login credentials, resolve game instances and frontends
-      # from command-line arguments, search and select characters across accounts, and
-      # manage game/realm mappings. All methods are accessible via
-      # `Lich::Common::Authentication::LoginHelpers.method_name`.
+      # Methods in this module handle CLI argument parsing, saved character data lookup across
+      # YAML and legacy formats, game code/realm mappings, and frontend resolution for Lich
+      # session spawning.
       module LoginHelpers
         # Load up / require gem 'os' for operating system detection work
         Lich::Util.install_gem_requirements({ 'os' => true })
@@ -55,33 +54,25 @@ module Lich
 
         # Frontend pattern for regex matching
         FRONTEND_PATTERN = /^--(?:frontend=)?(?<fe>avalon|stormfront|wizard|genie|frostbite|wrayth|saga)$/i.freeze
-        # Matches a long-form custom frontend identifier flag.
+        # Regex pattern for custom-registered frontend identifiers passed via CLI.
         #
-        # Captures the frontend name (1-64 characters: alphanumeric, hyphen, underscore)
-        # from `--frontend=NAME` syntax. Used to validate registry-backed custom frontend
-        # launch configurations.
+        # Matches long-form `--frontend=ID` where ID is a registered custom frontend name
+        # (lowercase alphanumeric with optional hyphens and underscores, 1-64 characters).
         #
-        # @example Match a custom frontend
-        #   "--frontend=my-custom-frontend"[REGISTERED_FRONTEND_PATTERN, :fe] #=> "my-custom-frontend"
-        # @example No match for invalid name length
-        #   "--frontend=a" =~ REGISTERED_FRONTEND_PATTERN #=> 0 (matches header only, not full)
+        # @example
+        #   "--frontend=my-custom-fe" #=> match with fe="my-custom-fe"
         # @see FRONTEND_PATTERN
-        # @see .resolve_frontend_arg
+        # @see LoginHelpers.resolve_frontend_arg
         REGISTERED_FRONTEND_PATTERN = /^--frontend=(?<fe>[a-z0-9][a-z0-9_-]{0,63})$/i.freeze
-        # Matches a CLI flag for a game instance code (GS3, GST, GSF, GSX, DR, DRT, DRX, DRF).
+        # Regex pattern for direct game instance selectors passed via CLI.
         #
-        # Captures the instance identifier from `--GSXX` or `--DRXX` syntax, case-insensitive.
-        # Accepts any two-letter game prefix followed by zero or one character, allowing
-        # both short forms (--gs, --dr) and full codes (--GS3, --DRT).
+        # Matches game code flags in the form `--GS3`, `--GST`, `--GSF`, `--GSX`, `--DR`, `--DRT`, `--DRX`, `--DRF`.
+        # Captures the instance code (case-insensitive) in the `inst` named group.
         #
-        # @example Match GemStone instance
-        #   "--GS3"[INSTANCE_PATTERN, :inst] #=> "GS3"
-        # @example Match DragonRealms instance
-        #   "--DRX"[INSTANCE_PATTERN, :inst] #=> "DRX"
-        # @example Case-insensitive
-        #   "--gs3"[INSTANCE_PATTERN, :inst] #=> "gs3"
-        # @see VALID_GAME_CODES
-        # @see .resolve_instance
+        # @example
+        #   "--GS3" #=> match with inst="GS3"
+        #   "--drt" #=> match with inst="drt" (case-insensitive)
+        # @see LoginHelpers.resolve_instance
         INSTANCE_PATTERN = /^--(?<inst>GS.?$|DR.?$)/i.freeze
 
         # Custom launch pattern for regex matching
@@ -91,7 +82,7 @@ module Lich
         NON_INSTANCE_FLAGS = %w[
           keep-fe-string
           login gui no-gui without-frontend headless reconnect reconnected save
-          genie frostbite wrayth saga suks sentinel pipe no-wine no-gtk debug
+          genie frostbite wrayth saga suks sentinel pipe no-wine no-gtk debug bypass-gemcheck
         ].freeze
 
         # CLI options (key portion before '=') that are non-instance modifiers.
@@ -133,66 +124,64 @@ module Lich
           'DRT' => 'DragonRealms Test'
         }.freeze
 
-        # Converts a game code to its realm name, falling back to default if not mapped.
+        # CLI/WebUI labels use accepted codes and retain their Prime Test wording.
+        # Legacy lookup labels and retired codes remain in GAME_CODE_TO_NAME.
+        GAME_NAMES = VALID_GAME_CODES.to_h { |code| [code, GAME_CODE_TO_NAME.fetch(code)] }.merge(
+          'GST' => 'GemStone IV Prime Test', 'DRT' => 'DragonRealms Prime Test'
+        ).freeze
+
+        # Returns the realm name for a given game code.
         #
-        # Maps legacy game codes to realm identifiers. Codes not found in the mapping
-        # (such as 'GS3' and 'DR' which default to 'prime' and 'prime' respectively via
-        # `GameConfig::DEFAULT_REALM`) return the default realm.
+        # Looks up the realm mapping in GAME_CODE_TO_REALM. Codes not in the mapping
+        # (such as 'GS3' for prime) return the default realm from GameConfig.
         #
-        # @param code [String, Symbol] the game code (e.g., 'GST', 'GSF', 'GSX')
-        # @return [String] the realm name ('prime', 'platinum', 'shattered', 'test'), or default realm
+        # @param code [String, Symbol] the game code (e.g., 'GST', 'GSX', 'GSF')
+        # @return [String] the realm name ('prime', 'platinum', 'shattered', or 'test')
         # @example
-        #   realm_from_game_code('GST') #=> 'test'
-        # @example
-        #   realm_from_game_code('GSX') #=> 'platinum'
-        # @see GAME_CODE_TO_REALM
-        # @see .realm_to_game_code
+        #   LoginHelpers.realm_from_game_code('GST') #=> "test"
+        #   LoginHelpers.realm_from_game_code('GSX') #=> "platinum"
+        #   LoginHelpers.realm_from_game_code('GS3') #=> "prime" (default)
         def self.realm_from_game_code(code)
           GAME_CODE_TO_REALM.fetch(code.to_s.upcase, GameConfig::DEFAULT_REALM)
         end
 
-        # Converts a realm name to its corresponding game code, or nil if not found.
+        # Returns the game code for a given realm name.
         #
-        # Maps realm identifiers to game codes for Lich login. Returns nil when the
-        # realm is not recognized in the mapping.
+        # Looks up the realm-to-code mapping in REALM_TO_GAME_CODE. Only realms with
+        # explicit mappings are supported.
         #
-        # @param realm [String] the realm name ('prime', 'platinum', 'shattered', 'test')
-        # @return [String, nil] the game code ('GS3', 'GSX', 'GSF', 'GST'), or nil if realm is unknown
+        # @param realm [String] the realm name ('prime', 'platinum', 'shattered', or 'test')
+        # @return [String, nil] the game code (e.g., 'GS3', 'GSX', 'GSF', 'GST'), or nil if the realm is not found
         # @example
-        #   realm_to_game_code('prime') #=> 'GS3'
-        # @example
-        #   realm_to_game_code('test') #=> 'GST'
-        # @see REALM_TO_GAME_CODE
-        # @see .realm_from_game_code
+        #   LoginHelpers.realm_to_game_code('platinum') #=> "GSX"
+        #   LoginHelpers.realm_to_game_code('test') #=> "GST"
+        #   LoginHelpers.realm_to_game_code('unknown') #=> nil
         def self.realm_to_game_code(realm)
           REALM_TO_GAME_CODE[realm]
         end
 
-        # Converts a game code to its human-readable game name, falling back to default if not found.
+        # Returns the human-readable game name for a given game code.
         #
-        # Maps game codes to their display names used in UI and logging. Unmapped codes
-        # return the default game name via `GameConfig::DEFAULT_GAME_NAME`.
+        # Looks up the game code in GAME_CODE_TO_NAME. Codes not in the mapping
+        # return the default game name from GameConfig.
         #
         # @param game_code [String] the game code (e.g., 'GS3', 'DR', 'DRX')
-        # @return [String] the game name ('GemStone IV', 'DragonRealms', etc.), or default game name
+        # @return [String] the game display name (e.g., 'GemStone IV', 'DragonRealms Platinum')
         # @example
-        #   game_name_from_game_code('GS3') #=> 'GemStone IV'
-        # @example
-        #   game_name_from_game_code('DRX') #=> 'DragonRealms Platinum'
-        # @see GAME_CODE_TO_NAME
+        #   LoginHelpers.game_name_from_game_code('GS3') #=> "GemStone IV"
+        #   LoginHelpers.game_name_from_game_code('DRX') #=> "DragonRealms Platinum"
         def self.game_name_from_game_code(game_code)
           GAME_CODE_TO_NAME.fetch(game_code, GameConfig::DEFAULT_GAME_NAME)
         end
 
-        # Checks whether a realm name is valid for elogin support.
+        # Returns whether a realm name is valid for elogin support.
         #
         # @param realm [String] the realm name to validate
-        # @return [Boolean] true if realm is in the accepted set ('prime', 'platinum', 'shattered', 'test')
+        # @return [Boolean] true if the realm is in VALID_REALMS
         # @example
-        #   valid_realm?('prime') #=> true
-        # @example
-        #   valid_realm?('invalid') #=> false
-        # @see VALID_REALMS
+        #   LoginHelpers.valid_realm?('prime') #=> true
+        #   LoginHelpers.valid_realm?('platinum') #=> true
+        #   LoginHelpers.valid_realm?('invalid') #=> false
         def self.valid_realm?(realm)
           VALID_REALMS.include?(realm)
         end

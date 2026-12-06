@@ -3,22 +3,26 @@
 require_relative 'authentication/login_helpers'
 require_relative 'ruby_executable'
 
-# Root namespace for the Lich 5 scripting engine.
+# Namespace for the Lich scripting engine.
 module Lich
-  # Namespace for common utilities and helpers shared across Lich.
+  # Namespace for common Lich utilities shared across the system.
   module Common
     # Launches independent child Lich sessions using prepared launch_data
     # mapped to CLI-style argv.
     module SessionLauncher
-      # Directory path overrides that child Lich processes may inherit or explicitly override.
+      # Directory path flags available for child session launches.
       #
-      # Each entry maps a CLI option name (--home, --data, etc.) to a launch context key
-      # and a constants.rb constant name. The :inherit flag marks entries with no default
-      # constant in constants.rb; children spawned without such a flag cannot re-derive it,
-      # so the parent must explicitly pass it to maintain shared state (e.g., --active-session-dir).
+      # Each entry maps a CLI option name to a context key, global constant, and
+      # inheritance behavior. Entries with `:inherit => true` have no constants.rb
+      # default and must be passed to child sessions when set in the parent process;
+      # other entries can be re-derived by children from their own ARGV.
       #
-      # @return [Array<Hash>] Array of path flag descriptors with keys:
-      #   :option, :key, :constant, and optional :inherit
+      # @return [Array<Hash>] Array of option definitions, each with keys:
+      #   - `:option` [String] CLI flag name (e.g. "home", "data", "active-session-dir")
+      #   - `:key` [Symbol] context Hash key (e.g. :home_dir, :data_dir)
+      #   - `:constant` [Symbol] global constant name (e.g. :LICH_DIR, :DATA_DIR)
+      #   - `:inherit` [Boolean] true if this flag must be explicitly passed to children
+      #     when unset (optional, defaults to false)
       OPTIONAL_PATH_FLAGS = [
         { option: 'home', key: :home_dir, constant: :LICH_DIR },
         { option: 'data', key: :data_dir, constant: :DATA_DIR },
@@ -126,16 +130,20 @@ module Lich
           end
           args << "--custom-launch=#{custom_launch}" if custom_launch && !custom_launch.to_s.empty?
           args.concat(optional_spawn_flags(context))
+          # A launcher started with --bypass-gemcheck starts its sessions the
+          # same way. (LICH_BYPASS_GEMCHECK reaches them through the environment.)
+          args << Lich::GemCheck::BYPASS_FLAG if defined?(Lich::GemCheck) && Lich::GemCheck.bypass_flag_given?
           args
         end
 
         # Builds optional CLI flags for child launches.
         # Emits path flags only when explicitly overridden to a non-default value,
         # or, for :inherit flags, when this process holds a value the child cannot
-        # re-derive. This keeps child ARGV concise and avoids passing parent
-        # default directories.
+        # re-derive. With force_path_flags: true, explicit nonempty paths are
+        # retained even when they equal defaults. Explicit empty paths always
+        # opt out. Otherwise child ARGV omits re-derivable default directories.
         #
-        # @param context [Hash] Optional launch context from GUI callbacks.
+        # @param context [Hash] caller-supplied launch options and path overrides
         # @return [Array<String>] Optional flags (possibly empty).
         def optional_spawn_flags(context)
           flags = []
@@ -186,6 +194,8 @@ module Lich
         end
 
         # Returns an explicit per-launch path override when it differs from default.
+        # WebUI supplies force_path_flags to retain even default-valued explicit
+        # paths, keeping a spawned session tied to its launcher's installation.
         #
         # @param context [Hash]
         # @param path_flag [Hash]
@@ -199,6 +209,8 @@ module Lich
           # asked for nothing, so don't fall back to this process's own value.
           value = context[context_key]
           return nil if value.to_s.empty?
+          # Explicit empty values remain opt-outs even when path flags are forced.
+          return value if context[:force_path_flags] == true
 
           value_expanded = File.expand_path(value.to_s)
           default_value = default_path_value(path_flag[:option], constant_name, context)

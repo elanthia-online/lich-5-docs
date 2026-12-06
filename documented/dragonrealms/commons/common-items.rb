@@ -17,6 +17,7 @@
 # - **Wearing**: {.wear_item?}, {.remove_item?}
 # - **Tying**: {.tie_item?}, {.untie_item?}
 # - **Queries**: {.in_hands?}, {.in_left_hand?}, {.in_right_hand?}, {.in_hand?}
+# - **Item ids**: {.held_ids}, {.held_id}, {.id_into_hand}, {.worn_ref}
 # - **Existence**: {.exists?}, {.wearing?}, {.inside?}, {.search?}
 # - **Counting**: {.count_items}, {.count_item_parts}, {.count_items_in_container}
 # - **Containers**: {.open_container?}, {.close_container?}, {.look_in_container}, {.rummage_container}
@@ -28,17 +29,20 @@
 # @see EquipmentManager Higher-level gear management
 
 require_relative '../custom_substitutions'
+require_relative '../gear_messages'
 
-# Namespace for Lich 5, a Ruby scripting engine for GemStone IV and DragonRealms.
+# Namespace for the Lich scripting engine.
 module Lich
-  # Namespace for DragonRealms-specific functionality.
+  # Namespace for DragonRealms-specific scripting utilities.
   module DragonRealms
-    # Low-level, stateless methods for manipulating items in the game world.
+    # Common item manipulation operations for DragonRealms.
     #
-    # DRCI provides item operations: getting, putting, wearing, removing, counting,
-    # searching, and querying hand contents. This module is "bottom-level" and only
-    # depends on DRC (common). Higher-level item operations that combine item
-    # management with other concerns should live in separate modules.
+    # DRCI provides low-level, stateless methods for interacting with items
+    # in the game world: getting, putting, wearing, removing, counting,
+    # searching, and querying hand contents.
+    #
+    # @see DRC Core common module
+    # @see EquipmentManager Higher-level gear management
     module DRCI
       module_function
 
@@ -82,17 +86,90 @@ module Lich
         CustomSubstitutions.resolve(:custom_trash_storage, TRASH_STORAGE, type: :names)
       end
 
-      # Patterns matching successful item disposal via DROP, PUT, or similar.
+      # A {item_bput} reply that one of the player's own replies matched and no
+      # built-in pattern of that call did. Callers count it as success: +when
+      # PlayerSuccess+ in a +case+, or +PlayerSuccess === result+. It is
+      # otherwise the reply String itself.
+      class PlayerSuccess < String; end
+
+      # {DRC.bput} for an item command, with the replies the player listed in
+      # their gear for the command's verb (its first word) tried after every
+      # pattern the caller passes. Only the verbs in {GearMessages::VERBS} have
+      # player replies; any other command, an item's own +transform_verb+
+      # included, goes to bput unchanged.
       #
-      # Includes messages when an item crumbles, is fed to a gelapod, or spreads on ground.
+      # bput tries its patterns in order on each line, so on any one line a
+      # built-in pattern -- success or failure -- wins over a player's reply.
+      # bput reads every line that arrives while it waits, not only the reply
+      # to this command, and a player's reply applies to every command with
+      # its verb, not only its own item's. Each is matched as written, at the
+      # start of a line ({GearMessages.reply_pattern}), so it only ends the wait
+      # on a line that begins with that exact text.
       #
-      # @example Matches
-      #   "You drop the rock."
-      #   "You put the item on the ground."
-      #   "As you open your hand to release the moonblade, it crumbles to dust."
+      # When a player's reply ended the wait, the result comes back as a
+      # {PlayerSuccess}: one of the player's patterns matches the returned text
+      # and none of the caller's patterns does ({player_match?}).
+      #
+      # @param command [String] the command to send; its first word selects
+      #   the player's replies
+      # @param patterns [Array<Hash, Regexp, String, Array>] bput's own
+      #   arguments: an optional options Hash first, then patterns or lists of
+      #   patterns, in bput's order
+      # @return [String, PlayerSuccess] bput's reply
+      # @example
+      #   case DRCI.item_bput("remove my cloak", DRCI::REMOVE_ITEM_SUCCESS_PATTERNS, DRCI::REMOVE_ITEM_FAILURE_PATTERNS)
+      #   when *DRCI::REMOVE_ITEM_SUCCESS_PATTERNS, DRCI::PlayerSuccess then true
+      #   else false
+      #   end
+      def item_bput(command, *patterns)
+        verb = command.to_s[/\A\s*(\w+)/, 1]&.downcase
+        player = GearMessages::VERBS.include?(verb) ? GearMessages.patterns(verb) : []
+        return DRC.bput(command, *patterns) if player.empty?
+
+        result = DRC.bput(command, *patterns, *player)
+        player_match?(result, patterns, player) ? PlayerSuccess.new(result).freeze : result
+      end
+
+      # Whether +result+, a reply from a bput that was given the +player+
+      # patterns after the caller's +patterns+, came from a player's reply: a
+      # player pattern matches it (so it is not the empty no-match reply), and
+      # none of the caller's patterns does.
+      #
+      # A player pattern runs to the end of the line
+      # ({GearMessages.reply_pattern}), so when a reply wins, bput returns the
+      # whole line -- the line every caller pattern was tried on first and
+      # missed. The recheck therefore cannot hide a player's win, even for an
+      # end-anchored caller pattern, and a caller's later +case+ branches that
+      # test its own patterns cannot claim a {PlayerSuccess}.
+      #
+      # A reply a built-in pattern won is counted as the player's only if its
+      # matched text also begins with a whole player reply and the built-in
+      # pattern does not match its own match text; that second check is why
+      # common_items_item_bput_spec.rb keeps the Regexp constants and +/.../+
+      # literals in this file and equipmanager.rb free of the forms that do
+      # not (it does not see String or run-time patterns).
+      #
+      # @param result [String, nil] bput's reply
+      # @param patterns [Array] the caller's bput arguments
+      # @param player [Array<Regexp>] the player's patterns
+      # @return [Boolean]
+      # @api private
+      def player_match?(result, patterns, player)
+        return false unless player.any? { |pattern| pattern.match?(result) }
+
+        # The conversion bput applies to a non-Regexp pattern.
+        built_in = patterns.flatten.reject { |item| item.is_a?(Hash) }.map { |item| item.is_a?(Regexp) ? item : /#{item}/i }
+        built_in.none? { |pattern| pattern.match?(result) }
+      end
+
+      # Game replies indicating successful trash disposal via DROP or PUT.
+      #
+      # Matches responses to dropping or putting an item, including items that
+      # crumble when released (like a moonblade) and feeding items to the
+      # domesticated gelapod.
       #
       # @see DROP_TRASH_FAILURE_PATTERNS
-      # @see DROP_TRASH_RETRY_PATTERNS
+      # @see dispose_trash
       DROP_TRASH_SUCCESS_PATTERNS = [
         /^You drop/,
         /^You put/,
@@ -104,17 +181,14 @@ module Lich
         /^You feed .* a bit warily to the domesticated gelapod/
       ].freeze
 
-      # Patterns matching failed item disposal attempts.
+      # Game replies indicating trash disposal failed.
       #
-      # Includes messages when the item cannot be dropped due to game rules,
-      # permissions, container restrictions, or item state.
-      #
-      # @example Matches
-      #   "I could not find what you were referring to."
-      #   "No littering in the bank."
-      #   "You should empty it out, first." (full container)
+      # Matches responses to DROP or PUT that indicate the item was not disposed:
+      # item not found, not held, insufficient permissions, or other conditions
+      # preventing disposal.
       #
       # @see DROP_TRASH_SUCCESS_PATTERNS
+      # @see dispose_trash
       DROP_TRASH_FAILURE_PATTERNS = [
         /^What were you referring to/,
         /^I could not find/,
@@ -135,6 +209,9 @@ module Lich
         /^You should empty it out, first./ # container with items
       ].freeze
 
+      # A PUT's reply when the game has nothing by the container's name.
+      DISPOSE_TARGET_NOT_FOUND = /^What were you referring to|^I could not find/
+
       # Messages that when trying to drop an item you're warned.
       # To continue you must retry the command.
       DROP_TRASH_RETRY_PATTERNS = [
@@ -148,33 +225,43 @@ module Lich
         /perhaps try doing that again/
       ].freeze
 
-      # Patterns matching verb responses when activating a worn trashcan.
-      #
-      # Used by {.dispose_trash} after successfully putting an item in a worn
-      # trashcan container to verify activation.
-      #
-      # @example Matches
-      #   "You drum your fingers on the shroud."
-      #   "You pull a lever on the worn trashcan."
-      #   "You poke your finger around inside the bag."
+      # The worn trash can verb's first lines. dispose_trash no longer waits for
+      # these (see {flush_worn_trashcan}); kept for scripts that refer to them.
       WORN_TRASHCAN_VERB_PATTERNS = [
         /^You drum your fingers/,
         /^You pull a lever/,
         /^You poke your finger around/
       ].freeze
 
-      # Patterns matching successful item retrieval via GET.
+      # A worn bucket's flush, from the TAP that empties it:
+      #   You drum your fingers on the bucket rhythmically.
+      #   After a moment, a dull *THUD* echoes from within the bucket.
+      # The first TAP after a put usually only primes it ({WORN_TRASHCAN_TAP_AGAIN});
+      # a TAP within 30 seconds of another flushes at once.
+      # Anchored, with optional asterisks (an older capture has "a dull THUD").
+      WORN_TRASHCAN_FLUSHED = /^After a moment, a dull \*?THUD\*? echoes from within/.freeze
+      # The first TAP of a pair: "[OOC: TAP the bucket again within the next 30
+      # seconds to flush it.]".
+      WORN_TRASHCAN_TAP_AGAIN = /again within the next \d+ seconds to flush it/.freeze
+      # Replies to the verb of a worn trash can whose flush has no known
+      # confirming line. They are worked as before: the verb twice, then
+      # counted as emptied.
+      WORN_TRASHCAN_UNCONFIRMED = [
+        /^You pull a lever/,
+        /^You poke your finger around/
+      ].freeze
+      # Pairs of verb uses a worn trash can gets to flush before the item is
+      # taken back out of it.
+      WORN_TRASHCAN_FLUSH_ROUNDS = 2
+
+      # Game replies indicating an item was retrieved successfully.
       #
-      # Includes messages when picking, drawing, plucking, slipping, or scooping items,
-      # as well as cases where the item is already held or carefully removed from bundles.
-      #
-      # @example Matches
-      #   "You get the sword."
-      #   "You draw your weapon."
-      #   "You are already holding that."
-      #   "With a flick of your wrist, you stealthily unsheath your blade."
+      # Matches responses to GET, PICK, SCOOP and similar retrieval commands.
+      # Includes messages for items already held and various flavor-text verbs
+      # the game uses when pulling items from storage.
       #
       # @see GET_ITEM_FAILURE_PATTERNS
+      # @see get_item?
       GET_ITEM_SUCCESS_PATTERNS = [
         /you draw (?!\w+'s wounds)/i,
         /^You get/,
@@ -190,18 +277,14 @@ module Lich
         /^With a flick of your wrist, you stealthily unsheath/
       ].freeze
 
-      # Patterns matching failed item retrieval attempts.
+      # Game replies indicating item retrieval failed.
       #
-      # Includes messages when hands are full, injured, or item cannot be reached,
-      # as well as when the item doesn't exist, is cursed, or has exceeded item limits.
-      #
-      # @example Matches
-      #   "You need both hands free."
-      #   "Your left hand is too injured."
-      #   "I could not find what you were referring to."
-      #   "You can't reach that from here."
+      # Matches responses to GET/PICK commands that indicate failure: item not
+      # found, hands full, insufficient strength, cursed items, ammo lodged in
+      # the character, and other conditions preventing item retrieval.
       #
       # @see GET_ITEM_SUCCESS_PATTERNS
+      # @see get_item?
       GET_ITEM_FAILURE_PATTERNS = [
         /^A magical force keeps you from grasping/,
         /^You'll need both hands free/,
@@ -226,18 +309,14 @@ module Lich
         /^You should stop practicing your Athletics skill before you do that/
       ].freeze
 
-      # Patterns matching successful item wearing via WEAR.
+      # Game replies indicating an item was worn successfully.
       #
-      # Includes messages when putting on, slinging, attaching, strapping, sliding,
-      # and other wear actions across different item types.
-      #
-      # @example Matches
-      #   "You put on the cloak."
-      #   "You sling the bow across your shoulder."
-      #   "You are already wearing that."
-      #   "A brisk chill rushes through you as you wear the ice-veined gloves."
+      # Matches responses to WEAR and similar donning commands. Includes messages
+      # for items already being worn and various flavor-text verbs the game uses
+      # for putting on armor, accessories, and other wearable items.
       #
       # @see WEAR_ITEM_FAILURE_PATTERNS
+      # @see wear_item?
       WEAR_ITEM_SUCCESS_PATTERNS = [
         /^You put/,
         /^You pull/,
@@ -270,17 +349,13 @@ module Lich
         /Gritting your teeth/ # Gritting your teeth, you grip each of your heavy combat boots in turn by the straps, and drive your feet into them for a secure fit.
       ].freeze
 
-      # Patterns matching failed item wearing attempts.
+      # Game replies indicating item wearing failed.
       #
-      # Includes messages when the item cannot be worn (not designed for wear,
-      # conflicts with current state, or invalid for you).
-      #
-      # @example Matches
-      #   "You can't wear that."
-      #   "You need to unload it first."
-      #   "Wear what?"
+      # Matches responses to WEAR that indicate failure: item can't be worn,
+      # hands not free, item not found, or the character unable to move.
       #
       # @see WEAR_ITEM_SUCCESS_PATTERNS
+      # @see wear_item?
       WEAR_ITEM_FAILURE_PATTERNS = [
         /^You can't wear/,
         /^You (need to|should) unload/,
@@ -311,17 +386,14 @@ module Lich
       # tied (see {.tie_item_result}).
       TIE_ITEM_EMPTY_PATTERN = /Tie it off when it's empty\?/.freeze
 
-      # Patterns matching failed item tying attempts.
+      # Game replies indicating item tying failed.
       #
-      # Includes messages when the item has no remaining ties, cannot be tied,
-      # or tying is prevented by hand injury or item state.
-      #
-      # @example Matches
-      #   "There's no more free ties."
-      #   "Tie what?"
-      #   "Your wounds hinder your ability to do that."
+      # Matches responses to TIE that indicate failure: no free ties available,
+      # item not found, character unable to move, hands full, or the item not
+      # fitting on the container.
       #
       # @see TIE_ITEM_SUCCESS_PATTERNS
+      # @see tie_item?
       TIE_ITEM_FAILURE_PATTERNS = [
         /^There's no more free ties/,
         /^Tie what/,
@@ -333,28 +405,25 @@ module Lich
         /doesn't seem to fit/
       ].freeze
 
-      # Patterns matching successful item untying via UNTIE.
+      # Game replies indicating an item was untied successfully.
       #
-      # @example Matches
-      #   "You remove the tie."
-      #   "You untie the pouch."
+      # Matches responses to UNTIE, including the "You remove" variant for items
+      # untied from containers.
       #
       # @see UNTIE_ITEM_FAILURE_PATTERNS
+      # @see untie_item?
       UNTIE_ITEM_SUCCESS_PATTERNS = [
         /^You remove/,
         /You untie/i
       ].freeze
 
-      # Patterns matching failed item untying attempts.
+      # Game replies indicating item untying failed.
       #
-      # Includes messages when you cannot move, fumble with ties, or item doesn't exist.
-      #
-      # @example Matches
-      #   "You don't seem to be able to move."
-      #   "You fumble with the ties."
-      #   "Untie what?"
+      # Matches responses to UNTIE that indicate failure: character unable to move,
+      # fumbling with ties, too busy, item not found, or invalid reference.
       #
       # @see UNTIE_ITEM_SUCCESS_PATTERNS
+      # @see untie_item?
       UNTIE_ITEM_FAILURE_PATTERNS = [
         /^You don't seem to be able to move/,
         /^You fumble with the ties/,
@@ -364,18 +433,14 @@ module Lich
         /^What were you referring/
       ].freeze
 
-      # Patterns matching successful item removal via REMOVE.
+      # Game replies indicating a worn item was removed successfully.
       #
-      # Includes messages when pulling off, sliding off, detaching, loosening,
-      # unloosening, or managing removal of worn items.
-      #
-      # @example Matches
-      #   "You pull off the boots."
-      #   "You slide your ring off."
-      #   "You untie the belt."
-      #   "Grunting with momentary exertion, you grip each of your heavy combat boots..."
+      # Matches responses to REMOVE and similar commands. Includes various
+      # flavor-text verbs the game uses when removing armor, accessories,
+      # and other worn items from the character.
       #
       # @see REMOVE_ITEM_FAILURE_PATTERNS
+      # @see remove_item?
       REMOVE_ITEM_SUCCESS_PATTERNS = [
         /^Dropping your shoulder/,
         /^The .* slide/,
@@ -392,6 +457,7 @@ module Lich
         /^You take/,
         /you tug/i,
         /^You untie/,
+        /^You yank/, # You yank your sling off your belt and place the finger loop of the retention cord over one of your fingers.
         /as you remove/,
         /slide themselves off of your/,
         /you manage to loosen/,
@@ -403,17 +469,14 @@ module Lich
         /^A brisk chill leaves you as you/ # cold-enchanted items (e.g., ice-veined leather gloves)
       ].freeze
 
-      # Patterns matching failed item removal attempts.
+      # Game replies indicating item removal failed.
       #
-      # Includes messages when you are not wearing the item, hands are full,
-      # or you cannot move to remove it.
-      #
-      # @example Matches
-      #   "You aren't wearing that."
-      #   "You need a free hand."
-      #   "Remove what?"
+      # Matches responses to REMOVE that indicate failure: hands not free, item
+      # not currently worn, character unable to move, item not found, or invalid
+      # reference.
       #
       # @see REMOVE_ITEM_SUCCESS_PATTERNS
+      # @see remove_item?
       REMOVE_ITEM_FAILURE_PATTERNS = [
         /^You'll need both hands free/,
         /^You need a free hand/,
@@ -498,18 +561,17 @@ module Lich
         /^You toss .* into/ # You toss the alcohol into the bowl and mix it in thoroughly
       ].freeze
 
-      # Patterns matching failed item storage via PUT or STOW.
+      # Game replies indicating item storage failed.
       #
-      # Includes messages when no container exists, container is full, item is too heavy,
-      # or storage is prevented by permissions or container design.
+      # Matches responses to PUT/STOW that indicate failure: container not found,
+      # container full or no room, item too heavy/large, container closed,
+      # item not held, or other conditions preventing storage.
       #
-      # @example Matches
-      #   "There isn't any more room in that."
-      #   "Containers can't be placed in there."
-      #   "The item is too heavy to go in there."
-      #   "That doesn't belong in there!"
+      # Used to build specialized pattern groups: {PUT_AWAY_ITEM_NOT_HOLDING_PATTERNS},
+      # {PUT_AWAY_ITEM_MISSING_PATTERNS}, {PUT_AWAY_ITEM_NO_ROOM_PATTERNS}.
       #
       # @see PUT_AWAY_ITEM_SUCCESS_PATTERNS
+      # @see put_away_item?
       PUT_AWAY_ITEM_FAILURE_PATTERNS = [
         /^Stow what/,
         /^I can't find your container for stowing things in/,
@@ -555,34 +617,70 @@ module Lich
         /perhaps try doing that again/
       ].freeze
 
-      # Patterns matching successful item stowing via STOW.
+      # The {PUT_AWAY_ITEM_FAILURE_PATTERNS} entries meaning the item is not
+      # in hand: {.put_away_item_result} gives +:not_holding+. Each grouping
+      # below is selected from that array by source, so it holds the same
+      # Regexp objects; the array itself is unchanged.
+      PUT_AWAY_ITEM_NOT_HOLDING_PATTERNS = PUT_AWAY_ITEM_FAILURE_PATTERNS.select do |pattern|
+        ['^Perhaps you should be holding that first'].include?(pattern.source)
+      end.freeze
+
+      # The {PUT_AWAY_ITEM_FAILURE_PATTERNS} entries meaning the game found no
+      # such item or container: {.put_away_item_result} gives +:missing+.
+      PUT_AWAY_ITEM_MISSING_PATTERNS = PUT_AWAY_ITEM_FAILURE_PATTERNS.select do |pattern|
+        [
+          '^What were you referring to',
+          '^I could not find what you were referring to',
+          '^Stow what',
+          "^I can't find your container for stowing things in"
+        ].include?(pattern.source)
+      end.freeze
+
+      # The {PUT_AWAY_ITEM_FAILURE_PATTERNS} entries meaning the container is
+      # full, or the item is too big or heavy for it: {.put_away_item_result}
+      # gives +:no_room+.
+      PUT_AWAY_ITEM_NO_ROOM_PATTERNS = PUT_AWAY_ITEM_FAILURE_PATTERNS.select do |pattern|
+        [
+          "^There isn't any more room in",
+          "^There's no room",
+          'completely full',
+          '^(The|That).* too heavy to go in there',
+          'is too .* to (fit|hold)',
+          "^Weirdly, you can't manage .* to fit",
+          'even after stuffing it',
+          'no matter how you arrange it'
+        ].include?(pattern.source)
+      end.freeze
+
+      # Game replies indicating item stowing succeeded.
       #
       # Combines {GET_ITEM_SUCCESS_PATTERNS} and {PUT_AWAY_ITEM_SUCCESS_PATTERNS}
-      # since STOW both retrieves and stores in a single command.
+      # since STOW first retrieves the item, then stores it.
       #
       # @see STOW_ITEM_FAILURE_PATTERNS
+      # @see stow_item?
       STOW_ITEM_SUCCESS_PATTERNS = [
         *GET_ITEM_SUCCESS_PATTERNS,
         *PUT_AWAY_ITEM_SUCCESS_PATTERNS
       ].freeze
 
-      # Patterns matching failed item stowing via STOW.
+      # Game replies indicating item stowing failed.
       #
       # Combines {GET_ITEM_FAILURE_PATTERNS} and {PUT_AWAY_ITEM_FAILURE_PATTERNS}
-      # to cover both retrieval and storage failures.
+      # since STOW can fail at either the retrieval or storage stage.
       #
       # @see STOW_ITEM_SUCCESS_PATTERNS
+      # @see stow_item?
       STOW_ITEM_FAILURE_PATTERNS = [
         *GET_ITEM_FAILURE_PATTERNS,
         *PUT_AWAY_ITEM_FAILURE_PATTERNS
       ].freeze
 
-      # Patterns matching STOW responses that warrant automatic retry.
+      # Game replies that require STOW to be retried.
       #
-      # Includes messages when items appear to update upon stowing, requiring
-      # the command to be retried to complete the stow.
+      # Currently includes {PUT_AWAY_ITEM_RETRY_PATTERNS} for item update warnings.
       #
-      # @see PUT_AWAY_ITEM_RETRY_PATTERNS
+      # @see stow_item?
       STOW_ITEM_RETRY_PATTERNS = [
         *PUT_AWAY_ITEM_RETRY_PATTERNS
       ].freeze
@@ -673,33 +771,26 @@ module Lich
         /You must be holding the weapon to do that/
       ].freeze
 
-      # Patterns matching successful container inspection via RUMMAGE.
+      # Game replies indicating RUMMAGE succeeded.
       #
-      # Includes messages when contents are listed, or when the container is empty.
-      #
-      # @example Matches
-      #   "You rummage through the backpack and see a sword, a shield, some bandages."
-      #   "In the chest you see a key."
-      #   "There is nothing in that container."
+      # Matches responses to RUMMAGE showing container contents, or containers
+      # that are empty.
       #
       # @see RUMMAGE_FAILURE_PATTERNS
+      # @see rummage_container
       RUMMAGE_SUCCESS_PATTERNS = [
         /^You rummage through .* and see (.*)\./,
         /^In the .* you see (.*)\./,
         /there is nothing/i
       ].freeze
 
-      # Patterns matching failed container inspection via RUMMAGE.
+      # Game replies indicating RUMMAGE failed.
       #
-      # Includes messages when you cannot move, container doesn't exist, or
-      # container reference is invalid.
-      #
-      # @example Matches
-      #   "I could not find what you were referring to."
-      #   "You don't seem to be able to move."
-      #   "What were you referring to?"
+      # Matches responses to RUMMAGE that indicate failure: unable to move,
+      # container not found, or invalid reference.
       #
       # @see RUMMAGE_SUCCESS_PATTERNS
+      # @see rummage_container
       RUMMAGE_FAILURE_PATTERNS = [
         /^You don't seem to be able to move/,
         /^I could not find/,
@@ -707,18 +798,15 @@ module Lich
         /^What were you referring to/
       ].freeze
 
-      # Patterns matching successful item inspection via TAP.
+      # Game replies indicating TAP succeeded.
       #
-      # Includes messages indicating the item's location (worn, stowed, in hand)
-      # and special item behaviors (favor orbs, surveyors' cases).
-      #
-      # @example Matches
-      #   "You tap a longsword. It is currently worn."
-      #   "You tap a lockpick. It is inside your backpack."
-      #   "You tap a favor orb. The orb is delicate and should be handled with care."
-      #   "You tap Tharos on the shoulder."
+      # Matches successful TAP responses that reveal an item's location (worn,
+      # inside a container, etc.), special item properties (delicate orbs), or
+      # that you tapped another person. Includes edge cases like tapping when
+      # hands are full or tapping favor orbs.
       #
       # @see TAP_FAILURE_PATTERNS
+      # @see tap
       TAP_SUCCESS_PATTERNS = [
         /^You tap\s(?!into).*/, # The `.*` is needed to capture entire phrase. Methods parse it to know if an item is worn, stowed, etc.
         /^You (thump|drum) your finger/, # You tapped an item with fancy verbiage, ohh la la!
@@ -728,15 +816,13 @@ module Lich
         /^You suddenly forget what you were doing/ # "tap my tessera" messaging when hands are full
       ].freeze
 
-      # Patterns matching failed item inspection via TAP.
+      # Game replies indicating TAP failed.
       #
-      # Includes messages when the item doesn't exist or cannot be tapped.
-      #
-      # @example Matches
-      #   "I could not find what you were referring to."
-      #   "What were you referring to?"
+      # Matches responses to TAP that indicate failure: unable to move, item not
+      # found, or invalid reference.
       #
       # @see TAP_SUCCESS_PATTERNS
+      # @see tap
       TAP_FAILURE_PATTERNS = [
         /^You don't seem to be able to move/,
         /^I could not find/,
@@ -744,16 +830,13 @@ module Lich
         /^What were you referring to/
       ].freeze
 
-      # Patterns matching successful container opening via OPEN.
+      # Game replies indicating a container was opened successfully.
       #
-      # Includes messages when the container opens or was already open.
-      #
-      # @example Matches
-      #   "You open the backpack."
-      #   "It's already open."
-      #   "You unbutton the pouch."
+      # Matches responses to OPEN that indicate success, including when a container
+      # is already open.
       #
       # @see OPEN_CONTAINER_FAILURE_PATTERNS
+      # @see open_container?
       OPEN_CONTAINER_SUCCESS_PATTERNS = [
         /^You open/,
         /^You slowly open/,
@@ -763,17 +846,13 @@ module Lich
         /^You spread your arms, carefully holding your bag well away from your body/
       ].freeze
 
-      # Patterns matching failed container opening attempts.
+      # Game replies indicating container opening failed.
       #
-      # Includes messages when you cannot open (due to spells, location, or game rules)
-      # or the container doesn't exist.
-      #
-      # @example Matches
-      #   "You don't want to ruin your spell just for that."
-      #   "Open what?"
-      #   "There is no way to do that."
+      # Matches responses to OPEN that indicate failure: container not found,
+      # in spell combat or restricted location, unable to move, or invalid reference.
       #
       # @see OPEN_CONTAINER_SUCCESS_PATTERNS
+      # @see open_container?
       OPEN_CONTAINER_FAILURE_PATTERNS = [
         /^Please rephrase that command/,
         /^What were you referring to/,
@@ -787,16 +866,13 @@ module Lich
         /^Open what/
       ].freeze
 
-      # Patterns matching successful container closing via CLOSE.
+      # Game replies indicating a container was closed successfully.
       #
-      # Includes messages when the container closes or was already closed.
-      #
-      # @example Matches
-      #   "You close the backpack."
-      #   "It is already closed."
-      #   "You quickly close the chest."
+      # Matches responses to CLOSE that indicate success, including when a container
+      # is already closed.
       #
       # @see CLOSE_CONTAINER_FAILURE_PATTERNS
+      # @see close_container?
       CLOSE_CONTAINER_SUCCESS_PATTERNS = [
         /^You close/,
         /^You quickly close/,
@@ -804,16 +880,13 @@ module Lich
         /is already closed/
       ].freeze
 
-      # Patterns matching failed container closing attempts.
+      # Game replies indicating container closing failed.
       #
-      # Includes messages when you cannot close due to spells, location,
-      # or the container doesn't exist.
-      #
-      # @example Matches
-      #   "You don't want to ruin your spell just for that."
-      #   "There is no way to do that."
+      # Matches responses to CLOSE that indicate failure: container not found,
+      # in spell combat or restricted location, unable to move, or invalid reference.
       #
       # @see CLOSE_CONTAINER_SUCCESS_PATTERNS
+      # @see close_container?
       CLOSE_CONTAINER_FAILURE_PATTERNS = [
         /^Please rephrase that command/,
         /^What were you referring to/,
@@ -826,46 +899,38 @@ module Lich
         /^You can't do that/
       ].freeze
 
-      # Patterns matching when a container is closed and cannot be accessed.
+      # Game replies indicating a container is closed.
       #
-      # Used when attempting to interact with a closed container, triggering
-      # a recovery attempt to open it first.
+      # Matches responses to commands (RUMMAGE, LOOK IN, etc.) that cannot proceed
+      # because the container is closed. Used to trigger automatic opening before retry.
       #
-      # @example Matches
-      #   "But that's closed."
-      #   "While it's closed, you can't do that."
+      # @see open_container?
       CONTAINER_IS_CLOSED_PATTERNS = [
         /^But that's closed/,
         /^That is closed/,
         /^While it's closed/
       ].freeze
 
-      # Patterns matching successful item lowering via LOWER.
+      # Game replies indicating an item was lowered to the ground successfully.
       #
-      # Includes messages when the item is placed on the ground (feet slot),
-      # or when a cursed item crumbles upon release.
-      #
-      # @example Matches
-      #   "You lower the sword to the ground."
-      #   "As you open your hand to release the moonblade, it crumbles to dust."
+      # Matches responses to LOWER GROUND. Includes cases where the item crumbles
+      # when released (like a moonblade).
       #
       # @see LOWER_FAILURE_PATTERNS
+      # @see lower_item?
       LOWER_SUCCESS_PATTERNS = [
         /^You lower/,
         # The next message is when item crumbles when leaves your hand, like a moonblade.
         /^As you open your hand to release the/
       ].freeze
 
-      # Patterns matching failed item lowering attempts.
+      # Game replies indicating item lowering failed.
       #
-      # Includes messages when you are not holding anything, cannot move,
-      # or the item reference is invalid.
-      #
-      # @example Matches
-      #   "But you aren't holding anything."
-      #   "You don't seem to be able to move."
+      # Matches responses to LOWER that indicate failure: unable to move, hands empty,
+      # invalid reference, or similar conditions.
       #
       # @see LOWER_SUCCESS_PATTERNS
+      # @see lower_item?
       LOWER_FAILURE_PATTERNS = [
         /^You don't seem to be able to move/,
         /^But you aren't holding anything/,
@@ -874,44 +939,38 @@ module Lich
         /^I could not find what you were referring to/
       ].freeze
 
-      # Patterns matching successful item lifting via LIFT.
+      # Game replies indicating an item was lifted from the ground successfully.
       #
-      # @example Matches
-      #   "You pick up the sword from the ground."
+      # Matches responses to LIFT.
       #
       # @see LIFT_FAILURE_PATTERNS
+      # @see lift?
       LIFT_SUCCESS_PATTERNS = [
         /^You pick up/
       ].freeze
 
-      # Patterns matching failed item lifting attempts.
+      # Game replies indicating item lifting failed.
       #
-      # Includes messages when there are no items at your feet, you lack strength,
-      # or the item reference is invalid.
-      #
-      # @example Matches
-      #   "There are no items lying at your feet."
-      #   "You are not strong enough to pick that up."
+      # Matches responses to LIFT that indicate failure: no items on the ground,
+      # item not found, insufficient strength, hands not free, or similar conditions.
       #
       # @see LIFT_SUCCESS_PATTERNS
+      # @see lift?
       LIFT_FAILURE_PATTERNS = [
         /^There are no items lying at your feet/,
         /^What did you want to try and lift/,
         /can't quite lift it/,
-        /^You are not strong enough to pick that up/
+        /^You are not strong enough to pick that up/,
+        /^You need a free hand/
       ].freeze
 
-      # Patterns matching successful item transfer to an NPC or player via GIVE.
+      # Game replies indicating item giving succeeded.
       #
-      # Includes messages when an offer is accepted, repair tickets are exchanged,
-      # or the recipient confirms receipt.
-      #
-      # @example Matches
-      #   "Ragge has accepted your offer."
-      #   "Your sword and are handed back a repair ticket."
-      #   "Please don't lose this ticket!"
+      # Matches responses to GIVE that indicate the target accepted the item.
+      # Covers both player-to-player transfers and NPC repair-shop transactions.
       #
       # @see GIVE_ITEM_FAILURE_PATTERNS
+      # @see give_item?
       GIVE_ITEM_SUCCESS_PATTERNS = [
         /has accepted your offer/,
         /your ticket and are handed back/,
@@ -920,18 +979,14 @@ module Lich
         /^You hand .* your ticket and are handed back/
       ].freeze
 
-      # Patterns matching failed item giving attempts.
+      # Game replies indicating item giving failed.
       #
-      # Includes messages when the recipient declines, offer expires, item is
-      # not repairable, or conditions prevent the transfer.
-      #
-      # @example Matches
-      #   "has declined the offer."
-      #   "Your offer to Ragge has expired."
-      #   "I don't repair those here."
-      #   "Lucky for you! That isn't damaged!"
+      # Matches responses to GIVE that indicate the target declined or the
+      # transaction cannot proceed: NPC won't repair that item, player declined
+      # the offer, item not found, or similar conditions.
       #
       # @see GIVE_ITEM_SUCCESS_PATTERNS
+      # @see give_item?
       GIVE_ITEM_FAILURE_PATTERNS = [
         /I don't repair those here/,
         /There isn't a scratch on that/,
@@ -949,52 +1004,47 @@ module Lich
       # GEM POUCH FILL PATTERNS
       #########################################
 
-      # Patterns matching successful gem pouch filling via FILL.
+      # Game replies indicating gem-pouch filling succeeded.
       #
-      # Includes messages when the pouch opens, gems are added, or pouch is already empty.
-      #
-      # @example Matches
-      #   "You open your black gem pouch."
-      #   "You fill your gem pouch with gems from the container."
-      #   "There aren't any gems in that."
+      # Matches responses to FILL that indicate success, including when the pouch
+      # was already full or the source container has no gems.
       #
       # @see FILL_POUCH_NEEDS_TIE_PATTERNS
       # @see FILL_POUCH_FULL_PATTERN
+      # @see fill_gem_pouch_with_container
       FILL_POUCH_SUCCESS_PATTERNS = [
         /^You open/,
         /^You fill your/,
         /^There aren't any gems/
       ].freeze
 
-      # Patterns matching when a gem pouch must be tied before filling continues.
+      # Game replies indicating a gem pouch must be tied before filling.
       #
-      # @example Matches
-      #   "You'd better tie it up before putting more gems in."
-      #   "You'll need to tie it up before you can put anything else in it."
+      # Matches responses to FILL that indicate the pouch is not yet tied off.
+      # When encountered, the pouch must be tied via TIE before resuming the fill.
       #
-      # @see FILL_POUCH_SUCCESS_PATTERNS
+      # @see fill_gem_pouch_with_container
       FILL_POUCH_NEEDS_TIE_PATTERNS = [
         /^You'd better tie it up before putting/,
         /^You'll need to tie it up before/
       ].freeze
 
-      # Pattern matching when a gem pouch is completely full and cannot accept more gems.
+      # Game reply indicating a gem pouch is too full to hold more gems.
       #
-      # @example Matches
-      #   "Your black gem pouch is too full to fit any more gems in."
+      # Matches when attempting to add gems to a pouch at capacity. Triggers
+      # a pouch swap to continue filling.
       #
       # @see FILL_POUCH_SUCCESS_PATTERNS
+      # @see fill_gem_pouch_with_container
       FILL_POUCH_FULL_PATTERN = /is too full to fit/.freeze
 
-      # Patterns matching failed gem pouch filling attempts.
+      # Game replies indicating gem-pouch filling failed.
       #
-      # Includes messages when the pouch or source container doesn't exist.
-      #
-      # @example Matches
-      #   "What were you referring to?"
-      #   "Please rephrase that command."
+      # Matches responses to FILL that indicate failure: invalid command phrasing
+      # or pouch/container not found.
       #
       # @see FILL_POUCH_SUCCESS_PATTERNS
+      # @see fill_gem_pouch_with_container
       FILL_POUCH_FAILURE_PATTERNS = [
         /^Please rephrase that command/,
         /^What were you referring to/
@@ -1004,17 +1054,19 @@ module Lich
       # INVENTORY BELT PATTERNS
       #########################################
 
-      # Pattern matching the start of INVENTORY BELT output.
+      # Game reply marking the start of INVENTORY BELT output.
       #
-      # Used to delimit the beginning of belt inventory listing.
+      # Used to delimit the beginning of belt contents in INVENTORY BELT response.
       #
       # @see INV_BELT_END_PATTERN
+      # @see check_belt_for_pouch?
       INV_BELT_START_PATTERN = /^All of your items worn attached to the belt:/.freeze
-      # Pattern matching the end of INVENTORY BELT output.
+      # Game reply marking the end of INVENTORY BELT output.
       #
-      # Used to delimit the end of belt inventory listing.
+      # Used to delimit the end of belt contents in INVENTORY BELT response.
       #
       # @see INV_BELT_START_PATTERN
+      # @see check_belt_for_pouch?
       INV_BELT_END_PATTERN = /^\[Use INVENTORY HELP/.freeze
 
       #########################################
@@ -1027,10 +1079,30 @@ module Lich
       # room meta-tagged trashcan, room objects matching known trash
       # receptacles, and finally drops the item on the ground.
       #
+      # A worn bucket's flush is confirmed by its "*THUD*". When it doesn't
+      # flush, the item is taken back out and goes on to the room's trash or,
+      # failing that, the floor here, with a message saying so: left in the
+      # bucket, it would be thrown out onto the floor about five minutes
+      # later, wherever the character is by then.
+      #
+      # Room trash first (opt-in): with a worn trashcan and +room_first+
+      # (or, when the caller leaves +room_first+ nil, the character setting
+      # +prefer_room_trash: true+), the room's trash is tried before the worn
+      # trashcan: room meta-tagged trashcan, then room objects, then the worn
+      # trashcan, then the floor. A room receptacle that shares the worn
+      # trashcan's noun is skipped, since an untargeted "put ... in bucket"
+      # could reach the worn bucket and sit there unflushed. Without a worn
+      # trashcan the order is the same either way.
+      #
       # @param item [String] item noun to dispose of
       # @param worn_trashcan [String, nil] worn container for trash (e.g., "shroud")
       # @param worn_trashcan_verb [String, nil] verb to activate the worn trashcan after use
       # @param retries [Integer] remaining retry attempts before giving up (default 3)
+      # @param room_first [Boolean, nil] true tries the room's trash before
+      #   the worn trashcan, false never does; nil (the default) follows the
+      #   +prefer_room_trash+ setting ({prefer_room_trash?}), read from the
+      #   character's setup YAML (Char-setup.yaml) or its includes; a flex
+      #   profile a script loads (Char-hunt.yaml) is not read
       # @return [Boolean, nil] true if disposed, false if failed, nil if item is nil or not held
       #
       # The item is fetched only here, before the first command. Once it is in
@@ -1045,35 +1117,194 @@ module Lich
       #
       # @example Dispose into a worn trashcan
       #   DRCI.dispose_trash("rock", "shroud", "tap")
-      def dispose_trash(item, worn_trashcan = nil, worn_trashcan_verb = nil, retries: 3)
+      #
+      # @example Room trash if there is any, else the worn trashcan
+      #   DRCI.dispose_trash("rock", "bucket", "tap", room_first: true)
+      def dispose_trash(item, worn_trashcan = nil, worn_trashcan_verb = nil, retries: 3, room_first: nil)
         return unless item
         return false if dispose_retries_exhausted?(retries)
         return unless DRCI.get_item_if_not_held?(item)
 
-        dispose_held_trash(item, worn_trashcan, worn_trashcan_verb, retries: retries)
+        room_first = worn_trashcan ? prefer_room_trash? : false if room_first.nil?
+        before = dispose_item_hands(item).values.map(&:first).compact
+        disposed = dispose_held_trash(item, worn_trashcan, worn_trashcan_verb, retries: retries, room_first: room_first)
+        (before - held_ids).each { |id| note_thrown_away(id) } if disposed == true
+        disposed
+      end
+
+      # Most ids {thrown_away?} keeps; the oldest goes first.
+      # One taskmaster bin can be up to 300 pieces.
+      THROWN_AWAY_IDS_MAX = 512
+      # Lock protecting thread-safe access to the thrown-away item id list.
+      #
+      # Serializes updates to @thrown_away_ids to ensure consistency when
+      # multiple threads call {note_thrown_away}, {clear_thrown_away}, or
+      # {thrown_away?} concurrently.
+      #
+      # @api private
+      THROWN_AWAY_LOCK = Mutex.new
+
+      # Records that the item with this id was thrown away, so code that
+      # remembers item ids (DRCC's crafting memo) never fetches it again: a
+      # GET by its id would take it back out of a trash can that didn't
+      # flush, or up off the floor. {dispose_trash} calls this for every item
+      # it disposes of; a script that bins an item by itself should too.
+      #
+      # @param id [String, Integer] the item's id, with or without "#"
+      # @return [void]
+      def note_thrown_away(id)
+        id = id.to_s.delete_prefix('#')
+        return if id.empty?
+
+        THROWN_AWAY_LOCK.synchronize do
+          @thrown_away_ids ||= []
+          @thrown_away_ids.delete(id)
+          @thrown_away_ids << id
+          @thrown_away_ids.shift while @thrown_away_ids.size > THROWN_AWAY_IDS_MAX
+        end
+      end
+
+      # Forgets every id {note_thrown_away} recorded.
+      #
+      # @return [void]
+      # @api private
+      def clear_thrown_away
+        THROWN_AWAY_LOCK.synchronize { @thrown_away_ids = [] }
+      end
+
+      # Whether the item with this id was thrown away ({note_thrown_away}).
+      #
+      # @param id [String, Integer] the item's id, with or without "#"
+      # @return [Boolean]
+      def thrown_away?(id)
+        id = id.to_s.delete_prefix('#')
+        THROWN_AWAY_LOCK.synchronize { Array(@thrown_away_ids).include?(id) }
       end
 
       # Disposes of an item already in hand. Never GETs: see {dispose_trash}.
       #
       # @return [Boolean] true if disposed, false if not
       # @api private
-      def dispose_held_trash(item, worn_trashcan = nil, worn_trashcan_verb = nil, retries:)
+      #
+      # A worn trash can with a verb is flushed with it ({flush_worn_trashcan}).
+      # When a bucket doesn't flush, the item is taken back out
+      # ({take_back_unflushed}), because a bucket throws an unflushed item out
+      # onto the floor about five minutes later, wherever its wearer is by
+      # then. The item then goes on to the room's trash and, failing that, is
+      # dropped here, with a message saying so and why.
+      #
+      # With +room_first+ and a worn trash can, the room's trash is tried
+      # first ({dispose_in_room_trash}), skipping receptacles that share the
+      # worn trash can's noun; only when none takes the item does it go in
+      # the worn trash can, and from there (unflushed) straight to the floor,
+      # since the room's trash already said no.
+      #
+      # @param unflushed [Hash, nil] set once the worn trash can failed to
+      #   flush: :trashcan (as configured), :noun (its GameObj noun, or nil)
+      #   and :why (what the verb got). Room receptacles with that noun are
+      #   skipped, since "put ... in bucket" could reach the worn bucket again.
+      # @param room_first [Boolean] try the room's trash before the worn trash can
+      # @param floor [Boolean] go straight to the floor: a DROP that asked to
+      #   be sent again is retried as a DROP, without asking the room's trash
+      #   (which already said no) a second time
+      def dispose_held_trash(item, worn_trashcan = nil, worn_trashcan_verb = nil, retries:, unflushed: nil, room_first: false, floor: false)
         return false if dispose_retries_exhausted?(retries)
+        return dispose_on_floor(item, retries, unflushed) if floor
+
+        room_tried = false
+        if worn_trashcan && room_first && unflushed.nil?
+          # The worn list's noun when it has one; else the configured name's,
+          # so an unlisted worn bucket still keeps "put ... in bucket" off it.
+          avoid = { trashcan: worn_trashcan, noun: worn_trashcan_noun(worn_trashcan) || DRC.get_noun(worn_trashcan) }
+          result = dispose_in_room_trash(item, retries, avoid: avoid, retry_args: [worn_trashcan, worn_trashcan_verb], room_first: true)
+          return true if result == :success
+          return result unless result == :failure
+
+          room_tried = true
+        end
 
         if worn_trashcan
-          result = execute_dispose_command("put #{item_ref(item)} in #{item_ref(worn_trashcan)}", item, retries, worn_trashcan, worn_trashcan_verb)
+          hands_before = dispose_item_hands(item).values
+          result = execute_dispose_command("put #{item_ref(item)} in #{item_ref(worn_trashcan)}", item, retries, worn_trashcan, worn_trashcan_verb, room_first: room_first, missing: room_tried)
           if result == :success
-            if worn_trashcan_verb
-              DRC.bput("#{worn_trashcan_verb} #{item_ref(worn_trashcan)}", *WORN_TRASHCAN_VERB_PATTERNS)
-              DRC.bput("#{worn_trashcan_verb} #{item_ref(worn_trashcan)}", *WORN_TRASHCAN_VERB_PATTERNS)
+            return true unless worn_trashcan_verb
+
+            # The one that left the hands, when the noun is held twice.
+            held = hands_before.find { |id, _name| id && !held_ids.include?(id) } || hands_before.first
+
+            flush = flush_worn_trashcan(worn_trashcan, worn_trashcan_verb)
+            return true if flush == :flushed || flush == :unconfirmed
+
+            unflushed = { trashcan: worn_trashcan, noun: worn_trashcan_noun(worn_trashcan), why: flush, name: (held&.last || item).to_s.sub(/\A(?:an?|some|the) /i, '') }
+            taken = take_back_unflushed(item, held, unflushed)
+            return true unless taken
+
+            item = taken
+          elsif result == :missing
+            # The game has no worn trash can by that name, so the room
+            # receptacles skipped for sharing its noun can't reach one. Ask
+            # those, and only those: the rest already said no. With no noun
+            # (a trash can named by id), none were skipped.
+            if avoid[:noun]
+              result = dispose_in_room_trash(item, retries, only: avoid[:noun], retry_args: [worn_trashcan, worn_trashcan_verb], room_first: true)
+              return true if result == :success
+              return result unless result == :failure
             end
-            return true
+          else
+            return result unless result == :failure
           end
+        end
+
+        unless room_tried
+          result = dispose_in_room_trash(item, retries, avoid: unflushed, unflushed: unflushed)
+          return true if result == :success
           return result unless result == :failure
         end
 
+        dispose_on_floor(item, retries, unflushed)
+      end
+
+      # No trash bins, or none took the item: drops it here. A DROP the game
+      # asks to have sent again is retried as a DROP ({dispose_held_trash}
+      # with +floor+).
+      #
+      # @return [Boolean] true if dropped, false if not
+      # @api private
+      def dispose_on_floor(item, retries, unflushed)
+        announce_unflushed_drop(unflushed) if unflushed
+        result = execute_dispose_command("drop #{item_ref(item)}", item, retries, unflushed: unflushed, floor: true)
+        case result
+        when :success
+          true
+        when :failure
+          Lich::Messaging.msg("bold", "DRCI: Failed to dispose of '#{item}'.")
+          false
+        else
+          result
+        end
+      end
+
+      # Tries the room's trash: the room's meta:trashcan tag, then room
+      # objects whose noun is a recognized receptacle ({trash_storage}).
+      # Sends nothing when the room has none.
+      #
+      # @param item [String] the item, in hand
+      # @param retries [Integer] remaining retry attempts
+      # @param avoid [Hash, nil] :trashcan and :noun of a worn trash can whose
+      #   noun the room receptacle must not share ({unflushed_receptacle?});
+      #   :why when it just failed to flush
+      # @param unflushed [Hash, nil] passed on to a retry
+      # @param retry_args [Array] worn trash can and verb for a retry
+      # @param room_first [Boolean] passed on to a retry
+      # @param only [String, nil] a noun: when given, only receptacles with
+      #   it are tried (the ones skipped before for sharing the worn trash
+      #   can's noun), and +avoid+ is not used
+      # @return [Symbol, Boolean] :success, :failure (no room trash took it),
+      #   or a final boolean for dispose_trash to return
+      # @api private
+      def dispose_in_room_trash(item, retries, avoid: nil, unflushed: nil, retry_args: [], room_first: false, only: nil)
         # Check for meta:trashcan tag on the room to identify a specific trashcan to use.
-        metatag_match = Room.current.tags.find { |t| t =~ /meta:trashcan:(?<trashcan>.*)/ }&.match(/meta:trashcan:(?<trashcan>.*)/)
+        metatag_match = Room.current&.tags.to_a.find { |t| t =~ /meta:trashcan:(?<trashcan>.*)/ }&.match(/meta:trashcan:(?<trashcan>.*)/)
         if metatag_match
           metatag_trashcan = metatag_match[:trashcan]
 
@@ -1085,10 +1316,12 @@ module Lich
             metatag_trash_command = "put #{item_ref(item)} in #{metatag_trashcan}"
           end
 
+          metatag_trash_command = nil if room_receptacle_skipped?(metatag_trashcan.split, avoid, only)
+
           # gelapod is not here - probably winter move on to next attempt to get rid of
           unless metatag_trash_command.nil?
-            result = execute_dispose_command(metatag_trash_command, item, retries)
-            return true if result == :success
+            result = execute_dispose_command(metatag_trash_command, item, retries, *retry_args, unflushed: unflushed, room_first: room_first)
+            return :success if result == :success
             return result unless result == :failure
           end
         end
@@ -1129,23 +1362,15 @@ module Lich
           end
 
           trash_command = "put #{item_ref(item)} in #{trashcan}" unless trashcan == 'gelapod'
+          # After the mapping above: "bucket of viscous gloop" is put in as "bucket".
+          next if room_receptacle_skipped?(trashcan.split, avoid, only)
 
-          result = execute_dispose_command(trash_command, item, retries)
-          return true if result == :success
+          result = execute_dispose_command(trash_command, item, retries, *retry_args, unflushed: unflushed, room_first: room_first)
+          return :success if result == :success
           return result unless result == :failure
         end
 
-        # No trash bins or not able to put item in a bin, just drop it.
-        result = execute_dispose_command("drop #{item_ref(item)}", item, retries)
-        case result
-        when :success
-          true
-        when :failure
-          Lich::Messaging.msg("bold", "DRCI: Failed to dispose of '#{item}'.")
-          false
-        else
-          result
-        end
+        :failure
       end
 
       # @return [Boolean] true (after saying so) when no retries remain
@@ -1157,6 +1382,30 @@ module Lich
         true
       end
 
+      # Whether the character opted in to room trash before the worn trash
+      # can: the +prefer_room_trash: true+ setting. Read on each call, so a
+      # settings change applies at once; false when settings are unavailable
+      # (no dr-scripts, early boot, or a raising accessor).
+      #
+      # Only the setup profile is read: +get_settings+ with no suffixes loads
+      # Char-setup.yaml and its includes. A flex profile a script loads with
+      # +get_settings(args.flex)+ (Char-hunt.yaml for combat-trainer, say) is
+      # not, so the setting there has no effect. Set it in Char-setup.yaml
+      # or an include.
+      #
+      # @return [Boolean]
+      #
+      # @example In Char-setup.yaml (or an include)
+      #   prefer_room_trash: true
+      def prefer_room_trash?
+        return false unless defined?(get_settings)
+
+        settings = get_settings
+        !settings.nil? && settings[:prefer_room_trash] == true
+      rescue StandardError
+        false
+      end
+
       # Executes a dispose command and handles common retry/recovery patterns.
       #
       # The item is in hand when this runs, and it never GETs the item again:
@@ -1166,23 +1415,30 @@ module Lich
       # @param item [String] item being disposed
       # @param retries [Integer] remaining retry attempts
       # @param retry_args [Array] extra args to pass to dispose_held_trash on retry
-      # @return [Symbol, Boolean] :success, :failure (try the next way), or a
-      #   final boolean for dispose_trash to return
+      # @param unflushed [Hash, nil] passed to dispose_held_trash on retry
+      # @param room_first [Boolean] passed to dispose_held_trash on retry
+      # @param missing [Boolean] return :missing, not :failure, when the game
+      #   finds no target by that name and the item is still in hand
+      # @param floor [Boolean] passed to dispose_held_trash on retry
+      # @return [Symbol, Boolean] :success, :failure (try the next way),
+      #   :missing (with +missing+), or a final boolean for dispose_trash to
+      #   return
       #
       # @api private
-      def execute_dispose_command(command, item, retries, *retry_args)
+      def execute_dispose_command(command, item, retries, *retry_args, unflushed: nil, room_first: false, missing: false, floor: false)
         hands_before = dispose_item_hands(item)
-        case DRC.bput(command, DROP_TRASH_SUCCESS_PATTERNS, DROP_TRASH_FAILURE_PATTERNS, DROP_TRASH_RETRY_PATTERNS, /^Perhaps you should be holding that first/, /^But you aren't holding that/)
+        reply = DRC.bput(command, DROP_TRASH_SUCCESS_PATTERNS, DROP_TRASH_FAILURE_PATTERNS, DROP_TRASH_RETRY_PATTERNS, /^Perhaps you should be holding that first/, /^But you aren't holding that/)
+        case reply
         when *DROP_TRASH_SUCCESS_PATTERNS
           :success
         when /^Perhaps you should be holding that first/, /^But you aren't holding that/
           in_hands?(item) ? :failure : dispose_item_not_held(item)
         when *DROP_TRASH_FAILURE_PATTERNS
-          :failure
+          missing && reply.match?(DISPOSE_TARGET_NOT_FOUND) && in_hands?(item) ? :missing : :failure
         when *DROP_TRASH_RETRY_PATTERNS
           return dispose_item_not_held(item) unless in_hands?(item)
 
-          dispose_held_trash(item, *retry_args, retries: retries - 1)
+          dispose_held_trash(item, *retry_args, retries: retries - 1, unflushed: unflushed, room_first: room_first, floor: floor)
         else
           # No reply matched before bput's timeout. If a hand that held the
           # item now holds something else, count it as disposed. That only
@@ -1195,6 +1451,142 @@ module Lich
           Lich::Messaging.msg("bold", "DRCI: No reply to '#{command}', but '#{item}' has left your hands; treating it as disposed.")
           :success
         end
+      end
+
+      # Uses a worn trash can's verb to flush it, a pair at a time, up to
+      # {WORN_TRASHCAN_FLUSH_ROUNDS} pairs. A bucket confirms the flush
+      # ({WORN_TRASHCAN_FLUSHED}); the drum line before it is not waited for,
+      # so bput reads on to the line that says what happened. A trash can
+      # whose replies are {WORN_TRASHCAN_UNCONFIRMED} gets its verb twice and
+      # counts as emptied, as before.
+      #
+      # For a script that puts items in the worn trash can by itself (e.g.
+      # several, then one flush) instead of through {dispose_trash}. Anything
+      # but :flushed or :unconfirmed means the items are still in it; a bucket
+      # throws them out onto the floor about five minutes later, wherever its
+      # wearer is by then.
+      #
+      # @param worn_trashcan [String] the worn trash can
+      # @param verb [String] its verb, e.g. "tap"
+      # @return [Symbol, String] :flushed, :unconfirmed, or what the last use
+      #   of the verb got, for the message: the reply, or "no reply"
+      #
+      # @example
+      #   DRCI.flush_worn_trashcan('bucket', 'tap') #=> :flushed
+      def flush_worn_trashcan(worn_trashcan, verb)
+        command = "#{verb} #{item_ref(worn_trashcan)}"
+        no_effect = /^You #{Regexp.escape(verb)} .+ that you are wearing\./i
+        last = nil
+        WORN_TRASHCAN_FLUSH_ROUNDS.times do
+          2.times do |use|
+            reply = DRC.bput(command, WORN_TRASHCAN_FLUSHED, WORN_TRASHCAN_TAP_AGAIN, no_effect, *WORN_TRASHCAN_UNCONFIRMED)
+            return :flushed if reply.match?(WORN_TRASHCAN_FLUSHED)
+
+            if WORN_TRASHCAN_UNCONFIRMED.any? { |pattern| reply.match?(pattern) }
+              DRC.bput(command, *WORN_TRASHCAN_UNCONFIRMED) if use.zero?
+              return :unconfirmed
+            end
+
+            last = reply.empty? ? 'no reply' : reply
+            break unless reply.match?(WORN_TRASHCAN_TAP_AGAIN)
+          end
+        end
+        last
+      end
+
+      # The GameObj noun of the worn trash can, when exactly one worn item is
+      # it ({carried_ids}); nil otherwise.
+      #
+      # @param worn_trashcan [String]
+      # @return [String, nil]
+      # @api private
+      def worn_trashcan_noun(worn_trashcan)
+        ids = carried_ids(GameObj.inv, worn_trashcan)
+        return nil unless ids.size == 1
+
+        noun = GameObj.inv.find { |obj| held_obj_id(obj) == ids.first }&.noun.to_s
+        noun.empty? ? nil : noun
+      end
+
+      # Takes an item a worn trash can didn't flush back out of it: by its id
+      # when the hands gave one before the put, otherwise by name from the
+      # trash can. Says what happened.
+      #
+      # @param item [String] the item as dispose_trash was given it
+      # @param held [Array, nil] [id, name] of the item before the put
+      # @param unflushed [Hash] see {dispose_held_trash}
+      # @return [String, nil] how to name the item now in hand, or nil when
+      #   it is gone (flushed after all) or could not be taken back
+      # @api private
+      def take_back_unflushed(item, held, unflushed)
+        trashcan = unflushed[:trashcan]
+        id = item.to_s[ITEM_ID_REF_PATTERN, 1] || held&.first
+        ref = id ? "##{id}" : nil
+        command = ref ? "get #{ref}" : "get #{item_ref(item)} from #{item_ref(trashcan)}"
+        name = unflushed[:name]
+        reply = DRC.bput(command, /^You get/, /^You pick up/, /^What were you referring to/, /^I could not find/, /free hand/)
+        if reply.match?(/^What were you referring to|^I could not find/)
+          Lich::Messaging.msg("bold", "DRCI: Your #{trashcan} did not confirm a flush (#{unflushed[:why]}), but the #{name} is no longer there; treating it as disposed.")
+          return nil
+        end
+        if reply.match?(/^You get|^You pick up/) && in_hands?(ref || item)
+          Lich::Messaging.msg("bold", "DRCI: Your #{trashcan} did not flush (#{unflushed[:why]}). Left there, the #{name} would be thrown out onto the floor in about 5 minutes, wherever you are by then. Took it back out to dispose of here instead.")
+          return ref || item
+        end
+
+        Lich::Messaging.msg("bold", "DRCI: Your #{trashcan} did not flush (#{unflushed[:why]}), and the #{name} could not be taken back out ('#{command}': #{reply.empty? ? 'no reply' : reply}). It will be thrown out onto the floor in about 5 minutes, wherever you are by then.")
+        nil
+      end
+
+      # Whether {dispose_in_room_trash} skips a room receptacle named by
+      # +words+: with +only+, every receptacle without that noun; otherwise
+      # the ones {unflushed_receptacle?} keeps off the worn trash can.
+      #
+      # @return [Boolean]
+      # @api private
+      def room_receptacle_skipped?(words, avoid, only)
+        return words.none? { |word| word.casecmp?(only) } if only
+
+        unflushed_receptacle?(words, avoid)
+      end
+
+      # Whether a room receptacle named by +words+ must be skipped because it
+      # shares the worn trash can's noun: an untargeted "put ... in bucket"
+      # could reach the worn bucket. Says so (once per receptacle) only when
+      # the worn trash can just failed to flush (+:why+); before the worn
+      # trash can is tried (room first), the item simply goes on to it.
+      #
+      # @param words [Array<String>] the receptacle's name, as words
+      # @param unflushed [Hash, nil] see {dispose_held_trash}
+      # @return [Boolean]
+      # @api private
+      def unflushed_receptacle?(words, unflushed)
+        return false unless unflushed && unflushed[:noun]
+        return false unless words.map(&:downcase).include?(unflushed[:noun].downcase)
+        return true unless unflushed[:why]
+
+        name = words.join(' ')
+        skipped = (unflushed[:skipped] ||= [])
+        unless skipped.include?(name)
+          skipped << name
+          Lich::Messaging.msg("bold", "DRCI: Not using the room's #{name}: 'put ... in #{words.last}' could reach your #{unflushed[:trashcan]} again.")
+        end
+        true
+      end
+
+      # Says, before the drop, that an item a worn trash can didn't flush is
+      # being dropped on the floor here, and why. Once per item: a drop
+      # retried after a warning comes back through here.
+      #
+      # @param unflushed [Hash] see {dispose_held_trash}
+      # @return [void]
+      # @api private
+      def announce_unflushed_drop(unflushed)
+        return if unflushed[:announced]
+
+        unflushed[:announced] = true
+        room = XMLData.room_title.to_s.gsub(/\A\[+|\]+\z/, '')
+        Lich::Messaging.msg("bold", "DRCI: Dropping the #{unflushed[:name]} on the floor here (#{room}): your #{unflushed[:trashcan]} did not flush (#{unflushed[:why]}) and no trash in this room took it. Otherwise the #{unflushed[:trashcan]} would throw it out in about 5 minutes, wherever you are by then.")
       end
 
       # The hands holding the item, each with what it holds (id and name).
@@ -1234,11 +1626,26 @@ module Lich
         !!(DRC.bput("inv search #{item}", /^You can't seem to find anything/, /(?:An?|Some) .+ is (?:in|being)/) =~ /(?:An?|Some) .+ is (?:in|being)/)
       end
 
-      # Checks if an item is currently worn by tapping it.
+      # Checks if an item is currently worn.
+      #
+      # Answers true from the worn-items list ({GameObj.inv}) without sending
+      # anything when a worn item's name has the name's words (see
+      # {.carried_name_pattern}). DR re-sends that list with every hand change,
+      # ahead of the reply text, so it is current. Otherwise, and for a name
+      # starting with an ordinal ("second") or "other", the item is tapped and
+      # the reply decides, as before. Answering from the list means another
+      # script tapping at the same moment can't hand this one its reply.
       #
       # @param item [String] item noun to check
       # @return [Boolean] true if item is currently worn
+      #
+      # @example Wearing "some polished thin-edged zills with silvered esoteric filigree"
+      #   DRCI.wearing?('zills')            #=> true, nothing sent
+      #   DRCI.wearing?('thin-edged zills') #=> true, nothing sent
+      #   DRCI.wearing?('zill')             #=> taps "my zill"
       def wearing?(item)
+        return true if item.is_a?(String) && !ordinal_name?(item) && carried_ids(GameObj.inv, item).any?
+
         !!(tap(item) =~ /wearing/)
       end
 
@@ -1251,7 +1658,17 @@ module Lich
         !!(tap(item, container) =~ /inside/)
       end
 
-      # Checks if an item exists in inventory or a container by tapping it.
+      # Checks if an item exists in inventory or a container.
+      #
+      # With no container, answers true without sending anything when a worn
+      # item ({GameObj.inv}) or a held item has the name's words (see
+      # {.carried_name_pattern}). DR does not promise which item TAP finds as
+      # the "second", so a name starting with an ordinal asks for at least that
+      # many: "second pack" answers true when two worn or held items match.
+      # Anything else (a container, too few matches, a name starting with
+      # "other", an item that isn't a String) is tapped and the reply decides,
+      # as before: a miss in the worn list and the hands proves nothing, the
+      # item may be stowed.
       #
       # @param item [String] item noun to check
       # @param container [String, nil] container to check in, or nil for general inventory
@@ -1261,6 +1678,8 @@ module Lich
       #   DRCI.exists?("deed")
       #   DRCI.exists?("sword", "backpack")
       def exists?(item, container = nil)
+        return true if container.nil? && carried_at_least?(item)
+
         case tap(item, container)
         when *TAP_SUCCESS_PATTERNS
           true
@@ -1378,6 +1797,387 @@ module Lich
         end
       end
 
+      # How long {.id_into_hand} waits between looks at the hands, in seconds.
+      ID_INTO_HAND_POLL_INTERVAL = 0.1
+
+      # Words that, like the ordinals in +$ORDINALS+ ("second"), make a name
+      # pick one of several items by the game's own ordering. A name starting
+      # with one is never resolved to an id (see {.held_obj_matches?}).
+      HELD_REF_ORDINAL_WORDS = ['other'].freeze
+
+      # The ids of the items in hand, right hand first. An empty hand (the
+      # GameObj placeholder named "Empty", whose id is nil) is skipped. Reads
+      # the GameObj hands only; sends no game command.
+      #
+      # @return [Array<String>] zero, one or two ids, without the leading "#"
+      #
+      # @example Right hand holds 41234567, left hand empty
+      #   DRCI.held_ids #=> ["41234567"]
+      def held_ids
+        [GameObj.right_hand, GameObj.left_hand].filter_map { |obj| held_obj_id(obj) }.uniq
+      end
+
+      # The id of the one held item a name means. Reads the GameObj hands
+      # only; sends no game command, so it is safe in roundtime.
+      #
+      # A name matches a held item when, after a leading "my " is dropped, its
+      # noun ({DRC.get_noun}, which strips flavor text such as "with a
+      # leather-wrapped hilt" before taking the noun) equals the item's noun,
+      # ignoring case (so "leather" is not "leathers"), and each other word
+      # before that flavor text is a word of the item's name. So the
+      # shortened {DRC.right_hand} name "heavy bag" matches "heavy silk duffel
+      # bag", and "skinning knife with a leather-wrapped hilt" matches a held
+      # knife whose hand tag says "skinning knife": the description is not
+      # compared, as hand tags don't carry it. "small steel skinning knife"
+      # does not match that knife ("small" and "steel" aren't in its name),
+      # and "leather pouch" never matches a held "weapon harness". A name
+      # starting with an ordinal or "other" never matches.
+      #
+      # @param name [String, Integer, nil] noun phrase, or "#<id>"; an Integer
+      #   is an id, as "#<id>"; nil matches any held item (so it gives nil when
+      #   both hands hold something)
+      # @param except [String, Integer, Array<String, Integer>] ids never
+      #   returned (e.g. a sack being held)
+      # @return [String, nil] the id, without "#"; nil when no held item
+      #   matches or when two different held items match. For "#<id>", the id
+      #   when that item is in either hand, else nil.
+      #
+      # @example Left hand "rat-pelt leather" 63721991, worn "sinuous leathers"
+      #   DRCI.held_id('leather') #=> "63721991"
+      #
+      # @example Both hands hold leather
+      #   DRCI.held_id('leather') #=> nil
+      #
+      # @example Right hand "skinning knife" 306618 (a long name's flavor text is dropped)
+      #   DRCI.held_id('skinning knife with a leather-wrapped hilt') #=> "306618"
+      def held_id(name = nil, except: [])
+        ids = matching_held_ids(held_except(except), name)
+        ids.size == 1 ? ids.first : nil
+      end
+
+      # Runs a block that should put an item in hand, and returns the id of the
+      # item it put there. The hands are read before the block; the id must be
+      # one not held then. Sends no game command itself, only the block does.
+      #
+      # On DR the hand tag arrives before the reply text, so a bput-based block
+      # resolves at the first look; an fput-based one may need the poll.
+      #
+      # @param name [String, Integer, nil] when given, the new item must match
+      #   it as in {.held_id}; nil means any new item
+      # @param except [String, Integer, Array<String, Integer>] ids never returned
+      # @param timeout [Numeric] seconds to keep looking after a truthy block,
+      #   every {ID_INTO_HAND_POLL_INTERVAL}; 0 looks once
+      # @yieldreturn [Object] truthy if the command worked
+      # @return [String, nil] the new id, without "#"; nil when the block was
+      #   falsy (no looking), nothing new and matching arrived in time, or two
+      #   new items matched
+      # @raise [ArgumentError] without a block, or for a non-finite timeout
+      #   (Float::INFINITY, NaN); raised before the block runs
+      #
+      # @example Id of the leather just bought
+      #   DRCI.id_into_hand(name: 'leather') { DRCT.order_item(room, 3) == 'takes some coins from you' }
+      def id_into_hand(name: nil, except: [], timeout: 1)
+        raise ArgumentError, 'DRCI.id_into_hand needs a block' unless block_given?
+
+        seconds = timeout.to_f
+        raise ArgumentError, "DRCI.id_into_hand needs a finite timeout, got #{timeout.inspect}" unless seconds.finite?
+
+        looks = [(seconds / ID_INTO_HAND_POLL_INTERVAL).ceil, 0].max
+        skip = held_ids + held_except(except)
+        return nil unless yield
+
+        found = matching_held_ids(skip, name)
+        looks.times do
+          break unless found.empty?
+
+          sleep ID_INTO_HAND_POLL_INTERVAL
+          found = matching_held_ids(skip, name)
+        end
+        found.size == 1 ? found.first : nil
+      end
+
+      # A reference to a worn container for a command: its "#<id>" when
+      # exactly one worn item (GameObj.inv) matches the given name, so a held
+      # or stowed item of the same noun can't be picked instead. Sends no game
+      # command.
+      #
+      # A worn item matches by the rule {.wearing?} and {.exists?} use (see
+      # {.carried_ids}): the name's words are whole words of the item's name,
+      # in order, and one of them is the item's own noun. That holds for the
+      # long names in the worn-items list, so "zills" and "thin-edged zills"
+      # give the id of "some polished thin-edged zills with silvered esoteric
+      # filigree". "leather pouch" is not the "weapon harness with a leather
+      # pouch" (noun harness), and "pelt pack" is not the "rat-pelt pack".
+      #
+      # Not for DRCC crafting methods on Lich versions that prepend "my " to
+      # the container (that gives "my #123").
+      #
+      # @param name [String, Integer, nil] container name, e.g. "duffel bag";
+      #   surrounding whitespace is dropped. An Integer is an id, given back
+      #   as "#<id>".
+      # @return [String, nil] "#<id>" for one match; {.item_ref}(name) ("my
+      #   duffel bag") for zero or several matches, no worn list, or a name
+      #   starting with an ordinal or "other"; "#..." and "my ..." unchanged;
+      #   nil for nil
+      #
+      # @example One worn duffel bag 758573
+      #   DRCI.worn_ref('duffel bag') #=> "#758573"
+      def worn_ref(name)
+        return nil if name.nil?
+
+        name = name.is_a?(Integer) ? "##{name}" : name.to_s.strip
+        return name if name =~ /\A(my |#)/i
+
+        words = name.downcase.split
+        inv = GameObj.inv
+        return item_ref(name) if words.empty? || held_ref_ordinal?(words.first) || inv.nil?
+
+        ids = carried_ids(inv, name)
+        ids.size == 1 ? "##{ids.first}" : item_ref(name)
+      end
+
+      # The id of the one item directly in a container that a name means,
+      # read from an Inventory feed snapshot ({Lich::Common::Inventory}). Uses
+      # the {.held_id} rule (noun equal to the name's {DRC.get_noun} noun,
+      # ignoring case; each other word before any flavor text a word of the
+      # item's name; a leading "my " dropped; an ordinal or "other" first
+      # word never matches). Sends no game command and reads only the
+      # snapshot given, so the answer is as old as that snapshot: the caller
+      # must expect the id to name nothing any more, or a different item.
+      #
+      # @param name [String, Integer, nil] noun phrase, e.g. "pins" or
+      #   "sepia pins"; an Integer is an id, as in {.held_id}
+      # @param container [String, Integer, nil] the container's id, with or
+      #   without "#" (an Integer is an id); anything else gives nil
+      # @param snapshot [Lich::Common::Inventory::Snapshot, nil] the feed
+      #   snapshot to read; nil gives nil
+      # @return [String, nil] the id, without "#"; nil when the snapshot, the
+      #   container or a matching item is missing, when two different items
+      #   in it match, or when the container is locked (contents unknown)
+      #
+      # @example Some sepia pins 4101800 in the worn duffel bag 2391122
+      #   DRCI.stored_id('pins', '#2391122', snapshot: Lich::Common::Inventory.current) #=> "4101800"
+      def stored_id(name, container, snapshot:)
+        ids = stored_ids(name, container, snapshot: snapshot)
+        ids.size == 1 ? ids.first : nil
+      end
+
+      # The ids of every item directly in a container that a name means, read
+      # from an Inventory feed snapshot, by the same rule as {.stored_id} (the
+      # {.held_id} rule: the name's noun is {DRC.get_noun}'s, so "skinning
+      # knife with a leather-wrapped hilt" means a knife, never a hilt).
+      # For a caller that must tell "one match" from "several" itself, e.g.
+      # to drop an id it already holds while the snapshot shows the game a
+      # choice. Sends no game command; as old as the snapshot given.
+      #
+      # @param name [String, Integer, nil] noun phrase; an Integer is an id
+      # @param container [String, Integer, nil] the container's id, with or
+      #   without "#" (an Integer is an id); anything else gives []
+      # @param snapshot [Lich::Common::Inventory::Snapshot, nil] the feed
+      #   snapshot to read; nil gives []
+      # @return [Array<String>] the ids, without "#", in snapshot order; []
+      #   when the snapshot, the container or a matching item is missing, or
+      #   when the container is locked (contents unknown)
+      #
+      # @example Two pins in the worn duffel bag 2391122
+      #   DRCI.stored_ids('pins', 2391122, snapshot: Lich::Common::Inventory.current) #=> ["4101800", "4101802"]
+      #
+      # @example A small steel skinning knife 4101860 in the same bag
+      #   DRCI.stored_ids('skinning knife with a leather-wrapped hilt', 2391122, snapshot: Lich::Common::Inventory.current) #=> ["4101860"]
+      def stored_ids(name, container, snapshot:)
+        return [] if snapshot.nil? || name.nil?
+
+        container_id = container.to_s.strip.delete_prefix('#')
+        return [] unless container_id.match?(/\A\d+\z/)
+
+        bag = snapshot[container_id]
+        return [] unless bag
+
+        bag.contents(:in).select { |item| held_obj_matches?(item, name) }.filter_map { |item| held_obj_id(item) }.uniq
+      end
+
+      # Whether a name means an item, by the {.held_id} rule (noun equal to
+      # the name's {DRC.get_noun} noun, ignoring case; each other word before
+      # any flavor text a word of the item's name; a leading "my " dropped;
+      # an ordinal or "other" first word never matches; a lone "#<id>"
+      # matches that id only). For items
+      # that are no longer at hand, such as the ones {DRCC} remembers, so
+      # every caller asks the same question {.held_id} asks of the hands.
+      # Sends no game command.
+      #
+      # @param item [#id, #noun, #name] a GameObj, or anything with the same
+      #   readers
+      # @param name [String, Integer, nil] noun phrase, or "#<id>"; an
+      #   Integer is an id
+      # @return [Boolean]
+      #
+      # @example The shortened hand name of some sepia pins
+      #   DRCI.item_named?(GameObj.right_hand, 'pins')       #=> true
+      #   DRCI.item_named?(GameObj.right_hand, 'iron pins')  #=> false
+      #
+      # @example A held knife whose hand tag says "skinning knife"
+      #   DRCI.item_named?(GameObj.right_hand, 'skinning knife with a leather-wrapped hilt') #=> true
+      def item_named?(item, name)
+        !item.nil? && !name.nil? && held_obj_matches?(item, name)
+      end
+
+      # Whether a name means this held GameObj (see {.held_id} for the rule).
+      #
+      # The name's noun is {DRC.get_noun}'s (its flavor text such as "with a
+      # leather-wrapped hilt" stripped by {DRC.remove_flavor_text}, the
+      # player's +custom_flavor_text_patterns+ included), and the words that
+      # must be words of the item's name are the rest of that stripped
+      # phrase. A noun get_noun can't find, or one that is not a whole word
+      # of the stripped phrase, matches nothing.
+      #
+      # @param obj [GameObj] a hand object
+      # @param name [String, Integer] noun phrase, optionally "my ..." or
+      #   "#<id>"; an Integer is an id
+      # @return [Boolean]
+      # @api private
+      def held_obj_matches?(obj, name)
+        name = "##{name}" if name.is_a?(Integer)
+        phrase = name.to_s.strip.sub(/\Amy\s+/i, '')
+        words = phrase.downcase.split
+        return false if words.empty? || held_ref_ordinal?(words.first)
+
+        if (id = words.first[ITEM_ID_REF_PATTERN, 1]) && words.size == 1
+          return held_obj_id(obj) == id
+        end
+
+        noun = DRC.get_noun(phrase).to_s.downcase
+        return false if noun.empty? || !obj.noun.to_s.casecmp?(noun)
+
+        others = DRC.remove_flavor_text(phrase).downcase.split
+        noun_at = others.rindex(noun)
+        return false unless noun_at
+
+        others.delete_at(noun_at)
+        name_words = obj.name.to_s.downcase.split
+        others.all? { |word| name_words.include?(word) }
+      end
+
+      # The phrase half of how a name matches a worn or held item in
+      # {.wearing?} and {.exists?} (the item's noun is the other half, see
+      # {.carried_ids}): after a leading "my " and a leading article ("a",
+      # "an", "some") are dropped, the name's words must appear in the item's
+      # name in order, as whole words, ignoring case. A letter, digit, hyphen
+      # or apostrophe next to them means they are part of a longer word.
+      #
+      # It works on both kinds of name DR gives an item: the long name in the
+      # worn-items list ("some polished thin-edged zills with silvered esoteric
+      # filigree") and the short name on a hand tag ("sanowret crystal"). So
+      # "zills" and "thin-edged zills" match the zills, while "zill", "edged
+      # zills" and "polished zills" don't, and "bag" doesn't match "bagpipes".
+      #
+      # @param name [String] a noun phrase
+      # @return [Regexp, nil] nil for a name with no words
+      # @api private
+      def carried_name_pattern(name)
+        words = name.to_s.strip.sub(/\Amy\s+/i, '').sub(/\A(?:a|an|some)\s+/i, '').split
+        return nil if words.empty?
+
+        /(?<![\w'-])#{words.map { |word| Regexp.escape(word) }.join('\s+')}(?![\w'-])/i
+      end
+
+      # The distinct ids of the items a name means among the given GameObjs; a
+      # lone "#<id>" matches that id only. Otherwise an item matches when the
+      # name's words are in its name ({.carried_name_pattern}) and one of them
+      # is the item's own noun (its GameObj noun, as DR sends it), so words
+      # from a long name's description never match on their own: "red flower"
+      # is not the "silk cloak embroidered with a red flower" (noun cloak), and
+      # "lockpick" is not the "lockpick ring". An item with no noun never
+      # matches.
+      #
+      # @param items [Array<GameObj>, nil] e.g. {GameObj.inv}
+      # @param name [String] a noun phrase or "#<id>"
+      # @return [Array<String>]
+      # @api private
+      def carried_ids(items, name)
+        id = name.to_s.strip[ITEM_ID_REF_PATTERN, 1]
+        pattern = id ? nil : carried_name_pattern(name)
+        return [] if id.nil? && pattern.nil?
+
+        words = name.to_s.downcase.split
+        Array(items).filter_map do |obj|
+          obj_id = held_obj_id(obj)
+          next unless obj_id
+          next(obj_id == id ? obj_id : nil) if id
+
+          noun = obj.noun.to_s.downcase
+          obj_id if !noun.empty? && words.include?(noun) && obj.name.to_s.match?(pattern)
+        end.uniq
+      end
+
+      # Whether the worn list and the hands show as many items as a name asks
+      # for: one, or the ordinal's number for a name starting with one ("second
+      # pack" asks for two). A name starting with "other" asks for nothing here.
+      #
+      # @param item [Object] the name given to {.exists?}
+      # @return [Boolean]
+      # @api private
+      def carried_at_least?(item)
+        return false unless item.is_a?(String)
+
+        words = item.strip.sub(/\Amy\s+/i, '').split
+        return false if words.empty? || HELD_REF_ORDINAL_WORDS.include?(words.first.downcase)
+
+        needed = 1
+        if (ordinal = Array($ORDINALS).index(words.first.downcase))
+          needed = ordinal + 1
+          words.shift
+        end
+        return false if words.empty?
+
+        name = words.join(' ')
+        (carried_ids(GameObj.inv, name) + carried_ids([GameObj.right_hand, GameObj.left_hand], name)).uniq.size >= needed
+      end
+
+      # @param name [String]
+      # @return [Boolean] whether the name, after a leading "my ", starts with
+      #   an ordinal ("second") or "other"
+      # @api private
+      def ordinal_name?(name)
+        first = name.to_s.strip.sub(/\Amy\s+/i, '').split.first
+        !first.nil? && held_ref_ordinal?(first.downcase)
+      end
+
+      # @param word [String] the first word of a name, downcased
+      # @return [Boolean] whether it is an ordinal ("second") or "other"
+      # @api private
+      def held_ref_ordinal?(word)
+        HELD_REF_ORDINAL_WORDS.include?(word) || Array($ORDINALS).include?(word)
+      end
+
+      # @param obj [GameObj, nil] a hand or worn object
+      # @return [String, nil] its id as a String, or nil for an empty hand
+      # @api private
+      def held_obj_id(obj)
+        id = obj&.id
+        id.nil? || id.to_s.empty? ? nil : id.to_s
+      end
+
+      # @param except [String, Integer, Array, nil]
+      # @return [Array<String>] the ids as Strings, any leading "#" dropped
+      # @api private
+      def held_except(except)
+        Array(except).map { |id| id.to_s.delete_prefix('#') }.reject(&:empty?)
+      end
+
+      # @param skip [Array<String>] ids not to return
+      # @param name [String, nil] name the item must match, or nil for any
+      # @return [Array<String>] distinct held ids, right hand first, not in
+      #   skip and matching name
+      # @api private
+      def matching_held_ids(skip, name)
+        [GameObj.right_hand, GameObj.left_hand].filter_map do |obj|
+          id = held_obj_id(obj)
+          id if id && !skip.include?(id) && (name.nil? || held_obj_matches?(obj, name))
+        end.uniq
+      end
+
+      private_class_method :held_obj_matches?, :carried_name_pattern, :carried_ids, :carried_at_least?, :ordinal_name?, :held_ref_ordinal?, :held_obj_id, :held_except, :matching_held_ids
+
       # Checks if an item exists in a container by LOOKing at it.
       #
       # Unlike {.exists?} which uses TAP, this uses LOOK AT which can
@@ -1409,15 +2209,12 @@ module Lich
       # COUNT ITEMS
       #########################################
 
-      # Patterns extracting the count of remaining parts/uses from stackable items.
+      # Game replies indicating the number of parts/uses remaining in a stackable item.
       #
-      # Captures the count value in a named group (:count) from APPRAISE, COUNT,
-      # and similar inspection commands.
+      # Extracted via regex named captures (`:count`) to get the quantity. Used by
+      # {count_item_parts} to handle multi-stack counting.
       #
-      # @example Matches with count capture
-      #   "There are 45 leather left." => 45
-      #   "The item has 10 uses remaining." => 10
-      #   "You count out 32 pieces of material there." => 32
+      # @see count_item_parts
       COUNT_PART_PATTERNS = [
         /and see there (?:is|are) (?<count>.+) left\./,
         /There (?:is|are) (?:only )?(?<count>.+) parts? left/,
@@ -1583,14 +2380,12 @@ module Lich
           (!DRC.right_hand || stow_hand('right'))
       end
 
-      # Pattern matching when a braided item is too long to stow and must be disposed.
+      # Game reply indicating a braided item exceeds stowing constraints.
       #
-      # Captures the braid name in the :braid_name group. Used by {.stow_hand} to
-      # recover from braid overflow by disposing the item as trash.
+      # Extracted via regex named capture (`:braid_name`) to identify the item.
+      # When matched, the braid is disposed as trash rather than stowed.
       #
-      # @example Matches
-      #   "The braided leather cord is too long for your container."
-      #   "The braided hemp rope is too long to stow."
+      # @see stow_hand
       BRAID_TOO_LONG_PATTERN = /The braided (?<braid_name>.+) is too long/.freeze
 
       # Stows whatever is in the specified hand.
@@ -1698,12 +2493,14 @@ module Lich
 
       # Gets an item with "my " prefix on item and container names.
       #
-      # Wrapper for {.get_item_safe?} with identical behavior.
+      # Alias for {.get_item_safe?} for backwards compatibility.
       #
       # @param item [String] item noun to get
       # @param container [String, nil] container noun, or nil for default
       # @return [Boolean] true if item was retrieved successfully
       # @api private
+      #
+      # @see .get_item_safe?
       def get_item_safe(item, container = nil)
         get_item_safe?(item, container)
       end
@@ -1881,8 +2678,8 @@ module Lich
       # @return [Boolean] true if item was worn successfully
       # @api private
       def wear_item_unsafe?(item)
-        case DRC.bput("wear #{item}", WEAR_ITEM_SUCCESS_PATTERNS, WEAR_ITEM_FAILURE_PATTERNS)
-        when *WEAR_ITEM_SUCCESS_PATTERNS
+        case item_bput("wear #{item}", WEAR_ITEM_SUCCESS_PATTERNS, WEAR_ITEM_FAILURE_PATTERNS)
+        when *WEAR_ITEM_SUCCESS_PATTERNS, PlayerSuccess
           return true
         else
           return false
@@ -1923,8 +2720,8 @@ module Lich
       # @return [Boolean] true if item was removed successfully
       # @api private
       def remove_item_unsafe?(item)
-        case DRC.bput("remove #{item}", REMOVE_ITEM_SUCCESS_PATTERNS, REMOVE_ITEM_FAILURE_PATTERNS)
-        when *REMOVE_ITEM_SUCCESS_PATTERNS
+        case item_bput("remove #{item}", REMOVE_ITEM_SUCCESS_PATTERNS, REMOVE_ITEM_FAILURE_PATTERNS)
+        when *REMOVE_ITEM_SUCCESS_PATTERNS, PlayerSuccess
           return true
         else
           return false
@@ -2274,6 +3071,99 @@ module Lich
         end
       end
 
+      # Puts away a held item and reports what happened, where
+      # {.put_away_item_unsafe?} only says whether it worked.
+      #
+      # Sends the command {.put_away_item_unsafe?} sends for the same
+      # arguments: "put <item> <preposition> <container>", or "stow <item>"
+      # without a container. Names are sent as given, with no "my " added, so
+      # "bin" is a bin in the room; pass "#<id>", {.worn_ref}, or
+      # {.item_ref} for an item of yours. A closed container is opened and the
+      # put tried again, and a retry reply sends it again, as there, each
+      # using up one of +retries+.
+      #
+      # +:put+ is exactly when {.put_away_item_unsafe?} would return true, with
+      # one addition: a "#<id>" item that was in hand when the command went
+      # out and is in neither hand when no reply came (the {.dispose_trash}
+      # rule: the reply was lost, the item is gone).
+      #
+      # @param item [String, Integer] item to put away, e.g. "#41234567" or
+      #   "my leather"; surrounding whitespace is dropped. An Integer is an
+      #   id, sent as "#<id>". A String is sent as written, so a digits-only
+      #   String such as {.held_id}'s result is a name to the game, not an
+      #   id: pass "##{DRCI.held_id('leather')}" (or the id as an Integer).
+      # @param container [String, Integer, nil] container, e.g. "#758550",
+      #   "my bucket" or "bin"; surrounding whitespace is dropped. An Integer
+      #   is an id; nil stows
+      # @param preposition [String] "in", "on", "under", etc.
+      # @param retries [Integer] attempts left; at 0 or below nothing is sent
+      # @return [Symbol]
+      #   +:put+ a {PUT_AWAY_ITEM_SUCCESS_PATTERNS} reply, or the lost-reply
+      #   case above;
+      #   +:not_holding+ a {PUT_AWAY_ITEM_NOT_HOLDING_PATTERNS} reply;
+      #   +:missing+ a {PUT_AWAY_ITEM_MISSING_PATTERNS} reply, or no item
+      #   given (nothing sent);
+      #   +:no_room+ a {PUT_AWAY_ITEM_NO_ROOM_PATTERNS} reply;
+      #   +:closed+ the container is closed and could not be opened (or there
+      #   is no container to open);
+      #   +:refused+ any other {PUT_AWAY_ITEM_FAILURE_PATTERNS} reply, or
+      #   retries used up;
+      #   +:timeout+ no reply matched, unless the lost-reply case applies
+      #   (the item is still held, was not held, or is not a "#<id>")
+      #
+      # @example "my leather" named the worn "sinuous leathers", not the held leather
+      #   DRCI.put_away_item_result('my leather', '#758550') #=> :not_holding
+      #
+      # @example By id, into a room bin
+      #   DRCI.put_away_item_result('#2222485', 'bin') #=> :put
+      #
+      # @see .put_away_item_unsafe?
+      def put_away_item_result(item, container = nil, preposition: 'in', retries: 3)
+        item = item.is_a?(Integer) ? "##{item}" : item.to_s.strip
+        container = container.is_a?(Integer) ? "##{container}" : container&.to_s&.strip
+        return :missing if item.empty?
+
+        if retries <= 0
+          Lich::Messaging.msg("bold", "DRCI: put_away_item_result exceeded max retries")
+          return :refused
+        end
+
+        command = container ? "put #{item} #{preposition} #{container}" : "stow #{item}"
+        id = item.to_s[ITEM_ID_REF_PATTERN, 1]
+        held_before = id && id_in_hand?(id, 'either')
+        # The same patterns as put_away_item_unsafe?, so the same line ends the
+        # wait. The failure groupings go before the rest of the failures
+        # because bput returns only the part of the line its first matching
+        # pattern matched: "You just can't get the brazier to fit in the
+        # satchel, no matter how you arrange it." must come back as "no
+        # matter how you arrange it", not "You just can't get".
+        case DRC.bput(command, CONTAINER_IS_CLOSED_PATTERNS, PUT_AWAY_ITEM_SUCCESS_PATTERNS,
+                      PUT_AWAY_ITEM_NOT_HOLDING_PATTERNS, PUT_AWAY_ITEM_MISSING_PATTERNS, PUT_AWAY_ITEM_NO_ROOM_PATTERNS,
+                      PUT_AWAY_ITEM_FAILURE_PATTERNS, PUT_AWAY_ITEM_RETRY_PATTERNS)
+        when *CONTAINER_IS_CLOSED_PATTERNS
+          return :closed unless container && open_container?(container)
+
+          put_away_item_result(item, container, preposition: preposition, retries: retries - 1)
+        when *PUT_AWAY_ITEM_RETRY_PATTERNS
+          put_away_item_result(item, container, preposition: preposition, retries: retries - 1)
+        when *PUT_AWAY_ITEM_SUCCESS_PATTERNS
+          :put
+        when *PUT_AWAY_ITEM_NOT_HOLDING_PATTERNS
+          :not_holding
+        when *PUT_AWAY_ITEM_MISSING_PATTERNS
+          :missing
+        when *PUT_AWAY_ITEM_NO_ROOM_PATTERNS
+          :no_room
+        when *PUT_AWAY_ITEM_FAILURE_PATTERNS
+          :refused
+        else
+          return :timeout unless held_before && !id_in_hand?(id, 'either')
+
+          Lich::Messaging.msg("bold", "DRCI: No reply to '#{command}', but '#{item}' has left your hands; treating it as put away.")
+          :put
+        end
+      end
+
       #########################################
       # OPEN/CLOSE CONTAINERS
       #########################################
@@ -2361,14 +3251,15 @@ module Lich
         end
       end
 
-      # Pattern matching successful item acceptance from another player via ACCEPT.
+      # Game reply pattern when accepting an item offer from another player.
       #
-      # Captures the offering player's name in the :name group.
+      # Extracted via regex named capture (`:name`) to get the offerer's name.
+      # Used by {accept_item?} to confirm successful item acceptance.
       #
       # @example Matches
-      #   "You accept Tharos's offer and are now holding a steel sword."
+      #   "You accept Siroldar's offer and are now holding some leather."
       #
-      # @see .accept_item?
+      # @see accept_item?
       ACCEPT_SUCCESS_PATTERN = /You accept (?<name>\w+)'s offer and are now holding/.freeze
 
       # Accepts a pending item offer from another player.

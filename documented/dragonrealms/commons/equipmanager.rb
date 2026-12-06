@@ -1,15 +1,14 @@
 # frozen_string_literal: true
 
-# Namespace for the Lich 5 scripting engine and its subsystems.
+# Namespace for the Lich game scripting engine.
 #
-# Lich 5 is a Ruby scripting engine for the text-based games GemStone IV
-# and DragonRealms. This module houses all Lich code including game-specific
-# modules like {Lich::DragonRealms}.
+# Contains modules and classes that provide scripting capabilities for text-based
+# games, primarily GemStone IV and DragonRealms.
 module Lich
-  # Namespace for DragonRealms-specific scripting utilities.
+  # Namespace for DragonRealms-specific scripting functionality.
   #
-  # Contains game mechanics, item management, combat helpers, and other
-  # functionality tailored to the DragonRealms game server.
+  # Contains classes and utilities tailored to the mechanics and gameplay
+  # of the DragonRealms game.
   module DragonRealms
     # Manages character equipment sets and gear swapping.
     #
@@ -359,7 +358,7 @@ module Lich
           return false
         end
 
-        result = DRC.bput("remove my #{item.short_name}", *DRCI::REMOVE_ITEM_SUCCESS_PATTERNS, *DRCI::REMOVE_ITEM_FAILURE_PATTERNS, "then constricts tighter around your")
+        result = DRCI.item_bput("remove my #{item.short_name}", *DRCI::REMOVE_ITEM_SUCCESS_PATTERNS, *DRCI::REMOVE_ITEM_FAILURE_PATTERNS, "then constricts tighter around your")
         waitrt?
         case result
         when /then constricts tighter around your/
@@ -398,7 +397,7 @@ module Lich
               Lich::Messaging.msg("bold", "EquipmentManager: Unable to restore hand order after removing #{item.short_name}")
             end
           end
-        when *DRCI::REMOVE_ITEM_SUCCESS_PATTERNS
+        when *DRCI::REMOVE_ITEM_SUCCESS_PATTERNS, DRCI::PlayerSuccess
           # If removing item transforms it (e.g. exoskeletal armor => orb) then continue with the transformed item.
           if item.transforms_to && DRCI.in_hands?(item.transforms_to)
             transform_desc = item.transforms_to
@@ -739,7 +738,7 @@ module Lich
         data = verb_data(item)[type]
         snapshot = [DRC.left_hand, DRC.right_hand]
         waitrt?
-        response = DRC.bput("#{data[:verb]} my #{item.short_name}", *data[:matches])
+        response = DRCI.item_bput("#{data[:verb]} my #{item.short_name}", *data[:matches])
         waitrt?
 
         # Handle empty/nil response (bput timeout) as failure
@@ -1159,7 +1158,7 @@ module Lich
           return false
         end
 
-        result = DRC.bput(action, *accept_strings, *failure_patterns, *STOW_RECOVERY_PATTERNS)
+        result = DRCI.item_bput(action, *accept_strings, *failure_patterns, *STOW_RECOVERY_PATTERNS)
         if result.nil? || result.empty?
           Lich::Messaging.msg("bold", "EquipmentManager: stow_helper got no response for '#{action}'")
           return false

@@ -3,25 +3,26 @@
 require_relative 'pattern_gate'
 require_relative 'supplements'
 
-# Root namespace for the Lich scripting engine.
+# Namespace for the Lich 5 scripting engine.
 #
-# This module contains all functionality for running scripts in GemStone IV and
-# DragonRealms text-based games.
+# Lich 5 is a Ruby scripting framework for text-based games, primarily
+# GemStone IV and DragonRealms. This module contains all public scripting
+# APIs and internal combat/game definitions.
 module Lich
-  # Namespace for GemStone IV integration and combat parsing.
+  # Namespace for GemStone IV-specific code.
   #
-  # Contains utilities for analyzing combat events, game objects, and spell
-  # mechanics specific to GemStone IV.
+  # Contains game definitions, combat mechanics, spell patterns, and item
+  # data specific to GemStone IV.
   module Gemstone
-    # Namespace for combat event parsing and classification.
+    # Namespace for combat resolution parsing.
     #
-    # Defines and parses outcome lines, resolution rolls, and other combat-related
-    # game text to extract structured combat data from the raw feed.
+    # Provides pattern matching and parsing for attack outcomes, roll results,
+    # and other combat-related game text.
     module Combat
-      # Namespace for combat line definitions and parsing logic.
+      # Namespace for combat pattern definitions and parsers.
       #
-      # Contains pattern definitions and parsers for attack outcomes and combat
-      # resolutions, using first-match-wins strategy with pattern-gate optimization.
+      # Contains outcome classifiers, resolution roll parsers, and pattern
+      # registries used to interpret combat lines from the game server.
       module Definitions
         # Classifies attack-outcome lines - the line that says how a swing,
         # bolt, or maneuver resolved (miss, hit, evade, block, parry, warded,
@@ -61,6 +62,8 @@ module Lich
               /The spray of arrows leaves (?<target>.+?) unscathed and undeterred./,
               # 610 tangleweed: "vine" (tangle) or "briar" (Ojandhaart form)
               /The .+? (?:vine|briar)#{MK_POST} (?:lashes out at|grabs at) (?<target>.+?),? (?:but is unable to grasp|unable to find a purchase)/,
+              # 914 Sandstorm's miss, the same line as its round (linked or not)
+              /The sandstorm whips around (?<target>.+?), but finds no purchase./,
               /Your strike misses its mark./,
               /(?<attacker>.+?) whacks your legs to no effect./,
               /You whack (?<target>.+?'s)#{MK_POST} legs futilely./,

@@ -4,37 +4,37 @@
 # This module provides the core pathfinding, file I/O, and room management
 # functionality that is identical across games.
 
-# Namespace for the Lich 5 scripting engine used in GemStone IV and DragonRealms.
+# Namespace for Lich 5, the scripting engine for text-based games GemStone IV
+# and DragonRealms.
 module Lich
-  # Namespace for map functionality shared between GemStone and DragonRealms implementations.
+  # Shared functionality and utilities common across all game implementations
+  # within Lich.
   module Common
     CORE_MAP_OVERRIDES = true
 
     # MinHeap for efficient Dijkstra priority queue
     # Extracted to be shared across all game implementations
     class MinHeap
-      # Creates an empty min-heap for use in Dijkstra's algorithm priority queue.
+      # Initialize an empty min-heap for use as a priority queue.
+      #
+      # @return [void]
       def initialize
         @heap = []
       end
 
-      # Adds an element to the heap with the given priority.
+      # Add an element to the heap with the given priority, maintaining heap order.
       #
-      # Maintains the min-heap property by bubbling the element up the tree.
-      #
-      # @param priority [Numeric] the priority value; lower values are dequeued first
-      # @param value [Integer] typically a room id
-      # @return [void]
+      # @param priority [Numeric] the priority (lower values are higher priority)
+      # @param value [Object] the value to store
+      # @return [Object] the value argument
       def push(priority, value)
         @heap << [priority, value]
         bubble_up(@heap.size - 1)
       end
 
-      # Removes and returns the element with the minimum priority.
+      # Remove and return the element with the lowest priority.
       #
-      # Restores the min-heap property by bubbling the new root down the tree.
-      #
-      # @return [Array<(Numeric, Integer)>, nil] a [priority, value] pair, or nil when the heap is empty
+      # @return [Array, nil] a [priority, value] pair, or nil if the heap is empty
       def pop
         return nil if @heap.empty?
 
@@ -44,7 +44,7 @@ module Lich
         min
       end
 
-      # Checks whether the heap contains any elements.
+      # Check whether the heap contains any elements.
       #
       # @return [Boolean] true if the heap is empty
       def empty?
@@ -158,9 +158,11 @@ module Lich
     # Base module containing shared map functionality
     # Include this in game-specific Map classes
     module MapBase
-      # Hook invoked when MapBase is included in a class; sets up class methods, instance methods, and tag cache ownership.
+      # Hook called when MapBase is included in a class. Extends the class with
+      # ClassMethods, includes InstanceMethods, and marks it as the owner of the
+      # shared tag cache.
       #
-      # @param base [Class] the class that includes MapBase
+      # @param base [Class] the class that included this module
       # @return [void]
       # @api private
       def self.included(base)
@@ -1050,6 +1052,25 @@ module Lich
         # and an unreached room still yields nil. #size and #length now count the
         # rooms actually reached rather than the highest id plus one, and
         # iteration yields pairs rather than slots.
+        #
+        # With static_only: true, edges are skipped unless wayto is a plain
+        # String and timeto is a finite, nonnegative real Numeric; StringProc
+        # weights are skipped before evaluation. No preference weights or map
+        # entries change, and the return shape is the same. Static routing can
+        # find a longer route, or none, when dynamic edges are needed. It does
+        # not execute movement, validate what a String command means, prove a
+        # destination safe, or guarantee map data is unchanged after planning:
+        # callers validate commands and room transitions and enforce their own
+        # execution budget. It is not a sandbox for arbitrary Ruby objects or
+        # map extensions.
+        #
+        # Map.dijkstra passes only the positional destination unless
+        # static_only: true is given, so positional-only overrides of this
+        # method keep working. An override must accept and honor static_only:
+        # to support static routing; one that does not raises ArgumentError
+        # when a caller opts in. The dijkstra_hashes aliases accept the same
+        # keyword.
+        #
         # @param destination [Integer, Array, nil] Target room(s) or nil for full graph
         # @param static_only [Boolean] use only plain String wayto edges with
         #   finite, nonnegative real Numeric weights; never evaluate StringProc
@@ -1205,60 +1226,56 @@ module Lich
           @description
         end
 
-        # Returns the name of the map image associated with this room.
+        # Deprecated alias for the room's map image name.
         #
-        # Deprecated: use the @image field directly.
+        # Use {#image} instead.
         #
         # @return [String, nil] the image name, or nil if not set
-        # @deprecated Use @image instead
+        # @deprecated Use {#image} instead
         def map_name
           @image
         end
 
-        # Returns the x-coordinate (horizontal center) of this room on its map image.
+        # Deprecated accessor for the room's map X coordinate.
         #
-        # Calculated as the midpoint between the left and right edges of the room's bounding box.
-        # Deprecated: use @image_coords directly.
+        # Returns the midpoint of the room's image_coords bounding box.
         #
-        # @return [Integer, nil] the center x-coordinate, or nil if @image_coords is not set
-        # @deprecated Use @image_coords instead
+        # @return [Integer, nil] the center X coordinate, or nil if image_coords is not set
+        # @deprecated Use {#image_coords} and calculate the midpoint directly
         def map_x
           return nil if @image_coords.nil?
 
           ((image_coords[0] + image_coords[2]) / 2.0).round
         end
 
-        # Returns the y-coordinate (vertical center) of this room on its map image.
+        # Deprecated accessor for the room's map Y coordinate.
         #
-        # Calculated as the midpoint between the top and bottom edges of the room's bounding box.
-        # Deprecated: use @image_coords directly.
+        # Returns the midpoint of the room's image_coords bounding box.
         #
-        # @return [Integer, nil] the center y-coordinate, or nil if @image_coords is not set
-        # @deprecated Use @image_coords instead
+        # @return [Integer, nil] the center Y coordinate, or nil if image_coords is not set
+        # @deprecated Use {#image_coords} and calculate the midpoint directly
         def map_y
           return nil if @image_coords.nil?
 
           ((image_coords[1] + image_coords[3]) / 2.0).round
         end
 
-        # Returns the width of this room's bounding box on the map image.
+        # Deprecated accessor for the room's map width.
         #
-        # Calculated as the difference between right and left edges.
-        # Deprecated: use @image_coords directly.
+        # Returns the width of the room's image_coords bounding box.
         #
-        # @return [Integer, nil] the room width in pixels, or nil if @image_coords is not set
-        # @deprecated Use @image_coords instead
+        # @return [Integer, nil] the width in coordinate units, or nil if image_coords is not set
+        # @deprecated Use {#image_coords} and calculate the width directly
         def map_roomsize
           return nil if @image_coords.nil?
 
           image_coords[2] - image_coords[0]
         end
 
-        # Returns geographic/zone data for this room.
+        # Deprecated placeholder for geographic/coordinate data.
         #
-        # This method is a placeholder for game-specific geographic information and always returns nil in the base implementation. Subclasses may override to provide game-specific geographic data.
-        #
-        # @return [nil]
+        # @return [nil] always returns nil
+        # @deprecated No replacement; use {#image_coords} for map location data
         def geo
           nil
         end

@@ -9,16 +9,16 @@
 
 # Namespace for the Lich scripting engine.
 module Lich
-  # Namespace for utility functions.
+  # Namespace for utility code.
   module Util
-    # Namespace for update system utilities.
+    # Namespace for the update system.
     module Update
-      # Atomic file writing utilities for safe, transactional updates.
+      # Atomic file writing utilities for safe, non-destructive updates.
       #
-      # Provides the write-temp-then-rename pattern and SHA map building for
-      # detecting file changes. Methods in this module are called from the update
-      # system and from script initialization; script authors do not use this
-      # module directly.
+      # Provides write-temp-then-rename semantics and SHA map building for detecting
+      # file changes. The safe_write method ensures that target files are never left
+      # in an intermediate state, and handles cleanup of stale staging files and
+      # case-sensitivity issues on case-insensitive file systems.
       module FileWriter
         # A staging file is only left behind when its writer was hard-killed:
         # SIGKILL, power loss, or a Process.exit! (which skips ensure blocks),
@@ -190,6 +190,15 @@ module Lich
         end
         private_class_method :delete_quietly
 
+        # The SHA git gives +content+ as a blob, which is what a GitHub file
+        # list reports for each file.
+        #
+        # @param content [String] file content
+        # @return [String] 40-character hex SHA1
+        def self.blob_sha(content)
+          Digest::SHA1.hexdigest("blob #{content.bytesize}\0#{content.b}")
+        end
+
         # Builds filename => git-SHA map for files in directory.
         #
         # @param dir [String] directory path
@@ -197,8 +206,7 @@ module Lich
         # @return [Hash<String, String>] filename => SHA1 hash
         def self.build_local_sha_map(dir, pattern = '*.lic')
           Dir[File.join(dir, pattern)].each_with_object({}) do |path, map|
-            body = File.binread(path)
-            map[File.basename(path)] = Digest::SHA1.hexdigest("blob #{body.size}\0#{body}")
+            map[File.basename(path)] = blob_sha(File.binread(path))
           end
         end
       end

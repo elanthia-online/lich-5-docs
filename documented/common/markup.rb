@@ -3,7 +3,9 @@
 require File.join(LIB_DIR, 'common', 'xml_entities.rb')
 require File.join(LIB_DIR, 'common', 'room_block.rb')
 
+# Namespace for the Lich 5 scripting engine and its supporting libraries.
 module Lich
+  # Namespace for common utilities shared across the Lich 5 scripting engine.
   module Common
     # Frontend markup translation for the server stream.
     #
@@ -30,44 +32,58 @@ module Lich
     # state -- games.rb clears $strip_xml_multiline directly on reconnect
     # (see games.rb:435), and that remains a supported reach-in.
     module Markup
+      # Thread-local key under which the game thread holds the text lines
+      # (strip_xml type "main", split on CRLF, empties dropped) of the server
+      # string whose downstream hooks are running: the lines the scripts'
+      # text buffers received for it. Set by Game#process_server_string; an
+      # empty Array for a string that produced no text.
+      DOWNSTREAM_TEXT_KEY = :lich_downstream_text
+
       # Streams whose content is presented elsewhere in the frontend (the
       # spell window, the inventory pane) and so must not be echoed inline.
       SUPPRESSED_STREAMS = /<pushStream id=["'](?:spellfront|inv|bounty|society|reserve|speech|talk)["'][^>]*\/>.*?<popStream[^>]*>/m.freeze
-      # Regexp matching a Spells stream block from the server XML feed.
+      # Regexp pattern matching the Spells stream element from the server.
       #
-      # @return [Regexp] a pattern that captures the opening <stream id="Spells"> tag,
-      #   all content between, and the closing </stream> tag
+      # Matches a complete <stream id="Spells">...</stream> block containing spell data.
+      #
       # @example
-      #   "<stream id=\"Spells\"><spell><name>Magic Missile</name></spell></stream>".match?(SPELLS_STREAM) #=> true
-      # @see DATA_ELEMENTS
+      #   line = "<stream id=\"Spells\"><spell>...</spell></stream>"
+      #   line.match?(SPELLS_STREAM) #=> true
+      # @see SUPPRESSED_STREAMS
       # @see strip_xml
       SPELLS_STREAM      = /<stream id="Spells">.*?<\/stream>/m.freeze
       # Paired elements carrying data for the status bars, not prose.
       DATA_ELEMENTS      = /<(compDef|inv|component|right|left|spell|prompt)[^>]*>.*?<\/\1>/m.freeze
-      # Regexp matching any XML or HTML tag.
+      # Regexp pattern matching any XML-style tag.
       #
-      # @return [Regexp] a pattern that captures an opening or closing tag with any
-      #   attributes and content
+      # Matches any opening or closing tag, including self-closing tags:
+      # <tag>, </tag>, <tag attr="value"/>, etc.
+      #
       # @example
-      #   "<pushBold/>".match?(ANY_TAG) #=> true
-      #   "</style>".match?(ANY_TAG) #=> true
-      # @see LINK_TAG
-      # @see GAME_LINK
+      #   "Some <b>text</b> here".gsub(ANY_TAG, "") #=> "Some text here"
+      # @see strip_simple
       ANY_TAG            = /<[^>]+>/.freeze
       # An <a> start tag or end tag, and the start tag of a game object link.
       LINK_TAG           = %r{<a(?:\s[^>]*)?>|</a>}.freeze
-      # Regexp matching the opening tag of a game object link.
+      # Regexp pattern matching a game object link (anchor tag with exist attribute).
       #
-      # Matches <a> tags with an exist attribute, which are links to in-game objects.
-      # Script-injected <a href> tags without exist are not matched.
+      # Identifies <a> elements that are game-generated object links by the presence
+      # of an exist attribute, distinguishing them from script-generated links like
+      # <a href>.
       #
-      # @return [Regexp] a pattern that captures <a tags with at least one space and
-      #   an exist attribute
       # @example
-      #   "<a exist=\"1\" noun=\"moradu\">jeol moradu</a>".match?(GAME_LINK) #=> true
-      #   "<a href=\"http://example.com\">link</a>".match?(GAME_LINK) #=> nil
+      #   tag = '<a exist="-10700003" noun="Corwin">Corwin</a>'
+      #   tag.match?(GAME_LINK) #=> true
+      #   tag = '<a href="https://example.com">link</a>'
+      #   tag.match?(GAME_LINK) #=> false
+      # @see LINK_TAG
       # @see strip_game_links
       GAME_LINK          = /<a\s[^>]*\bexist=/.freeze
+      # A bare LF straight after a stream or output state tag. The game ends
+      # its lines with CRLF; a quiet DownstreamHook forwards the state tags of
+      # a line it hides as "<tag/>\n" (Lich::Util.preserve_quiet_state_tags),
+      # and that LF is framing, not text the Wizard should print.
+      QUIET_TAG_LF       = %r{(<(?:pushStream|popStream|output)\b[^>]*/>)\n}.freeze
       DOUBLE_PUSH_BOLD   = '<pushBold/><pushBold/>'
       DOUBLE_POP_BOLD    = '<popBold/><popBold/>'
       # A single bold pair around nothing but an optional article and one
@@ -110,6 +126,7 @@ module Lich
             return nil if line.nil?
           end
 
+          line = line.gsub(QUIET_TAG_LF, '\\1')
           line = translate_launch_url(line)
           line = translate_speech(line)
           line = translate_thoughts(line)
@@ -288,14 +305,28 @@ module Lich
           strip_simple(line)
         end
 
-        # Accumulate until both pushStream and style elements balance.
-        # Returns nil while still buffering.
+        # Accumulate until both pushStream and style elements balance, so an
+        # element split across reads is converted whole.
+        #
+        # A prompt is the recovery boundary for unmatched tags: a line holding
+        # a <prompt> is released even while unbalanced. The tags can stay
+        # unmatched for good -- a quiet DownstreamHook can drop a closer, and
+        # the server itself sometimes sends an extra pushStream (a captured
+        # room update carries two room pushes and one pop before its prompt).
+        # Without a release point every later line arrives balanced, the
+        # deficit never closes, nothing more reaches the frontend, and the
+        # buffer grows without limit.
+        #
+        # @param line [String] the next server line
+        # @return [String, nil] the held text plus this line, or nil while
+        #   waiting for a closing tag or a prompt
+        # @api private
         def buffer_sf_multiline(line)
           if $sftowiz_multiline
             $sftowiz_multiline += line
             line = $sftowiz_multiline
           end
-          if unbalanced_stream?(line) || unbalanced_style?(line)
+          if (unbalanced_stream?(line) || unbalanced_style?(line)) && !line.include?('<prompt')
             $sftowiz_multiline = line
             return nil
           end
@@ -342,18 +373,15 @@ module Lich
           line
         end
 
-        # Regexp matching a Voln pushStream containing a character name and a quoted message.
+        # Regexp pattern matching a Voln symbol server message.
         #
-        # Captures the character name (capitalized word, optionally wrapped in a game link)
-        # and the quoted text following. Used by translate_voln to rewrite Voln broadcasts
-        # in GSL escape format for old Wizard frontends.
+        # Captures the character name (group 1) and the quoted thought text (group 2)
+        # from a pushStream message formatted as "[Voln - NAME] \"message\"".
         #
-        # @return [Regexp] a pattern with two captures: $1 is the character name, $2 is
-        #   the quoted message text
         # @example
-        #   msg = '<pushStream id="voln" type="echo">[Voln - Vael] "Words of wisdom"</popStream>'
-        #   msg.match?(VOLN) #=> true
-        #   msg.match(VOLN).captures #=> ["Vael", "\"Words of wisdom\""]
+        #   line = '<pushStream id="voln">[Voln - Kerenhapuch] "some thought"</popStream>'
+        #   line.match(VOLN)[1] #=> "Kerenhapuch"
+        #   line.match(VOLN)[2] #=> '"some thought"'
         # @see translate_voln
         VOLN = /<pushStream id="voln"[^>]*>\[Voln \- (?:<a[^>]*>)?([A-Z][a-z]+)(?:<\/a>)?\]\s*(".*")[\r\n]*<popStream\/>/m.freeze
 

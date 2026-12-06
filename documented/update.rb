@@ -14,7 +14,6 @@ require 'digest'
 require 'json'
 require 'net/http'
 require 'open-uri'
-require 'rubygems/package'
 require 'zlib'
 
 require_relative 'common/update/file_writer'
@@ -22,15 +21,39 @@ require_relative 'common/update/status_reporter'
 require_relative 'common/update/github_client'
 require_relative 'common/update/channel_resolver'
 require_relative 'common/update/snapshot_manager'
+require_relative 'common/update/tarball'
 require_relative 'common/update/tracked_scripts'
 require_relative 'common/update/custom_repos'
+require_relative 'common/update/gem_packages'
+require_relative 'common/update/script_floor'
+require_relative 'common/update/held_scripts'
 require_relative 'common/update/script_sync'
 require_relative 'common/update/file_updater'
+require_relative 'common/update/webui_preflight'
 require_relative 'common/update/release_installer'
 require_relative 'common/update/branch_installer'
 
+# Root namespace for the Lich5 scripting engine and its subsystems.
 module Lich
+  # Namespace for Lich5 utility modules.
   module Util
+    # Composition root and public API for the Lich5 update system.
+    #
+    # Provides high-level commands for updating Lich5 core, managing snapshots, syncing script
+    # repositories, tracking individual scripts, and managing third-party repositories and gem
+    # packages. Routes commands to appropriate internal handler classes and manages lazy
+    # initialization of shared dependencies.
+    #
+    # Supports both release-based updates and branch-based development workflows.
+    #
+    # @example Announce available updates
+    #   Lich::Util::Update.request('--announce')
+    # @example Update to a specific GitHub branch
+    #   Lich::Util::Update.request('--branch=feature-branch')
+    # @example Sync all script repositories
+    #   Lich::Util::Update.request('--sync')
+    # @example Create a snapshot before updating
+    #   Lich::Util::Update.request('--snapshot')
     module Update
       # Update channel constants
       STABLE_REF = 'main'
@@ -61,9 +84,11 @@ module Lich
           script_prefix: 'scripts',
           check_lich_requirement: true,
           game_filter: nil,
+          # logxml.lic left the repo when log.lic gained --xml (scripts 2026-11);
+          # a default no longer in the repo shows as "not in repo" on every sync.
           default_tracked: %w[
             alias.lic autostart.lic go2.lic jinx.lic log.lic
-            logxml.lic map.lic repository.lic vars.lic version.lic
+            map.lic repository.lic vars.lic version.lic
           ].freeze,
           subdirs: {}
         }.freeze,
@@ -103,7 +128,9 @@ module Lich
         case type
         when /^(?:--announce|-a)\b/
           release_installer.announce
-        when /^--branch=(.+)$/
+        # (.*), not (.+): an empty --branch= reaches the installer's usage text
+        # instead of being reported as an unknown option.
+        when /^--branch=(.*)$/
           branch_installer.download_branch_update($1)
         when /^--(?:beta|test)\s+(?:--)?confirm\s*$/
           release_installer.confirm_betatest
@@ -113,7 +140,12 @@ module Lich
           help
         when /^--status\b/
           show_status
-        when /^(?:--update|-u)\b/
+        # Before --update. That route is anchored to a space or the end, so
+        # a malformed --update-gem (no '=', a space, --update-gems) is
+        # reported as unknown instead of starting a Lich update.
+        when /^--update-gem=(\S+)$/
+          gem_packages_manager.update_gem($1)
+        when /^(?:--update|-u)(?:\s|$)/
           release_installer.download_release_update
         when /^--refresh\b/
           respond
@@ -126,11 +158,17 @@ module Lich
           custom_repos_manager.remove_custom_repo($1)
         when /^--custom-repos$/
           custom_repos_manager.list_custom_repos
+        when /^--add-gem=(\S+)$/
+          gem_packages_manager.add_gem($1)
+        when /^--remove-gem=(\S+)$/
+          gem_packages_manager.remove_gem($1)
+        when /^--gems$/
+          gem_packages_manager.list_gems
         when /^--sync(?:=(\S+))?$/
           if $1
             script_sync.sync_repo($1)
           else
-            script_sync.sync_all_repos
+            sync_all_repos
           end
         when /^--track=(\S+):(\S+)$/
           tracked_scripts_manager.track_script($1, $2)
@@ -162,7 +200,9 @@ module Lich
       #
       # @return [void]
       def self.sync_all_repos
-        script_sync.sync_all_repos
+        return if script_sync.sync_all_repos == :github_unavailable
+
+        gem_packages_manager.sync_all
       end
 
       # Updates core data files and scripts to specified version.
@@ -177,10 +217,11 @@ module Lich
       # Help and status display
       # ---------------------------------------------------------------
 
-      # Displays the help text for all lich5-update commands.
+      # Displays the comprehensive help text for all update system commands.
       #
-      # Prints a comprehensive guide covering core updates, snapshot/revert,
-      # script repository sync, custom repos, beta testing, and individual file updates.
+      # Lists all available commands organized by category: core updates, script repository
+      # management, custom repositories, gem packages, beta testing, and individual file updates.
+      # Outputs via the global `respond` function.
       #
       # @return [void]
       # @api private
@@ -189,10 +230,10 @@ module Lich
     --help                   Display this message
     --announce               Get summary of changes for next version
     --update                 Update all changes for next version
-    --branch=<name>          Update to a specific GitHub branch
+    --branch=<name>          Update to a specific GitHub branch (also owner:name, owner/repo:name)
     --status                 Show current version and branch tracking info
     --snapshot               Grab current snapshot of Lich5 ecosystem and put in backup
-    --revert                 Roll the Lich5 ecosystem back to the most recent snapshot
+    --revert                 Roll the Lich5 ecosystem back to the last installed stable release
 
   [Script repository sync]
     #{$clean_lich_char}lich5-update --sync                              Sync all repos for current game
@@ -211,6 +252,15 @@ module Lich
     #{$clean_lich_char}lich5-update --track=owner/repo:script.lic       Track a script from custom repo
     #{$clean_lich_char}lich5-update --sync=owner/repo                   Sync a custom repo
     Custom scripts install to #{$clean_lich_char}scripts/custom/<owner-repo>/ (name collisions rejected)
+    Only .lic files at the top level of a custom repo can be tracked
+
+  [Scripts shipped as a gem on GitHub releases]
+    #{$clean_lich_char}lich5-update --add-gem=owner/repo                Follow a repository's releases and install its .gem now
+    #{$clean_lich_char}lich5-update --update-gem=owner/repo             Install the latest release now (needed for owners not trusted for automatic updates)
+    #{$clean_lich_char}lich5-update --remove-gem=owner/repo             Stop following it (the gem and its scripts stay)
+    #{$clean_lich_char}lich5-update --gems                              List followed gem packages
+    Followed packages are checked at login and on --sync, for the whole Lich install.
+    Releases install automatically only from trusted owners (elanthia-online); others are announced
 
   [Beta testing]
     #{$clean_lich_char}lich5-update --beta                              Show the beta notice; confirm within #{ReleaseInstaller::BETA_CONFIRM_WINDOW} seconds
@@ -231,12 +281,14 @@ module Lich
     #{$clean_lich_char}lich5-update --announce                  Check to see if a new version is available
     #{$clean_lich_char}lich5-update --update                    Update the Lich5 ecosystem to the current release
     #{$clean_lich_char}lich5-update --branch=<name>             Update to a specific GitHub branch (advanced)
-    #{$clean_lich_char}lich5-update --revert                    Roll the Lich5 ecosystem back to latest snapshot
+    #{$clean_lich_char}lich5-update --revert                    Roll the Lich5 ecosystem back to the last stable release
 
   [Branch update examples]
     #{$clean_lich_char}lich5-update --branch=main               Update to the main stable branch
     #{$clean_lich_char}lich5-update --branch=some_branch_name   Update to a different branch
     #{$clean_lich_char}lich5-update --branch=owner:branch_name  Update to a fork's branch
+    #{$clean_lich_char}lich5-update --branch=elanthia-online/repo:branch_name
+                                              Update to a branch of another elanthia-online repo
 
     *NOTE* Script repos sync automatically on login for both DR and GS.
     "
@@ -244,9 +296,9 @@ module Lich
 
       # Displays current Lich5 version and branch tracking information.
       #
-      # If running a release package, shows the version number and suggests checking
-      # for updates with --announce. If running a development branch, also shows the
-      # branch name, repository, and time elapsed since the last update.
+      # If running a release package, shows the version. If running from a development branch,
+      # shows the branch name, repository, and when it was last updated. Outputs via the global
+      # `respond` function.
       #
       # @return [void]
       # @api private
@@ -335,15 +387,17 @@ module Lich
 
       # Returns the lazy-initialized GitHub API client.
       #
-      # @return [GitHubClient] singleton instance for GitHub API requests
+      # @return [GitHubClient] singleton instance of the GitHub client
       # @api private
       def self.client
         @client ||= GitHubClient.new
       end
 
-      # Returns the lazy-initialized channel resolver.
+      # Returns the lazy-initialized release channel resolver.
       #
-      # @return [ChannelResolver] singleton instance for resolving update channels
+      # Used to determine which release or branch artifacts are available on GitHub.
+      #
+      # @return [ChannelResolver] singleton instance of the channel resolver
       # @api private
       def self.resolver
         @resolver ||= ChannelResolver.new(client)
@@ -351,7 +405,10 @@ module Lich
 
       # Returns the lazy-initialized snapshot manager.
       #
-      # @return [SnapshotManager] singleton instance for backup and revert operations
+      # Handles creation and restoration of Lich5 ecosystem snapshots for reverting to
+      # previous stable states.
+      #
+      # @return [SnapshotManager] singleton instance of the snapshot manager
       # @api private
       def self.snapshot_manager
         @snapshot_manager ||= SnapshotManager.new
@@ -359,7 +416,9 @@ module Lich
 
       # Returns the lazy-initialized release installer.
       #
-      # @return [ReleaseInstaller] singleton instance for stable release updates
+      # Handles updating to new release versions and beta testing workflows.
+      #
+      # @return [ReleaseInstaller] singleton instance of the release installer
       # @api private
       def self.release_installer
         @release_installer ||= ReleaseInstaller.new(client, resolver, snapshot_manager)
@@ -367,15 +426,19 @@ module Lich
 
       # Returns the lazy-initialized branch installer.
       #
-      # @return [BranchInstaller] singleton instance for development branch updates
+      # Handles updating to development branches from GitHub.
+      #
+      # @return [BranchInstaller] singleton instance of the branch installer
       # @api private
       def self.branch_installer
         @branch_installer ||= BranchInstaller.new(snapshot_manager, release_installer)
       end
 
-      # Returns the lazy-initialized script sync manager.
+      # Returns the lazy-initialized script synchronization manager.
       #
-      # @return [ScriptSync] singleton instance for syncing script repositories
+      # Handles syncing scripts from registered repositories to the local installation.
+      #
+      # @return [ScriptSync] singleton instance of the script sync manager
       # @api private
       def self.script_sync
         @script_sync ||= ScriptSync.new(client)
@@ -383,23 +446,40 @@ module Lich
 
       # Returns the lazy-initialized tracked scripts manager.
       #
-      # @return [TrackedScripts] singleton instance for managing tracked script lists
+      # Manages the list of scripts to automatically sync from each repository.
+      #
+      # @return [TrackedScripts] singleton instance of the tracked scripts manager
       # @api private
       def self.tracked_scripts_manager
-        @tracked_scripts_manager ||= TrackedScripts.new
+        @tracked_scripts_manager ||= TrackedScripts.new(client)
       end
 
       # Returns the lazy-initialized custom repository manager.
       #
-      # @return [CustomRepos] singleton instance for managing third-party repos
+      # Handles registration, tracking, and syncing of third-party script repositories.
+      #
+      # @return [CustomRepos] singleton instance of the custom repos manager
       # @api private
       def self.custom_repos_manager
         @custom_repos_manager ||= CustomRepos.new
       end
 
+      # Returns the lazy-initialized gem package manager.
+      #
+      # Manages gem packages distributed via GitHub releases and their automatic updates.
+      #
+      # @return [GemPackages] singleton instance of the gem packages manager
+      # @api private
+      def self.gem_packages_manager
+        @gem_packages_manager ||= GemPackages.new(client)
+      end
+
       # Returns the lazy-initialized file updater.
       #
-      # @return [FileUpdater] singleton instance for updating individual files
+      # Handles updating individual scripts, libraries, and data files from core and
+      # custom repositories.
+      #
+      # @return [FileUpdater] singleton instance of the file updater
       # @api private
       def self.file_updater
         @file_updater ||= FileUpdater.new(client, resolver, snapshot_manager)
@@ -408,7 +488,7 @@ module Lich
       private_class_method :client, :resolver, :snapshot_manager,
                            :release_installer, :branch_installer,
                            :script_sync, :tracked_scripts_manager,
-                           :custom_repos_manager, :file_updater
+                           :custom_repos_manager, :gem_packages_manager, :file_updater
     end
   end
 end

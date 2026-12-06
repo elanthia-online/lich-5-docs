@@ -7,24 +7,38 @@
 
 require_relative 'pattern_gate'
 
-# Namespace for the Lich 5 scripting engine.
+# Namespace for the Lich 5 scripting engine and game integration.
+#
+# @see Lich::Gemstone
 module Lich
   # Namespace for GemStone IV and DragonRealms game-specific functionality.
+  #
+  # @see Lich::Gemstone::Combat
   module Gemstone
-    # Namespace for combat-related parsing and analysis.
+    # Namespace for combat-related patterns and utilities.
+    #
+    # @see Lich::Gemstone::Combat::Definitions
     module Combat
-      # Namespace for pattern definitions used by combat modules.
+      # Namespace for pattern definitions used in combat parsing.
+      #
+      # @see Lich::Gemstone::Combat::Definitions::Damage
       module Definitions
-        # Damage pattern definitions and parsing for attacks, spells, flares, and environmental effects.
+        # Damage pattern definitions for attacks, spells, flares, and environmental effects.
         #
-        # Provides regex patterns to match damage messages from the game server and a
-        # `.parse` method to extract damage amounts and optional targets from a single line.
+        # Provides regex patterns to parse damage output from game logs and extract
+        # damage values and targets. Patterns are organized into categories (basic,
+        # spell, environmental, fallback) and compiled into a fast detector for efficient
+        # log line scanning.
         #
-        # Patterns are organized by source (basic physical attacks, spell effects, environmental
-        # damage, and fallback forms) and ordered to prefer specific matches over broad ones.
+        # @example Parse damage from a game line
+        #   line = "...and hits for 42 points of damage!"
+        #   Lich::Gemstone::Combat::Definitions::Damage.parse(line)
+        #   #=> { damage: 42 }
         #
-        # @see .parse
-        # @api public
+        # @example Parse damage with target
+        #   line = "The goblin is hit for 15 points of damage!"
+        #   Lich::Gemstone::Combat::Definitions::Damage.parse(line)
+        #   #=> { damage: 15, target: "The goblin" }
         module Damage
           # Core damage patterns - most common
           BASIC_DAMAGE = [
@@ -69,6 +83,9 @@ module Lich
             /\w+ internal disruption for (?<damage>\d+) points? of damage!/,
             /(?<target>.+?) is struck by a burning projectile, taking (?<damage>\d+) points? of damage!/,
             /Blazing light, hot and blistering, coalesces around (?<target>.+?) for (?<damage>\d+) points? of damage!/,
+            # Meteor Swarm (525): its inline damage is dealt on top of the
+            # "... N points of damage!" line that follows (see spells.rb)
+            /meteorite fragments crash down onto (?<target>.+?), dealing (?<damage>\d+) damage!/,
             # Stone Fist (514) hand actions - inline damage, no "..." prefix
             /The stone hand throws (?<target>.+?) and .+? goes flying through the air, then hits the ground with a loud thud\.\s+(?<damage>\d+) points? of damage!/,
             /The stone hand lets (?<target>.+?) go free for a moment, then quickly moves to slap #{MK_PRE}(?:him|her|it)#{MK_POST}\.\s*(?<damage>\d+) points? of damage!/,

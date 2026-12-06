@@ -8,11 +8,11 @@ require 'shellwords' # default gem
 require 'open3' # default gem
 require_relative 'windows_credential_manager'
 
-# Namespace for the Lich 5 scripting engine.
+# Namespace for Lich5 - the scripting engine for GemStone IV and DragonRealms.
 module Lich
-  # Namespace for common utilities shared across Lich 5.
+  # Namespace for common utilities shared across Lich5.
   module Common
-    # Namespace for GUI-related functionality in Lich 5.
+    # Namespace for GUI-related functionality in Lich5.
     module GUI
       # Master password manager - Keychain integration for secure credential storage
       # Provides one-time validation test creation and runtime password management
@@ -20,18 +20,83 @@ module Lich
       #           Runtime decryption uses 10k iterations (via PasswordCipher)
       module MasterPasswordManager
         KEYCHAIN_SERVICE = 'lich5.master_password'
+        # Longest command the macOS security tool runs whole when it reads
+        # commands from standard input. It cuts a longer line and runs the rest
+        # as a second command.
+        MACOS_SECURITY_COMMAND_LIMIT = 4094
+        # Largest master password, in bytes, that one such command can carry: the
+        # password travels as two hexadecimal digits per byte after the command
+        # words.
+        MACOS_KEYCHAIN_PASSWORD_BYTES =
+          (MACOS_SECURITY_COMMAND_LIMIT - "add-generic-password -U -s #{KEYCHAIN_SERVICE} -a lich5 -X ".bytesize) / 2
         VALIDATION_ITERATIONS = 100_000
         VALIDATION_KEY_LENGTH = 32
         VALIDATION_SALT_PREFIX = 'lich5-master-password-validation-v1'
+        # Shortest master password the CLI and the WebUI launcher accept when one is
+        # created or replaced. The GTK dialogs keep their own length checks. Applies
+        # to new passwords only: an existing password is checked against the stored
+        # validation test, never by length.
+        MIN_PASSWORD_LENGTH = 8
+        # Fixed refusals for a new master password; none includes the password.
+        NEW_PASSWORD_EMPTY = 'Master password cannot be empty.'
+        # Error message when a new master password is shorter than {MIN_PASSWORD_LENGTH}.
+        #
+        # @return [String] fixed refusal message for new passwords under 8 characters
+        NEW_PASSWORD_TOO_SHORT = "New master password must be at least #{MIN_PASSWORD_LENGTH} characters."
+        # Error message when a new master password begins or ends with whitespace.
+        #
+        # @return [String] fixed refusal message for passwords with leading or trailing whitespace
+        NEW_PASSWORD_EDGE_WHITESPACE = 'New master password cannot begin or end with whitespace.'
+        NEW_PASSWORD_TOO_LONG_FOR_MACOS =
+          "New master password is too long for the macOS keychain. Use at most #{MACOS_KEYCHAIN_PASSWORD_BYTES} " \
+          'plain characters; accented and non-Latin characters each count as two or more.'
+
+        # The one entry rule for every CLI master-password prompt: removes only the
+        # line terminator, never surrounding whitespace, so an existing password is
+        # checked exactly as typed.
+        # @param input [String] line read from the prompt
+        # @return [String] entered password
+        def self.normalize_entry(input)
+          input.chomp
+        end
+
+        # The one acceptance rule for a new master password on every CLI and WebUI
+        # launcher create and change path. The GTK dialogs keep their own checks and
+        # share only the keychain length refusal below. Existing passwords
+        # (unlock and recovery) are never checked here; the validation test
+        # decides them.
+        # @param password [String, nil] proposed new master password
+        # @return [String, nil] fixed refusal message, or nil when acceptable
+        def self.new_password_refusal(password)
+          return NEW_PASSWORD_EMPTY if password.nil? || password.empty?
+          return NEW_PASSWORD_TOO_SHORT if password.length < MIN_PASSWORD_LENGTH
+          return NEW_PASSWORD_EDGE_WHITESPACE if password.match?(/\A[[:space:]]|[[:space:]]\z/)
+
+          keychain_length_refusal(password)
+        end
+
+        # Refuses a new master password the platform's keychain cannot hold, so
+        # the person choosing it is told before anything is stored. Shared by the
+        # CLI rule and the GTK dialogs. Only macOS has such a limit here.
+        # @param password [String, nil] proposed new master password
+        # @return [String, nil] fixed refusal message, or nil when it fits
+        def self.keychain_length_refusal(password)
+          return nil unless OS.mac? && password
+
+          password.bytesize > MACOS_KEYCHAIN_PASSWORD_BYTES ? NEW_PASSWORD_TOO_LONG_FOR_MACOS : nil
+        end
 
         # Checks whether the system keychain is available for credential storage.
         #
-        # Detects platform-specific keychain backends: macOS Keychain CLI, Linux secret-tool,
-        # or Windows Credential Manager.
+        # Returns true if the platform (macOS, Linux, or Windows) has an available
+        # keychain backend: the security tool on macOS, secret-tool on Linux, or the
+        # Windows Credential Manager.
         #
-        # @return [Boolean] true if a keychain backend is available and ready, false otherwise
+        # @return [Boolean] true when the system keychain is available and accessible
         # @example
-        #   MasterPasswordManager.keychain_available? #=> true
+        #   if MasterPasswordManager.keychain_available?
+        #     MasterPasswordManager.store_master_password(pwd)
+        #   end
         def self.keychain_available?
           if OS.mac?
             macos_keychain_available?
@@ -46,13 +111,18 @@ module Lich
 
         # Stores the master password in the system keychain.
         #
-        # Delegates to the appropriate platform-specific backend (macOS, Linux, or Windows).
-        # Returns false if the keychain is unavailable or if the store operation fails.
+        # Attempts to store the password via the platform's keychain backend:
+        # the macOS security tool, Linux secret-tool, or Windows Credential Manager.
+        # Returns false if the keychain is unavailable or if the store operation fails;
+        # exceptions are caught and logged.
         #
         # @param master_password [String] the master password to store
-        # @return [Boolean] true if storage succeeded, false otherwise or if keychain unavailable
+        # @return [Boolean] true when the password is successfully stored, false otherwise
         # @example
-        #   MasterPasswordManager.store_master_password("mypassword") #=> true
+        #   if MasterPasswordManager.store_master_password("my_secure_password")
+        #     Lich.log "Master password saved"
+        #   end
+        # @note On macOS, passwords longer than {MACOS_KEYCHAIN_PASSWORD_BYTES} are rejected before storage
         def self.store_master_password(master_password)
           return false unless keychain_available?
 
@@ -102,9 +172,12 @@ module Lich
           if OS.windows?
             return WindowsCredentialManager.retrieve_credential(KEYCHAIN_SERVICE, strict: true)
           elsif OS.mac?
-            output, _error, status = Open3.capture3('/usr/bin/security', 'find-generic-password', '-s', KEYCHAIN_SERVICE, '-w')
+            password, status = read_macos_keychain
             # errSecItemNotFound (-25300), represented as an 8-bit process status.
             return nil if status.exitstatus == 44
+            raise IOError, "Keychain read failed; previous master password state is unknown" unless status.success? && password && !password.empty?
+
+            return password
           elsif OS.linux?
             attributes = ['service', KEYCHAIN_SERVICE, 'user', 'lich5']
             output, error, status = Open3.capture3('secret-tool', 'lookup', *attributes)
@@ -118,25 +191,31 @@ module Lich
             raise IOError, "Unsupported keychain; previous master password state is unknown"
           end
 
-          raise IOError, "Keychain read failed; previous master password state is unknown" unless status.success? && !output.strip.empty?
+          # Remove only the tool's line terminator; the stored password is returned as stored.
+          password = normalize_entry(output)
+          raise IOError, "Keychain read failed; previous master password state is unknown" unless status.success? && !password.empty?
 
-          output.strip
+          password
         rescue StandardError
           # Never propagate command output or credential values into diagnostics.
           raise IOError, "Keychain read failed; previous master password state is unknown"
         end
 
-        # Creates a validation test (salt and hash) for master password verification.
+        # Creates a one-time validation test for a master password using PBKDF2 key derivation.
         #
-        # Generates a random 16-byte salt and derives a validation key using PBKDF2-HMAC-SHA256
-        # with 100,000 iterations. Computes a SHA256 digest of the key as the validation hash.
-        # Both salt and hash are Base64-encoded for storage.
+        # Generates a random 16-byte salt and derives a 32-byte validation key using
+        # 100,000 PBKDF2 iterations with SHA256, then hashes the key with SHA256.
+        # Returns a hash containing the random salt and hash, both base64-encoded.
+        # This validation test is stored and later used to verify entered passwords
+        # via {.validate_master_password}.
         #
         # @param master_password [String] the master password to validate against
-        # @return [Hash] a hash with keys 'validation_salt', 'validation_hash', and 'validation_version'
+        # @return [Hash] with keys 'validation_salt' (base64-encoded), 'validation_hash'
+        #   (base64-encoded), and 'validation_version' (1)
         # @example
-        #   test = MasterPasswordManager.create_validation_test("mypassword")
-        #   test.keys #=> ["validation_salt", "validation_hash", "validation_version"]
+        #   test = MasterPasswordManager.create_validation_test("secret")
+        #   # => {"validation_salt"=>"...", "validation_hash"=>"...", "validation_version"=>1}
+        # @note Uses 100,000 iterations (slower, one-time); runtime decryption uses 10,000 iterations
         def self.create_validation_test(master_password)
           random_salt = SecureRandom.random_bytes(16)
           full_salt = VALIDATION_SALT_PREFIX + random_salt
@@ -155,21 +234,21 @@ module Lich
           }
         end
 
-        # Validates an entered password against a stored validation test.
+        # Validates an entered master password against a stored validation test using timing-safe comparison.
         #
-        # Decodes the stored Base64-encoded salt and hash, derives a validation key from the
-        # entered password using the same PBKDF2-HMAC-SHA256 parameters (100,000 iterations),
-        # and performs a constant-time comparison of the computed hash against the stored hash.
-        # Returns false if the validation_test is malformed, missing required fields, or if
-        # comparison fails.
+        # Decodes the validation test's salt and hash from base64, derives a 32-byte key
+        # from the entered password using the same PBKDF2 parameters as {.create_validation_test},
+        # and compares the computed hash against the stored hash using constant-time comparison
+        # to prevent timing attacks. Returns false if validation_test is not a Hash, lacks required
+        # fields, or if the hashes do not match.
         #
-        # @param entered_password [String] the password entered by the user
-        # @param validation_test [Hash] the validation test hash from .create_validation_test
-        # @return [Boolean] true if the password matches, false otherwise or if validation_test is invalid
+        # @param entered_password [String] the password to check
+        # @param validation_test [Hash] a validation test hash from {.create_validation_test}
+        # @return [Boolean] true if the password matches, false if it does not or validation fails
         # @example
-        #   test = MasterPasswordManager.create_validation_test("mypassword")
-        #   MasterPasswordManager.validate_master_password("mypassword", test) #=> true
-        #   MasterPasswordManager.validate_master_password("wrong", test) #=> false
+        #   test = MasterPasswordManager.create_validation_test("secret")
+        #   MasterPasswordManager.validate_master_password("secret", test)  #=> true
+        #   MasterPasswordManager.validate_master_password("wrong", test)   #=> false
         def self.validate_master_password(entered_password, validation_test)
           return false unless validation_test.is_a?(Hash)
           return false unless validation_test['validation_salt'] && validation_test['validation_hash']
@@ -194,12 +273,15 @@ module Lich
 
         # Deletes the master password from the system keychain.
         #
-        # Delegates to the appropriate platform-specific backend (macOS, Linux, or Windows).
-        # Returns false if the keychain is unavailable or if the delete operation fails.
+        # Attempts to remove the master password via the platform's keychain backend.
+        # Returns false if the keychain is unavailable or if the delete operation fails;
+        # exceptions are caught and logged.
         #
-        # @return [Boolean] true if deletion succeeded, false otherwise or if keychain unavailable
+        # @return [Boolean] true when the password is successfully deleted, false otherwise
         # @example
-        #   MasterPasswordManager.delete_master_password #=> true
+        #   if MasterPasswordManager.delete_master_password
+        #     Lich.log "Master password removed"
+        #   end
         def self.delete_master_password
           return false unless keychain_available?
 
@@ -229,19 +311,80 @@ module Lich
           false
         end
 
+        # Stores the password without putting it on a command line, where the
+        # process list would show it. The security tool reads the command from
+        # its standard input, and the password travels as hexadecimal so no
+        # character in it needs quoting. -U replaces an existing item in place.
+        # A password too long for one command is refused rather than stored cut
+        # short.
+        # @param password [String] master password to store
+        # @return [Boolean] true when the tool reports the item stored
         private_class_method def self.store_macos_keychain(password)
-          escaped = password.shellescape
-          # Delete existing entry (ignore result)
-          system("security delete-generic-password -s #{KEYCHAIN_SERVICE.shellescape} 2>/dev/null")
-          # Add new entry and return actual result
-          system("security add-generic-password -s #{KEYCHAIN_SERVICE.shellescape} -a lich5 -w #{escaped}")
+          return false if password.nil? || password.empty?
+
+          command = ['add-generic-password', '-U', '-s', KEYCHAIN_SERVICE, '-a', 'lich5',
+                     '-X', password.unpack1('H*'), *macos_keychain_target].join(' ')
+          if command.bytesize > MACOS_SECURITY_COMMAND_LIMIT
+            Lich.log 'error: Master password is too long to store in the macOS keychain'
+            return false
+          end
+
+          _output, _diagnostics, status = Open3.capture3('/usr/bin/security', '-i', stdin_data: "#{command}\n")
+          status.success?
         end
 
         private_class_method def self.retrieve_macos_keychain
-          output = `security find-generic-password -s #{KEYCHAIN_SERVICE.shellescape} -w 2>/dev/null`.strip
-          output.empty? ? nil : output
+          password, _status = read_macos_keychain
+          password.nil? || password.empty? ? nil : password
         rescue
           nil
+        end
+
+        # Reads the stored password with the tool's -g form. Its -w form prints
+        # a password as text or, when any byte is not plain printable ASCII, as
+        # bare hexadecimal, and the two cannot be told apart. -g marks which
+        # one it printed.
+        # @return [Array(String, Process::Status), Array(nil, Process::Status)]
+        #   the password as stored (nil when the tool printed none) and the
+        #   tool's exit status
+        private_class_method def self.read_macos_keychain
+          _attributes, password_report, status = Open3.capture3(
+            '/usr/bin/security', 'find-generic-password', '-s', KEYCHAIN_SERVICE, '-g', *macos_keychain_target
+          )
+          [status.success? ? macos_reported_password(password_report) : nil, status]
+        end
+
+        # Extracts the password from the line -g prints: `password: "text"` for
+        # plain printable ASCII, otherwise `password: 0xHEX  "escaped text"`.
+        # The hexadecimal form is exact, so it is decoded and the escaped text
+        # is ignored.
+        # @param report [String] what the tool printed about the password
+        # @return [String, nil] the stored password, or nil when none is reported
+        private_class_method def self.macos_reported_password(report)
+          line = report.each_line(chomp: true).find { |candidate| candidate.start_with?('password: ') }
+          return nil unless line
+
+          if (hex = line[/\Apassword: 0x([0-9A-Fa-f]+)/, 1])
+            [hex].pack('H*').force_encoding(Encoding::UTF_8)
+          else
+            line[/\Apassword: "(.*)"\z/, 1]
+          end
+        end
+
+        # Keychain the macOS store and read act on. Empty selects the user's
+        # default keychain.
+        # @return [Array<String>] trailing keychain argument for the security tool
+        private_class_method def self.macos_keychain_target
+          []
+        end
+
+        # Reads a keychain tool's output as the stored password: only the line
+        # terminator the tool prints is removed, so edge whitespace survives.
+        # @param output [String] tool output
+        # @return [String, nil] stored password, or nil when the output is empty
+        private_class_method def self.stored_password(output)
+          password = normalize_entry(output)
+          password.empty? ? nil : password
         end
 
         private_class_method def self.delete_macos_keychain
@@ -267,8 +410,7 @@ module Lich
         end
 
         private_class_method def self.retrieve_linux_keychain
-          output = `secret-tool lookup service #{KEYCHAIN_SERVICE.shellescape} user lich5 2>/dev/null`.strip
-          output.empty? ? nil : output
+          stored_password(`secret-tool lookup service #{KEYCHAIN_SERVICE.shellescape} user lich5 2>/dev/null`)
         rescue
           nil
         end

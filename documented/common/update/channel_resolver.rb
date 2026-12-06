@@ -8,18 +8,18 @@
   versioning comparison to find the latest eligible beta.
 =end
 
-# Namespace for the Lich 5 scripting engine.
+# Namespace for the Lich scripting engine.
 module Lich
-  # Namespace for utility modules.
+  # Namespace for utility classes and modules.
   module Util
-    # Namespace for update-related functionality.
+    # Namespace for update resolution and channel management.
     module Update
       # Resolves update channel names to git references by querying GitHub releases and branches.
       #
-      # Determines the appropriate git ref (tag or branch) for :stable and :beta channels.
-      # For stable, returns a constant ref. For beta, checks the environment variable
-      # LICH_BETA_REF first, then looks up the latest prerelease tag or prefixed branch
-      # that is greater than the current stable version.
+      # Determines the appropriate git ref (tag or branch) for stable and beta channels,
+      # handling semantic versioning comparison to find the latest eligible beta.
+      #
+      # @api private
       class ChannelResolver
         # @param client [GitHubClient] GitHub API client instance
         def initialize(client)
@@ -137,7 +137,9 @@ module Lich
         # @return [Gem::Version] comparable version object
         def version_key(tag_or_name)
           s = tag_or_name.to_s.sub(/^v/, '')
-          if s =~ /(\d+\.\d+(?:\.\d+)?(?:-[0-9A-Za-z\.]+)?)/
+          # Digit runs are bounded: no real version part is longer, and the
+          # bound keeps code scanning from flagging the unanchored match.
+          if s =~ /(\d{1,9}\.\d{1,9}(?:\.\d{1,9})?(?:-[0-9A-Za-z.]+)?)/
             s = Regexp.last_match(1)
           end
           s = s.gsub('-beta.', '.beta.').gsub(/-beta(?!\.)/, '.beta')
@@ -152,9 +154,9 @@ module Lich
           return [nil, nil, nil] if str.nil?
 
           s = str.to_s.sub(/^v/, '')
-          if s =~ /(\d+)\.(\d+)\.(\d+)/
+          if s =~ /(\d{1,9})\.(\d{1,9})\.(\d{1,9})/
             [$1.to_i, $2.to_i, $3.to_i]
-          elsif s =~ /(\d+)\.(\d+)/
+          elsif s =~ /(\d{1,9})\.(\d{1,9})/
             [$1.to_i, $2.to_i, 0]
           else
             [nil, nil, nil]

@@ -1,24 +1,100 @@
-# Namespace for the Lich 5 scripting engine.
+# Namespace for the Lich scripting engine for GemStone IV and DragonRealms.
 module Lich
-  # Namespace for common utilities shared across Lich.
+  # Namespace for shared utilities.
   module Common
     # Database adapter to separate database concerns
     class DatabaseAdapter
-      # Sets up a database adapter for persistent settings storage.
+      # A lock that hands itself to the thread that has waited longest.
       #
-      # Creates or opens a SQLite database at data_dir/lich.db3 and initializes
-      # a table for the given script. Also opens a separate read-only connection
-      # for tracking database changes via PRAGMA data_version, avoiding GVL stalls
-      # when checking if other processes modified settings.
+      # Ruby's Mutex and Monitor are not fair: a thread that releases one and
+      # asks again at once usually takes it back before a woken waiter runs.
+      # On release this lock passes ownership straight to the first waiter, so
+      # a thread that calls in a tight loop cannot keep others out.
       #
-      # @param data_dir [String] directory where lich.db3 is stored
+      # Interrupts (Thread#kill, Thread#raise, Timeout) are deferred for the
+      # whole call: while the thread waits for its turn, while it holds the
+      # lock, and until it has released it. None is ever delivered inside, so
+      # a caller's own deferral (update_settings holds a kill back until
+      # on_stored has returned) is never overridden, and a waiter can never
+      # be interrupted out of the queue and strand the lock. The cost is that
+      # a thread waiting here can't be interrupted until its turn has come and
+      # gone; the wait is bounded by the calls queued ahead of it. Not
+      # re-entrant.
+      class HandoffLock
+        # Initializes the lock with no owner.
+        # @api private
+        def initialize
+          @mutex = Mutex.new
+          @held = false
+          @waiters = []
+        end
+
+        # Acquires the lock, runs the block with interrupts deferred, and releases it.
+        #
+        # Interrupts (Thread#kill, Thread#raise, Timeout) are deferred for the entire
+        # call: while waiting to acquire the lock, while holding it, and until after
+        # release. If the thread is interrupted, the exception is delivered after the
+        # lock is fully released.
+        #
+        # @yield the block to run while holding the lock
+        # @yieldreturn [Object] the block's return value
+        # @return [Object] the block's return value
+        # @api private
+        def synchronize
+          Thread.handle_interrupt(Object => :never) do
+            acquire
+            begin
+              yield
+            ensure
+              release
+            end
+          end
+        end
+
+        private
+
+        # Takes the lock, or joins the queue and waits until release hands
+        # it over. With interrupts deferred the wait can't be cut short, so
+        # once pop returns this thread owns the lock.
+        def acquire
+          ticket = @mutex.synchronize do
+            if @held
+              Thread::Queue.new.tap { |queue| @waiters << queue }
+            else
+              @held = true
+              nil
+            end
+          end
+          ticket&.pop
+        end
+
+        # The lock stays held while it is handed over, so no thread arriving
+        # meanwhile can take it ahead of the waiter.
+        def release
+          @mutex.synchronize do
+            if (successor = @waiters.shift)
+              successor << true
+            else
+              @held = false
+            end
+          end
+        end
+      end
+
+      # Initializes the database adapter and creates the settings table if needed.
+      #
+      # Opens a Sequel SQLite connection to lich.db3 in data_dir and creates or
+      # verifies the existence of a table with columns for script name, scope, and
+      # serialized settings hash.
+      #
+      # @param data_dir [String] path to the directory containing lich.db3
       # @param table_name [String] the name of the settings table to use or create
-      # @api private
       def initialize(data_dir, table_name)
         @file = File.join(data_dir, "lich.db3")
         @db = Lich.open_sequel_sqlite(@file)
         @table_name = table_name
         @version_mutex = Mutex.new
+        @version_call_lock = HandoffLock.new
         @version_db = nil
         @version_base = 0
         @version_epoch = -1
@@ -26,10 +102,10 @@ module Lich
         setup!
       end
 
-      # Creates the settings table if it does not exist and caches the table reference.
+      # Creates the settings table if it does not exist and caches a reference to it.
       #
-      # The table has three columns: script (text), scope (text), and hash (blob).
-      #
+      # The table has columns: script (text), scope (text), and hash (blob).
+      # Idempotent: calling it multiple times is safe.
       # @api private
       def setup!
         @db.create_table?(@table_name) do
@@ -40,21 +116,22 @@ module Lich
         @table = @db[@table_name]
       end
 
-      # Returns the Sequel dataset for the settings table.
+      # Returns a reference to the Sequel dataset for the settings table.
       #
-      # @return [Sequel::Dataset] the settings table
+      # @return [Sequel::Dataset] the cached table dataset
       def table
         @table
       end
 
-      # Reads the stored settings for a script and scope, unmarshalling them from the database.
+      # Retrieves the stored settings hash for a script and scope.
+      #
+      # Returns an empty hash if the row does not exist. Raises if the stored
+      # value cannot be unmarshaled (truncated, corrupt, or references an unknown class).
       #
       # @param script_name [String] the script namespace
-      # @param scope [String] the settings scope (default: ":")
-      # @return [Hash] the settings hash, or {} if no row exists for this script and scope
-      # @raise [TypeError] if the stored blob cannot be unmarshalled (corrupted or class mismatch)
-      # @example
-      #   settings = adapter.get_settings("my_script") #=> {"key" => "value"}
+      # @param scope [String] the settings scope, defaults to ":"
+      # @return [Hash] the stored settings, or an empty hash if the row does not exist
+      # @raise [TypeError, ArgumentError] if the stored value is corrupted and cannot be unmarshaled
       def get_settings(script_name, scope = ":")
         entry = @table.first(script: script_name, scope: scope)
         entry.nil? ? {} : Marshal.load(entry[:hash])
@@ -72,13 +149,32 @@ module Lich
       # own that never writes: every commit, from another process or from this
       # one, changes it.
       #
-      # The connection has no busy timeout. While another process holds the
-      # database's exclusive lock (a commit in progress, or a script holding
-      # it), the read fails at once and this returns nil, rather than waiting
-      # inside SQLite, which keeps the GVL and would stall every thread of
-      # this process. Callers then keep what they have; a read that overlaps a
-      # commit may see the database as it was before it. The read runs in one
-      # C call (sqlite3_exec), so no lock is held while Ruby code runs.
+      # The connection does not wait for locks. While another process holds
+      # the database's exclusive lock (a commit in progress, or a script
+      # holding it), the read fails at once and this returns nil instead of
+      # waiting out a busy timeout. Callers then keep what they have; a read
+      # that overlaps a commit may see the database as it was before it. The
+      # read runs in one C call (sqlite3_exec), so no SQLite lock is held
+      # while Ruby code runs.
+      #
+      # Every thread of the process shares this one connection, so only one
+      # thread at a time may be inside a sqlite3 call on it
+      # (@version_call_lock). The GVL does not keep threads out of the C call.
+      # On Windows the sqlite3 gem resolves SQLite's Sleep() to Ruby's
+      # rb_w32_Sleep, which releases the GVL, and SQLite sleeps while it holds
+      # the connection's mutex even with no busy timeout: winLock retries a
+      # lock that another process holds, with a 1 ms sleep between tries. A
+      # second thread that entered the call meanwhile would block on that
+      # mutex with the GVL held, and the sleeping thread could never get the
+      # GVL back. Every thread of the process would then stop for good (#2254).
+      # With the lock, the second thread waits in Ruby, with the GVL released.
+      #
+      # rb_w32_Sleep also delivers pending interrupts. A Thread#kill or
+      # Timeout landing in that sleep would unwind through SQLite's C frames
+      # and leave the connection's mutex locked, with the same result for the
+      # next caller. The lock defers interrupts until the call has returned,
+      # and while a thread waits for its turn, so a caller that defers them
+      # itself (update_settings around on_stored) keeps that guarantee.
       #
       # The pragma counts per connection, starting again from 1 on a new one,
       # so after an error has closed the connection the reopened one could
@@ -90,15 +186,16 @@ module Lich
       # earlier one (a connection would need 2**40 commits to reach the next
       # range).
       #
-      # No Ruby lock is held on the way, so a cache hit never waits for one.
-      # Ruby's Mutex is not fair: a thread calling this in a tight loop would
-      # take the lock back before a waiting thread got to run, and stall other
-      # threads' Settings reads (measured: up to seconds with the lock held
-      # around the pragma, about 100 ms now and then with it held only to
-      # record the value). The GVL already keeps two threads out of the C call
-      # at once. @version_mutex guards only opening and closing the
+      # @version_call_lock is held only for the C call itself, and hands
+      # itself to the longest-waiting thread, because Ruby's Mutex is not fair.
+      # A thread calling this in a tight loop would otherwise take the lock
+      # back before a waiting thread got to run, and stall other threads'
+      # Settings reads (measured: up to seconds with a Mutex held around the
+      # pragma). @version_mutex guards only opening and closing the
       # connection; a value read on a connection that another thread has
-      # closed or replaced meanwhile is discarded (nil).
+      # closed or replaced meanwhile is discarded (nil). Closing also takes
+      # @version_call_lock, so it waits for a call in progress instead of
+      # closing the connection under it.
       #
       # @return [Integer, nil]
       def data_version
@@ -107,7 +204,8 @@ module Lich
         # set, and a connection replaced after this point fails the identity
         # check below.
         base = @version_base
-        raw = Integer(db.execute_batch2('PRAGMA data_version').dig(0, 0))
+        rows = @version_call_lock.synchronize { db.execute_batch2('PRAGMA data_version') }
+        raw = Integer(rows.dig(0, 0))
         return nil unless @version_db.equal?(db)
 
         base + raw
@@ -121,17 +219,16 @@ module Lich
         nil
       end
 
-      # Writes settings to the database, creating or replacing the row for this script and scope.
+      # Saves the settings hash for a script and scope, overwriting any previous value.
       #
-      # Serializes the hash to binary and stores it in one write transaction. If serialization
-      # fails or the database is locked, logs the error and returns false without writing.
+      # Returns false if the settings cannot be serialized or the write fails
+      # (database locked, connection pool exhausted, etc.). Errors are logged but
+      # not raised.
       #
       # @param script_name [String] the script namespace
-      # @param settings [Hash] the settings to store
-      # @param scope [String] the settings scope (default: ":")
-      # @return [Boolean] true if saved successfully, false if serialization or the write failed
-      # @example
-      #   adapter.save_settings("my_script", {"key" => "value"}) #=> true
+      # @param settings [Hash] the settings hash to store
+      # @param scope [String] the settings scope, defaults to ":"
+      # @return [Boolean] true if the write succeeded, false if it failed or could not be serialized
       def save_settings(script_name, settings, scope = ":")
         blob = serialize_settings(script_name, settings)
         return false unless blob
@@ -373,7 +470,8 @@ module Lich
 
           @version_db = nil
         end
-        begin
+        # Wait for a call in progress on db to return before closing it.
+        @version_call_lock.synchronize do
           db&.close
         rescue SQLite3::Exception
           nil

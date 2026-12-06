@@ -15,32 +15,39 @@ require 'sequel'
 require 'tmpdir'
 require 'logger'
 require 'timeout'
+require_relative '../common/sqlite_connection'
 require_relative 'infomon/cache'
 require_relative '../common/watchable'
 
 # Namespace for the Lich scripting engine.
 module Lich
-  # Namespace for GemStone IV scripting features.
+  # Namespace for GemStone IV-specific functionality.
   module Gemstone
-    # Persistent key-value store for game state tied to character name and game.
+    # In-game information monitor: a persistent key-value store for character data.
     #
-    # Stores arbitrary typed data (Integer, String, Boolean, nil) in a SQLite database,
-    # indexed by character and game. Writes are queued asynchronously on a background
-    # thread. Reads hit a memory cache that is flushed to disk on demand via .flush.
-    # Failed writes are tracked and retried on the next .set or .upsert_batch call.
+    # Infomon provides thread-safe, durable storage backed by an SQLite database shared
+    # by all characters in a Lich instance. Data is cached in memory for fast access and
+    # written asynchronously to minimize game-window lag. When the database is locked by
+    # another Lich process, writes are held back and retried with exponential backoff.
     #
-    # @example Store and retrieve a character's training rank
-    #   Infomon.set("tactics_trained_ranks", 24)
-    #   Infomon.get("tactics_trained_ranks") #=> 24
-    # @example Batch upsert multiple keys
-    #   Infomon.upsert_batch({"exp_pool" => 500, "death_count" => 2})
+    # All keys are normalized to lowercase with spaces and hyphens converted to underscores.
+    # Values must be Integer, String, true, false, or nil.
+    #
+    # @example Store and retrieve a boolean setting
+    #   Infomon.set('autoloot', true)
+    #   Infomon.get_bool('autoloot') #=> true
+    #
+    # @example Batch upsert for performance
+    #   Infomon.upsert_batch({"spell_rank_1" => 10, "spell_rank_2" => 15})
     module Infomon
       extend Lich::Common::Watchable
       $infomon_debug = ENV["DEBUG"]
       # use temp dir in ci context
       @root = defined?(DATA_DIR) ? DATA_DIR : Dir.tmpdir
       @file = File.join(@root, "infomon.db")
-      @db   = Sequel.sqlite(@file)
+      # Same Ruby busy handler as lich.db3, so a lock held by another Lich process
+      # (infomon.db is shared by every character's process) doesn't freeze this one.
+      @db   = Lich.open_sequel_sqlite(@file)
       @cache ||= Infomon::Cache.new
       @cache_loaded = false
       @db.loggers << Logger.new($stdout) if ENV["DEBUG"]
@@ -51,39 +58,56 @@ module Lich
       @unpersisted ||= {}
       # true once a write failure has been shown in game; any successful write clears it
       @failure_reported = false
-
-      # Returns the in-memory cache of all persisted key-value pairs for the character.
+      # Writes held back while the database is busy (locked by another Lich process).
+      # Replayed in order once the lock frees, so a stuck lock costs one lock wait
+      # per backoff window instead of one per queued write. Guarded by @deferred_lock.
+      BUSY_BACKOFF_START_S = 2.0 unless const_defined?(:BUSY_BACKOFF_START_S)
+      # Maximum backoff interval (seconds) when the database is locked by another Lich process.
+      # Backoff doubles from BUSY_BACKOFF_START_S up to this ceiling.
       #
-      # @return [Infomon::Cache] the cache object
+      # @return [Float]
+      BUSY_BACKOFF_MAX_S = 30.0 unless const_defined?(:BUSY_BACKOFF_MAX_S)
+      # Maximum number of writes queued while the database is busy.
+      # Older writes are dropped and marked unpersisted for retry if this limit is exceeded.
+      #
+      # @return [Integer]
+      MAX_DEFERRED_WRITES = 5000 unless const_defined?(:MAX_DEFERRED_WRITES)
+      @deferred ||= []
+      @deferred_lock ||= Mutex.new
+      @busy_until = nil # CLOCK_MONOTONIC time before which no write is attempted
+      @busy_backoff = nil # next backoff in seconds; nil = BUSY_BACKOFF_START_S (no busy streak)
+
+      # Returns the in-memory cache of key-value pairs.
+      #
+      # @return [Infomon::Cache]
       def self.cache
         @cache
       end
 
-      # Returns the file path to the SQLite database.
+      # Returns the filesystem path to the SQLite database file.
       #
-      # @return [String] absolute path to infomon.db
+      # @return [String]
       def self.file
         @file
       end
 
       # Returns the Sequel database connection.
       #
-      # @return [Sequel::Database] the SQLite database instance
+      # @return [Sequel::Database]
       def self.db
         @db
       end
 
-      # Returns the mutex guarding all database and cache operations.
+      # Returns the mutex protecting database access.
       #
-      # @return [Mutex] the synchronization lock
+      # @return [Mutex]
       # @api private
       def self.mutex
         @sql_mutex
       end
 
-      # Acquires the database mutex if not already held by this thread.
-      #
-      # On error, logs and responds to the game.
+      # Acquires the database mutex if not already owned by this thread.
+      # Logs any errors to the game window and Lich log.
       #
       # @return [void]
       # @api private
@@ -96,9 +120,8 @@ module Lich
         end
       end
 
-      # Releases the database mutex if held by this thread.
-      #
-      # On error, logs and responds to the game.
+      # Releases the database mutex if owned by this thread.
+      # Logs any errors to the game window and Lich log.
       #
       # @return [void]
       # @api private
@@ -111,23 +134,31 @@ module Lich
         end
       end
 
-      # Returns the thread-safe queue of pending SQL write operations.
+      # Runs the block holding the Infomon mutex. Re-entrant: a caller that already
+      # owns it (the parser holds it across a section) keeps it afterwards.
+      def self.with_mutex(&block)
+        return yield if self.mutex.owned?
+
+        self.mutex.synchronize(&block)
+      end
+
+      # Returns the queue of pending SQL operations.
       #
-      # @return [Queue] the work queue
+      # @return [Queue]
       # @api private
       def self.queue
         @sql_queue
       end
 
-      # Returns the current UTC time as a float (seconds since epoch).
+      # Returns the current time as a UTC Unix timestamp (seconds since epoch as a float).
       #
-      # @return [Float] current time in UTC
-      # @api private
+      # @return [Float]
       def self.current_timestamp
         Time.now.utc.to_f
       end
 
-      # Raises an error if the character name has not yet loaded from XMLData.
+      # Validates that the character name has been loaded from the game server.
+      # Raises an error and prints the backtrace if XMLData.name is not yet available.
       #
       # @return [void]
       # @raise [RuntimeError] if XMLData.name is empty or nil
@@ -138,74 +169,80 @@ module Lich
         fail "cannot access Infomon before XMLData.name is loaded"
       end
 
-      # Returns the database table name for the current character, derived from game and name.
+      # Returns the database table name for the current character.
+      # Format: "<game>_<charactername>" (e.g., "gemstone_mycharacter").
+      # Requires XMLData.name and XMLData.game to be loaded.
       #
-      # @return [Symbol] table name in the form :gamecode_charactername
+      # @return [Symbol]
       # @raise [RuntimeError] if character name is not yet loaded
-      # @api private
       def self.table_name
         self.context!
         ("%s_%s" % [XMLData.game, XMLData.name]).to_sym
       end
 
-      # Drops the character's database table, clears the cache, and re-initializes.
+      # Drops the character's data table, clears the cache and pending writes, and rebuilds the schema.
+      # Used when the table structure is stale or when explicitly resetting all data.
+      # Acquires the database mutex for the entire operation.
       #
-      # All persisted data for this character is lost. The table is recreated on next access.
-      #
-      # @return [void]
+      # @return [Sequel::Dataset] the new table reference
       # @api private
       def self.reset!
-        self.mutex_lock
-        Infomon.db.drop_table?(self.table_name)
-        self.cache.clear
-        @unpersisted.clear
-        @failure_reported = false
-        @cache_loaded = false
-        Infomon.setup!
+        self.with_mutex do
+          Infomon.db.drop_table?(self.table_name)
+          self.cache.clear
+          @unpersisted.clear
+          # pending writes were for the table just dropped
+          @deferred_lock.synchronize { @deferred.clear }
+          # the drop above just wrote to the file, so any busy streak is over
+          @busy_until = nil
+          @busy_backoff = nil
+          @failure_reported = false
+          @cache_loaded = false
+          Infomon.setup!
+        end
       end
 
-      # Returns the Sequel dataset for the character's key-value table.
+      # Returns the character's database table, creating it if needed.
+      # Lazily calls setup! on first access.
       #
-      # Calls .setup! on first access to initialize the table schema.
-      #
-      # @return [Sequel::Dataset] the dataset for INSERT, SELECT, and DELETE operations
-      # @api private
+      # @return [Sequel::Dataset]
       def self.table
         @_table ||= self.setup!
       end
 
-      # Creates or validates the character's database table, checking for schema compatibility.
+      # Initializes the database table for the character.
+      # Creates the table with columns (key, value, updated_at) if it does not exist.
+      # If the table exists but lacks the updated_at column, drops and recreates it.
+      # Acquires the database mutex.
       #
-      # If the table exists but lacks the updated_at column (old schema), drops and recreates it.
-      # Acquires and releases the database mutex during operation.
-      #
-      # @return [Sequel::Dataset] the dataset for the table
+      # @return [Sequel::Dataset] the character's table
       # @api private
       def self.setup!
-        self.mutex_lock
+        stale = false
+        # with_mutex releases the lock if a DB call raises (e.g. the database is busy)
+        self.with_mutex do
+          # Check if table exists but missing updated_at column
+          if @db.table_exists?(self.table_name)
+            columns = @db.schema(self.table_name).map { |col| col[0] }
+            stale = !columns.include?(:updated_at)
+          end
 
-        # Check if table exists but missing updated_at column
-        if @db.table_exists?(self.table_name)
-          columns = @db.schema(self.table_name).map { |col| col[0] }
-          unless columns.include?(:updated_at)
-            self.mutex_unlock
-            self.reset!
-            return
+          unless stale
+            @db.create_table?(self.table_name) do
+              text :key, primary_key: true
+              any :value
+              float :updated_at
+            end
           end
         end
+        return self.reset! if stale
 
-        @db.create_table?(self.table_name) do
-          text :key, primary_key: true
-          any :value
-          float :updated_at
-        end
-        self.mutex_unlock
         @_table = @db[self.table_name]
       end
 
-      # Populates the cache from the database, once per character session.
-      #
-      # Sleeps briefly if the character name has not yet loaded. Sets @cache_loaded to true.
+      # Populates the in-memory cache from the database, excluding keys with pending writes.
+      # Called automatically before the first get() on a key; subsequent calls are a no-op.
+      # Pending writes take precedence over disk values (a pending delete returns nil).
       #
       # @return [void]
       # @api private
@@ -213,32 +250,32 @@ module Lich
         sleep(0.01) if XMLData.name.empty?
         dataset = Infomon.table
         h = dataset.map(:key).zip(dataset.map(:value)).to_h
-        self.cache.merge!(h)
+        # Disk only fills keys this session hasn't touched. A cached value was set this
+        # session, so it is newer than the row, even if its write is still queued or held
+        # back while the database is busy; a key with a deferred write and no cached
+        # value is a pending delete!.
+        pending = @deferred_lock.synchronize { @deferred.flat_map { |_sql, keys| keys } }.to_h { |key| [key, true] }
+        h.each { |key, value| self.cache.put(key, value) unless self.cache.include?(key) || pending.key?(key) }
         @cache_loaded = true
       end
 
-      # Normalizes a key to lowercase with underscores instead of spaces or hyphens.
+      # Normalizes a key: converts to lowercase, replaces spaces and hyphens with underscores,
+      # and collapses runs of underscores to a single underscore.
       #
-      # Multiple consecutive underscores are collapsed to one.
-      #
-      # @param key [String, Symbol] the key to normalize
+      # @param key [String, Symbol] the input key
       # @return [String] the normalized key
       # @example
-      #   Infomon._key("Tactics Trained Ranks") #=> "tactics_trained_ranks"
-      #   Infomon._key("death-count") #=> "death_count"
+      #   Infomon._key('My Key-Name') #=> "my_key_name"
       # @api private
       def self._key(key)
         key.to_s.downcase.tr(' -', '_').gsub(/_+/, '_')
       end
 
-      # Converts string boolean literals to their boolean type; passes through other values.
+      # Coerces a value to its canonical type: converts string "true" to true,
+      # string "false" to false, and returns other values unchanged.
       #
-      # @param val [String, Integer, Boolean, nil] the value to convert
-      # @return [Boolean, String, Integer, nil] the converted value
-      # @example
-      #   Infomon._value("true") #=> true
-      #   Infomon._value("false") #=> false
-      #   Infomon._value(42) #=> 42
+      # @param val [String, Boolean, Integer, nil] the input value
+      # @return [String, Boolean, Integer, nil] the coerced value
       # @api private
       def self._value(val)
         return true if val.to_s == "true"
@@ -247,13 +284,12 @@ module Lich
       end
 
       AllowedTypes = [Integer, String, NilClass, FalseClass, TrueClass]
-      # Validates that the value is an allowed type and converts it.
+      # Validates that a value is an allowed type (Integer, String, nil, true, or false).
+      # Raises an error with details if validation fails.
       #
-      # Allowed types are Integer, String, nil, true, and false.
-      #
-      # @param key [String] the key being set (used only in error messages)
+      # @param key [String, Symbol] the key (used only in error messages)
       # @param value [Integer, String, Boolean, nil] the value to validate
-      # @return [Integer, String, Boolean, nil] the converted value
+      # @return [Integer, String, Boolean, nil] the coerced value via _value()
       # @raise [RuntimeError] if value is not an allowed type
       # @api private
       def self._validate!(key, value)
@@ -261,23 +297,27 @@ module Lich
         raise "infomon:insert(%s) was called with %s\nmust be %s\nvalue=%s" % [key, value.class, AllowedTypes.map(&:name).join("|"), value]
       end
 
-      # Retrieves the value for a key, loading the cache if needed and flushing pending writes.
-      #
-      # Returns nil if the key does not exist. The cache is consulted first; if the key is not
-      # cached, the database is queried after flushing the write queue. On database error,
-      # logs and responds to the game, then returns nil.
+      # Retrieves the value for a key, returning nil if not found.
+      # Loads the cache on first access, then returns cached values for performance.
+      # If a write for this key is deferred (database busy), returns nil (treats it as a pending delete).
+      # Flushes the write queue before reading from disk to ensure consistency.
       #
       # @param key [String, Symbol] the key to retrieve
-      # @return [Integer, String, Boolean, nil] the stored value, or nil if not found
+      # @return [Integer, String, Boolean, nil] the value, or nil if not found
       # @example
-      #   Infomon.set("level", 85)
-      #   Infomon.get("level") #=> 85
+      #   Infomon.set('favor', 100)
+      #   Infomon.get('favor') #=> 100
       def self.get(key)
         self.cache_load if !@cache_loaded
         key = self._key(key)
         val = self.cache.get(key) {
           # Flush queue before reading from DB to ensure we see latest writes
           self.flush
+          # A write for this key is still deferred (database busy). A pending set keeps the
+          # key cached, so this is a pending delete!: the row on disk is about to go, and
+          # caching it would outlive the DELETE.
+          next nil if self.pending_write?(key)
+
           begin
             self.mutex.synchronize do
               begin
@@ -300,16 +340,16 @@ module Lich
         return self._value(val)
       end
 
-      # Retrieves the value for a key and coerces it to a boolean.
-      #
-      # True and false values are returned as-is. Integer 1 is treated as true; all other
-      # values (including 0) are treated as false. Nil is treated as false.
+      # Retrieves a boolean value for a key, with lenient type coercion.
+      # Returns true if the value is true or 1, false otherwise.
+      # Always returns a boolean (never nil).
       #
       # @param key [String, Symbol] the key to retrieve
-      # @return [Boolean] true or false
+      # @return [Boolean] true if the value is true or 1; false otherwise
       # @example
-      #   Infomon.set("in_combat", true)
-      #   Infomon.get_bool("in_combat") #=> true
+      #   Infomon.set('autoloot', true)
+      #   Infomon.get_bool('autoloot') #=> true
+      #   Infomon.get_bool('nonexistent') #=> false
       def self.get_bool(key)
         value = Infomon.get(key)
         if value.is_a?(TrueClass) || value.is_a?(FalseClass)
@@ -321,15 +361,11 @@ module Lich
         end
       end
 
-      # Retrieves the timestamp (in seconds since epoch) when the key was last written.
+      # Retrieves the last-updated timestamp for a key (Unix time as float), or nil if not found.
+      # Does not trigger a cache load; reads directly from the database.
       #
-      # Returns nil if the key does not exist or on database error. On error, logs and
-      # responds to the game.
-      #
-      # @param key [String, Symbol] the key to check
-      # @return [Float, nil] the last update time in UTC seconds, or nil if not found
-      # @example
-      #   Infomon.get_updated_at("level") #=> 1704067200.5
+      # @param key [String, Symbol] the key to look up
+      # @return [Float, nil] the Unix timestamp when the key was last written, or nil if not found
       def self.get_updated_at(key)
         key = self._key(key)
         begin
@@ -348,7 +384,8 @@ module Lich
         end
       end
 
-      # Inserts or updates rows in the table using Sequel's INSERT OR REPLACE conflict handling.
+      # Inserts or replaces a row in the database table using a SQL REPLACE conflict strategy.
+      # This is a low-level method; consider set() or upsert_batch() for typical use.
       #
       # @param args [Array] arguments passed to Sequel's insert method
       # @return [Integer] the number of rows affected
@@ -359,21 +396,17 @@ module Lich
             .insert(*args)
       end
 
-      # Sets a key-value pair, queueing the write to the database asynchronously.
-      #
-      # The value is cached immediately; the write is performed on a background thread.
-      # If the key already exists in the cache with the same value and has no pending
-      # failed write, returns :noop (no operation queued). Allowed value types are
-      # Integer, String, nil, true, and false.
+      # Sets a key-value pair in the cache and queues a write to the database.
+      # If the key is already cached with the same value and has no pending write failure,
+      # returns :noop without queuing a write.
       #
       # @param key [String, Symbol] the key to set
       # @param value [Integer, String, Boolean, nil] the value to store
-      # @return [void, Symbol] void if queued, or :noop if no change needed
+      # @return [Symbol, nil] returns :noop if no write was necessary; otherwise nil
       # @raise [RuntimeError] if value is not an allowed type
       # @example
-      #   Infomon.set("level", 85)
-      #   Infomon.set("status", "hunting")
-      #   Infomon.set("resting", true)
+      #   Infomon.set('autoloot', true)
+      #   Infomon.set('autoloot', true) #=> :noop (already set)
       def self.set(key, value)
         key = self._key(key)
         value = self._validate!(key, value)
@@ -384,12 +417,12 @@ module Lich
       on conflict(`key`) do update set value = excluded.value, updated_at = excluded.updated_at;" % [self.db.literal(self.table_name), self.db.literal(key), self.db.literal(value), current_timestamp], [key]]
       end
 
-      # Deletes a key from the cache and queues a database DELETE on the background thread.
+      # Removes a key from the cache and queues a DELETE from the database.
       #
       # @param key [String, Symbol] the key to delete
       # @return [void]
       # @example
-      #   Infomon.delete!("old_config_key")
+      #   Infomon.delete!('old_setting')
       def self.delete!(key)
         key = self._key(key)
         self.cache.delete(key)
@@ -397,8 +430,10 @@ module Lich
       end
 
       # Flush all pending SQL operations and wait for completion.
-      # This is a barrier that ensures all queued writes have been executed.
-      # Returns true on success, false on timeout.
+      # This is a barrier: when it returns, every write queued before it has run,
+      # except while the database is busy, when some may still be held back for
+      # retry and have not landed yet (see drain_writes).
+      # Returns true once the barrier is reached, false on timeout.
       def self.flush(timeout_seconds: 5)
         return true if self.queue.empty?
 
@@ -416,18 +451,16 @@ module Lich
         end
       end
 
-      # Batch inserts or updates multiple key-value pairs in a single SQL statement.
+      # Inserts or replaces multiple key-value pairs in a single batch write for performance.
+      # Accepts a Hash or an array of [key, value] pairs. Only accepts Integer and String values.
+      # Returns :noop if all pairs are already cached with identical values.
+      # Updates the cache and queues a single INSERT OR REPLACE statement.
       #
-      # Accepts a hash (or multiple hashes) where only keys not already in the cache
-      # (or with pending failed writes) are inserted. Values are cached immediately;
-      # the write is queued asynchronously. Returns :noop if no new keys are found.
-      # Only Integer and String values are supported in batch mode.
-      #
-      # @param blob [Hash] one or more hashes of key => value pairs
-      # @return [void, Symbol] void if queued, or :noop if all keys are cached
+      # @param blob [Array] a single-argument Hash like {"key1" => value1, "key2" => value2}
+      # @return [Symbol, nil] returns :noop if no write was necessary; otherwise nil
       # @raise [RuntimeError] if any value is not Integer or String
       # @example
-      #   Infomon.upsert_batch({"exp_pool" => 500, "death_count" => 2})
+      #   Infomon.upsert_batch({"spell_1" => 10, "spell_2" => 15})
       def self.upsert_batch(*blob)
         updated = (blob.first.map { |k, v| [self._key(k), self._validate!(k, v)] } - self.cache.to_a.reject { |k, _| @unpersisted.key?(k) })
         return :noop if updated.empty?
@@ -443,9 +476,138 @@ module Lich
       on conflict(`key`) do update set value = excluded.value, updated_at = excluded.updated_at;" % [self.db.literal(self.table_name), pairs], updated.map(&:first)]
       end
 
+      # True when the failure is SQLite's "database is locked" (Sequel wraps it).
+      def self.busy_error?(error)
+        defined?(::SQLite3::BusyException) &&
+          (error.is_a?(::SQLite3::BusyException) || error.cause.is_a?(::SQLite3::BusyException))
+      end
+
+      # Returns the current time as measured by CLOCK_MONOTONIC (not affected by system clock adjustments).
+      # Used internally for backoff timing when the database is busy.
+      #
+      # @return [Float] seconds since an arbitrary epoch
+      # @api private
+      def self.monotonic_now
+        Process.clock_gettime(Process::CLOCK_MONOTONIC)
+      end
+
+      # True when a write for `key` is held back while the database is busy.
+      def self.pending_write?(key)
+        @deferred_lock.synchronize do
+          @deferred.any? { |_sql, keys| keys.include?(key) }
+        end
+      end
+
+      # Returns true if writes are currently held back due to database busy backoff.
+      # Used by the writer thread to decide whether to retry deferred writes.
+      #
+      # @return [Boolean] true if the backoff deadline has not yet passed
+      # @api private
+      def self.write_cooling_down?
+        !@busy_until.nil? && self.monotonic_now < @busy_until
+      end
+
+      # Next item for the writer thread. While writes are deferred it waits only until
+      # the backoff ends, so they are retried even if nothing new is queued. nil = timed out.
+      def self.next_queue_item
+        wait = @deferred_lock.synchronize do
+          next nil if @deferred.empty?
+
+          @busy_until ? [@busy_until - self.monotonic_now, 0].max : 0
+        end
+        wait.nil? ? self.queue.pop : self.queue.pop(timeout: wait)
+      end
+
+      # Adds a write to the pending list; past the cap the oldest are dropped and marked
+      # unpersisted, like any other failed write.
+      def self.defer_write(item)
+        dropped = 0
+        @deferred_lock.synchronize do
+          @deferred << item
+          while @deferred.size > MAX_DEFERRED_WRITES
+            @deferred.shift[1].each { |key| @unpersisted[key] = true }
+            dropped += 1
+          end
+        end
+        Lich.log "warning: Infomon dropped #{dropped} pending write(s) while the database stayed busy" if dropped > 0
+      end
+
+      # Runs pending writes in order until one finds the database busy.
+      def self.drain_writes
+        loop do
+          return if self.write_cooling_down?
+
+          item = @deferred_lock.synchronize { @deferred.first }
+          return unless item
+
+          outcome = self.attempt_write(item)
+          return if outcome == :busy
+
+          @deferred_lock.synchronize { @deferred.shift if @deferred.first.equal?(item) }
+        end
+      end
+
+      # One attempt at one pending write (the head of @deferred). Returns :ok, :busy (keep
+      # it pending, back off), :failed (drop it; its keys are marked unpersisted so a later
+      # set retries) or :stale (reset! cleared it while this thread waited for the mutex).
+      def self.attempt_write(item)
+        sql, keys = item
+        write_error = nil
+        report_in_game = false
+        busy = false
+        stale = false
+        Infomon.mutex.synchronize do
+          # reset! clears @deferred and rebuilds the table under this mutex. If it ran
+          # while this thread waited here, the write was for the dropped table and must
+          # not land in the new one.
+          stale = !@deferred_lock.synchronize { @deferred.first.equal?(item) }
+          next if stale
+
+          begin
+            Infomon.db.run(sql)
+            # Safe to clear: the queue is FIFO, so any later write for these keys
+            # runs after this and re-marks them if it fails.
+            keys.each { |key| @unpersisted.delete(key) }
+            @failure_reported = false
+            @busy_until = nil
+            @busy_backoff = nil
+          rescue StandardError => e
+            # Keep the cached value (Infomon's view of the game) and mark the keys so
+            # the next set/upsert_batch of the same value is retried instead of a :noop.
+            report_in_game = !@failure_reported
+            @failure_reported = true
+            keys.each { |key| @unpersisted[key] = true }
+            write_error = e
+            if self.busy_error?(e)
+              busy = true
+              backoff = @busy_backoff || BUSY_BACKOFF_START_S
+              @busy_until = self.monotonic_now + backoff
+              @busy_backoff = [backoff * 2, BUSY_BACKOFF_MAX_S].min
+            end
+          end
+        end
+        return :stale if stale
+        return :ok unless write_error
+
+        # Reported after releasing the DB mutex so a slow client write can't hold it.
+        # The game window gets one short line per failure streak (a streak ends at
+        # the next successful write); the log gets every failure in full.
+        if report_in_game
+          if busy
+            respond "--- Lich: warning: Infomon database is busy (locked by another Lich session); writes are delayed and will be retried"
+          else
+            shown = keys.first(3).join(', ')
+            shown += ', ...' if keys.size > 3
+            respond "--- Lich: error: Infomon write failed for #{keys.size} key(s) (#{shown}): #{write_error.message}"
+          end
+        end
+        Lich.log "error: Infomon write #{busy ? 'deferred (database busy)' : 'failed'} for #{keys.join(', ')}: #{write_error.class}: #{write_error.message}\n\t#{write_error.backtrace.join("\n\t")}"
+        busy ? :busy : :failed
+      end
+
       Thread.new do
         loop do
-          item = Infomon.queue.pop
+          item = Infomon.next_queue_item
           begin
             # Handle flush barrier tokens - signal completion and continue
             if item.is_a?(Queue)
@@ -453,37 +615,9 @@ module Lich
               next
             end
 
-            # Normal SQL statement processing
-            sql, keys = item
-            write_error = nil
-            report_in_game = false
-            Infomon.mutex.synchronize do
-              begin
-                Infomon.db.run(sql)
-                # Safe to clear: the queue is FIFO, so any later write for these keys
-                # runs after this and re-marks them if it fails.
-                keys.each { |key| @unpersisted.delete(key) }
-                @failure_reported = false
-              rescue StandardError => e
-                # Keep the cached value (Infomon's view of the game) and mark the keys so
-                # the next set/upsert_batch of the same value is retried instead of a :noop.
-                report_in_game = !@failure_reported
-                @failure_reported = true
-                keys.each { |key| @unpersisted[key] = true }
-                write_error = e
-              end
-            end
-            # Reported after releasing the DB mutex so a slow client write can't hold it.
-            # The game window gets one short line per failure streak (a streak ends at
-            # the next successful write); the log gets every failure in full.
-            if write_error
-              if report_in_game
-                shown = keys.first(3).join(', ')
-                shown += ', ...' if keys.size > 3
-                respond "--- Lich: error: Infomon write failed for #{keys.size} key(s) (#{shown}): #{write_error.message}"
-              end
-              Lich.log "error: Infomon write failed for #{keys.join(', ')}: #{write_error.class}: #{write_error.message}\n\t#{write_error.backtrace.join("\n\t")}"
-            end
+            # Normal SQL statement processing; a nil item is the backoff timing out
+            Infomon.defer_write(item) if item
+            Infomon.drain_writes
           rescue StandardError
             respond "--- Lich: error: Infomon ThreadQueue: #{$!}"
             Lich.log "error: Infomon ThreadQueue: #{$!}\n\t#{$!.backtrace.join("\n\t")}"

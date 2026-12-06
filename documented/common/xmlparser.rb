@@ -5,27 +5,23 @@ xmlparser.rb: Core lich file that defines the data extracted from SIMU's XML.
 require File.join(LIB_DIR, 'common', 'xml_entities.rb')
 require File.join(LIB_DIR, 'common', 'xmlparser', 'game_delta.rb')
 
-# Namespace for the Lich 5 scripting engine.
+# Namespace for the Lich game scripting engine.
 module Lich
-  # Namespace for shared (game-agnostic) parser and data structures.
+  # Common shared utilities and core classes for Lich.
   module Common
-    # Parses the game server's XML stream and exposes the character state to scripts.
+    # Parses XML server streams from GemStone IV and DragonRealms, extracting
+    # character state, room data, objects, and events into attributes readable by
+    # .lic scripts.
     #
-    # Lich receives the game server's real-time data as an XML stream and converts
-    # it to structured attributes. This parser handles both GemStone IV and DragonRealms,
-    # including both legacy and Saga-identity dialects. The parser is driven by Ox SAX
-    # callbacks (start_element, attr, attrs_done, text, end_element) from {Game.process_xml_data}.
+    # Receives input via the Ox SAX handler interface (start_element, attr, attrs_done,
+    # text, end_element, cdata) and routes parsed data to GameObj for inventory/room
+    # management and Creature for NPC/PC tracking. Maintains server-time synchronization
+    # and dialog/effect tracking for both games.
     #
-    # State is exposed as read-only attributes: {#mana}, {#health}, {#spirit}, {#stamina},
-    # {#room_id}, {#room_exits}, {#current_target_id}, {#prepared_spell}, and dozens more.
-    # Scripts read these to know the character's condition, inventory, and surroundings.
+    # This class is the bridge between the binary XML stream and XMLData's public API.
     #
-    # The parser also manages {GameObj} collections (items, creatures, players) by
-    # calling GameObj methods as it encounters container, inventory, and room data.
-    #
-    # @note The parser must never raise; all exceptions are caught in tag_start, text,
-    #   and tag_end and logged via {Lich.log}, then reset to recovery state.
-    # @see Game#process_xml_data the entry point that drives this parser
+    # @see GameObj
+    # @see Creature
     class XMLParser
       attr_reader :mana, :max_mana, :health, :max_health, :spirit, :max_spirit, :last_spirit,
                   :stamina, :max_stamina, :stance_text, :stance_value, :mind_text, :mind_value,
@@ -37,7 +33,7 @@ module Lich
                   :roundtime_end, :cast_roundtime_end, :last_pulse, :level, :next_level_value,
                   :next_level_text, :society_task, :stow_container_id, :name, :game, :in_stream,
                   :player_id, :prompt, :current_target_ids, :current_target_id, :room_window_disabled,
-                  :dialogs, :room_id, :previous_nav_rm, :nav_count, :show_room_id, :concentration, :max_concentration,
+                  :dialogs, :dialog_names, :room_id, :previous_nav_rm, :nav_count, :show_room_id, :concentration, :max_concentration,
                   :arrival_pcs, :room_player_hidden, :field_exp, :max_field_exp,
                   :ascension_exp, :exp, :until_next, :fashlonae, :lumnis, :rpa,
                   :room_climate, :room_terrain, :room_weather, :room_bonfire,
@@ -115,18 +111,44 @@ module Lich
       # Saga dialect's first fragment ("Also here: " or "Also here: Monster ")
       # always ends in whitespace because a player link follows it.
       DR_LEGACY_PLAYERS_RUN = /\AAlso here: .*\S\z/m.freeze
+      # The next player's title in a linked room players text run (group 1),
+      # with any "the body of"/"a stunned" prefix. It follows the run's last
+      # list separator: "Also here: " opens the list, ", " separates players
+      # and " and " comes before the last one. A title never contains a
+      # separator, so a description's own ", " or " and " ("coated in soot
+      # and wrapped in ash") is never taken for one. The link follows the
+      # title at once, so the title ends in a space or is empty. The run after
+      # the last player ("who is sitting.") ends in neither and has no title.
+      # " and " separates only when a title (a capital), a "the body of"/"a"
+      # prefix or the link itself follows, so the " and " inside GemStone's
+      # "a stunned and webbed " prefix stays part of the prefix.
+      ROOM_PLAYERS_SEPARATOR = '(?:, | and (?=[A-Z]|the body of |a |\z))'
+      # Pattern splitting a Saga-dialect room-players text run into description and next-player title.
+      #
+      # Matches the separator before a player's title ("Also here: " opens the list,
+      # ", " and " and " separate). The title captures everything after the separator
+      # up to end-of-string, then the caller's pre_match gives the description.
+      # A run after the last player ("who is sitting.") has no title match.
+      #
+      # @example
+      #   text = "(waiting for combat), "
+      #   ROOM_PLAYERS_TITLE_SPLIT.match(text)[1] #=> nil (separator at end, no title)
+      #   text = "(waiting for combat), A warrior "
+      #   ROOM_PLAYERS_TITLE_SPLIT.match(text)[1] #=> "A warrior "
+      # @see ROOM_PLAYERS_SEPARATOR
+      # @see #text (room players branch)
+      ROOM_PLAYERS_TITLE_SPLIT = /(?:\AAlso here: |#{ROOM_PLAYERS_SEPARATOR})((?:(?!#{ROOM_PLAYERS_SEPARATOR}).)* )?\z/m.freeze
       # Text before the container link on a stow container's header line.
       STOW_HEADER = /\A(?:In|On|Under|Behind) the\z/.freeze
       # The room number after a room title, in the legacy roomName style or a
       # Saga <room><name>: " (230008)", or " (**)" for a room without one.
       ROOM_NUMBER_SUFFIX = /\s*\((?:\d+|\*\*)\)\s*\z/.freeze
 
-      # Initializes a new XMLParser instance with empty/zero state.
+      # Initializes the XML parser with empty buffers and zeroed state.
       #
-      # All character attributes are zeroed or set to empty collections. The parser
-      # is ready to receive tag_start/text/tag_end calls (or Ox SAX callbacks) immediately
-      # after construction. The {#reset} method can later drop mid-parse state without
-      # reinitializing constants or parse errors.
+      # Sets up tracking for character attributes (health, mana, spirit, stamina, etc.),
+      # room state (description, exits, NPCs, PCs), inventory, spells, injuries, and
+      # server time synchronization. Used internally at session startup and during resets.
       #
       # @return [void]
       def initialize
@@ -264,6 +286,9 @@ module Lich
 
         # psm 3.0 dialogdata updates
         @dialogs = {}
+        # each dialog's progress bar id => its text, kept beside @dialogs so a
+        # name shared by two bars (two Sword Hymns) is not lost to one Hash key
+        @dialog_names = {}
 
         # real id updates
         # Default 0 (not nil) so a read before the first <nav> tag is a valid "no UID" value
@@ -338,13 +363,12 @@ module Lich
         z
       end
 
-      # Drops parse state accumulated mid-fragment (incomplete tag trees, staged data).
+      # Clears transient parser state after a malformed or incomplete XML fragment.
       #
-      # Called after a malformed/truncated XML fragment or by the parser when an
-      # exception occurs. Clears the tag stack, disables any in-flight {GameObj} refreshes
-      # (worn inventory, container fills), and drops cached state (creature status flags,
-      # room creature/mount tracking, DR name-id pairings). Does NOT reset character
-      # attributes (health, mana, etc.) or previously-published {GameObj} snapshots.
+      # Discards in-flight container refreshes, staged inventory commits, and creature
+      # status caches. The session's stream feature flags and learned stow container ID
+      # are preserved; a mid-stream desync does not change the dialect. Called internally
+      # on parse errors and after prompt to prepare for the next fragment.
       #
       # @return [void]
       # @api private
@@ -379,16 +403,17 @@ module Lich
         @dr_link_article = nil
       end
 
-      # Returns true when it is safe for a script to inject game commands.
+      # Whether the game is in a stable state for input commands.
       #
-      # On DragonRealms, returns false while a stream is open ({#in_stream}), bold
-      # text is active, or styled text is pending (which may precede more output).
-      # On GemStone, always returns true. Commands injected during an open stream or
-      # mid-render can corrupt output parsing.
+      # DragonRealms: returns false while a stream is open, bold text is active, or
+      # a style block is pending. GemStone: always true (no such constraints).
+      # Scripts poll this before sending commands to avoid desync.
       #
-      # @return [Boolean] true if it is safe to send commands now
+      # @return [Boolean] true if input is safe, false otherwise
       # @example
-      #   pause until safe_to_respond? if XMLData.game =~ /^DR/
+      #   if parser.safe_to_respond?
+      #     respond "cast spellname"
+      #   end
       def safe_to_respond?
         if @game =~ /^DR/
           !in_stream && !@bold && (!@current_style || @current_style.empty?)
@@ -397,29 +422,28 @@ module Lich
         end
       end
 
-      # Builds the GSL-format wound bitmask and stores it in {#@wound_gsl}.
+      # Encodes current wound injuries as a binary GSL (old GSL tag format) string.
       #
-      # Encodes the 14 body parts' wound levels (0-3 each, 2 bits per part) as a
-      # 30-bit binary string for the Wizard FE's GSL protocol. Order: nsys, leftEye,
-      # rightEye, back, abdomen, chest, leftHand, rightHand, leftLeg, rightLeg,
-      # leftArm, rightArm, neck, head. Called whenever the injuries change or the
-      # FE connects to sync state.
+      # Packs 14 body-part wound levels (nsys, leftEye, rightEye, back, abdomen, chest,
+      # leftHand, rightHand, leftLeg, rightLeg, leftArm, rightArm, neck, head) into a
+      # single binary representation for compatibility with legacy front-end clients.
+      # Updates @wound_gsl in place.
       #
       # @return [void]
-      # @api private
+      # @see #make_scar_gsl
       def make_wound_gsl
         @wound_gsl = sprintf("0b0%02b%02b%02b%02b%02b%02b%02b%02b%02b%02b%02b%02b%02b%02b", @injuries['nsys']['wound'], @injuries['leftEye']['wound'], @injuries['rightEye']['wound'], @injuries['back']['wound'], @injuries['abdomen']['wound'], @injuries['chest']['wound'], @injuries['leftHand']['wound'], @injuries['rightHand']['wound'], @injuries['leftLeg']['wound'], @injuries['rightLeg']['wound'], @injuries['leftArm']['wound'], @injuries['rightArm']['wound'], @injuries['neck']['wound'], @injuries['head']['wound'])
       end
 
-      # Builds the GSL-format scar bitmask and stores it in {#@scar_gsl}.
+      # Encodes current scar injuries as a binary GSL (old GSL tag format) string.
       #
-      # Encodes the 14 body parts' scar levels (0-3 each, 2 bits per part) as a
-      # 30-bit binary string for the Wizard FE's GSL protocol, in the same order as
-      # {#make_wound_gsl}. Called whenever the injuries change or the FE connects
-      # to sync state.
+      # Packs 14 body-part scar levels (nsys, leftEye, rightEye, back, abdomen, chest,
+      # leftHand, rightHand, leftLeg, rightLeg, leftArm, rightArm, neck, head) into a
+      # single binary representation for compatibility with legacy front-end clients.
+      # Updates @scar_gsl in place.
       #
       # @return [void]
-      # @api private
+      # @see #make_wound_gsl
       def make_scar_gsl
         @scar_gsl = sprintf("0b0%02b%02b%02b%02b%02b%02b%02b%02b%02b%02b%02b%02b%02b%02b", @injuries['nsys']['scar'], @injuries['leftEye']['scar'], @injuries['rightEye']['scar'], @injuries['back']['scar'], @injuries['abdomen']['scar'], @injuries['chest']['scar'], @injuries['leftHand']['scar'], @injuries['rightHand']['scar'], @injuries['leftLeg']['scar'], @injuries['rightLeg']['scar'], @injuries['leftArm']['scar'], @injuries['rightArm']['scar'], @injuries['neck']['scar'], @injuries['head']['scar'])
       end
@@ -444,27 +468,33 @@ module Lich
       #   }
       # end
 
-      # [Integer] Ten years in seconds; used as an infinite duration marker for
-      #   indefinite spell effects in the psm 3.0 {#dialogs} tracking.
+      # A ten-year duration in seconds, used as the expiry time for indefinite-duration
+      # spell effects in the PSM 3.0 progress bar parser.
+      #
+      # @see #parse_psm3_progressbar
       DECADE = 10 * 31_536_000
 
-      # Parses a psm 3.0 progressBar into the {#dialogs} effect tracker.
+      # Parses a PSM 3.0 progress bar element and stores the effect duration.
       #
-      # Stores an effect by both its string name and numeric id, with an expiry time.
-      # "Indefinite" effects are set to expire in {DECADE} seconds. Timed effects are
-      # parsed from HH:MM:SS format. Used for Buffs, Active Spells, Debuffs, and Cooldowns.
+      # Extracts effect name and remaining time from progressBar attributes, handling
+      # indefinite effects, old-format percentage/roisan/anlaen durations, and special
+      # cases like Stellar Collector. Stores both name and id keys in @dialogs[kind]
+      # so effects remain retrievable by either. The @dialog_names[kind] map is kept
+      # separately to preserve duplicate names (e.g. two Sword Hymn buffs).
       #
-      # @param kind [String] the dialog id ("Buffs", "Active Spells", etc.)
-      # @param attributes [Hash] the progressBar attributes; requires "id", "text", and "time"
+      # @param kind [String] dialog category: "Active Spells", "Buffs", "Cooldowns", or "Debuffs"
+      # @param attributes [Hash] element attributes: id (integer), text (effect name), time (duration string)
       # @return [void]
-      # @note Used internally by the {#dialogs} effect tracking (GemStone only).
-      # @api private
+      # @example
+      #   parse_psm3_progressbar("Active Spells", {"id" => "1", "text" => "Cure Disease", "time" => "2:45:30"})
+      #   # stores Time.now + 9930 seconds as @dialogs["Active Spells"]["Cure Disease"]
       def parse_psm3_progressbar(kind, attributes)
         @dialogs[kind] ||= {}
         id = attributes["id"].to_i
         name = attributes["text"]
         value = attributes["time"]
         return unless name && value
+        (@dialog_names[kind] ||= {})[id] = name
         # set the expiry for a decade for infinite duration effects
         return @dialogs[kind][name] = @dialogs[kind][id] = Time.now + DECADE if value.downcase.eql?("indefinite")
 
@@ -473,21 +503,23 @@ module Lich
         @dialogs[kind][name] = @dialogs[kind][id] = Time.now + (hour.to_i * 3600) + (minute.to_i * 60) + second.to_i
       end
 
-      # [Array<String>] Dialog category ids recognized by {#parse_psm3_progressbar}.
-      #   Used to filter effect progressBars in the parser.
+      # Valid PSM 3.0 progress bar dialog kinds tracked and cleared together.
+      #
+      # Used to identify dialogData clear events and filter progress bars to store in @dialogs.
       PSM_3_DIALOG_IDS = ["Buffs", "Active Spells", "Debuffs", "Cooldowns"]
 
       # assess stream parsing
       ASSESS_RANGES = { 'melee' => :melee, 'pole weapon' => :pole, 'missile' => :missile }.freeze
-      # [Regexp] Matches a combatant's relation and target in the assess stream.
+      # Pattern matching the relation and target from an assess line's positional phrase.
       #
-      # Extracts `:relation` (flanking/facing/beside/etc.) and `:target` (the
-      # opponent's name or "you"): e.g., "flanking a jeol moradu" or "facing you".
-      # If the line does not match, the entire rest-of-line is treated as relation
-      # with no specific target.
+      # Matches the full phrase ("facing a jeol moradu", "beside a pack hunter") and
+      # captures the relation type and target description separately. Used in #parse_assess_line
+      # to extract combat stance from raw assess stream text.
       #
       # @example
-      #   "flanking a jeol moradu" #=> {relation: "flanking", target: "a jeol moradu"}
+      #   ASSESS_RELATION.match("facing a jeol moradu")["relation"] #=> "facing"
+      #   ASSESS_RELATION.match("facing a jeol moradu")["target"] #=> "a jeol moradu"
+      # @see ASSESS_RANGES
       # @see #parse_assess_line
       ASSESS_RELATION = /^(?<relation>moving to flank|flanking|facing|behind|in front of|beside|advancing on|next to|to (?:the )?(?:left|right) of)\s+(?<target>.+)$/.freeze
 
@@ -580,9 +612,10 @@ module Lich
         @sax_attributes[name] = XmlEntities.decode(value)
       end
 
-      # Ox SAX callback: signals that all attributes for the current element have been set.
+      # Ox SAX callback: signals that all attributes for the current element have been read.
       #
-      # Fires {#tag_start} with the accumulated element name and attributes hash.
+      # Flushes accumulated @sax_attributes to tag_start (emulating REXML's single
+      # tag_start(name, hash) call). Attributes are decoded before this callback.
       #
       # @return [void]
       # @api private
@@ -590,11 +623,11 @@ module Lich
         tag_start(@sax_element, @sax_attributes)
       end
 
-      # Ox SAX callback: signals the close of an XML element.
+      # Ox SAX callback: signals the end of an XML element.
       #
-      # Routes to {#tag_end} to handle the element's close and update parser state.
+      # Delegates to tag_end for cleanup and state finalization.
       #
-      # @param name [String] the element name
+      # @param name [String] the closing element name
       # @return [void]
       # @api private
       def end_element(name)
@@ -722,17 +755,15 @@ module Lich
       end
       private :open_pending_inv_refresh
 
-      # Ox SAX callback: reports a parse error.
+      # Ox SAX callback: records a parse error without raising.
       #
-      # Collects malformed-XML messages from Ox into {#sax_parse_errors}. Unlike
-      # raising, Ox auto-balances and keeps parsing after an error, allowing recovery
-      # from truncated fragments. {Game.process_xml_data} inspects this array to
-      # distinguish almost-XML (a kept truncated read) from a genuinely desynced
-      # fragment.
+      # Ox auto-balances malformed XML and continues parsing; errors are collected
+      # here so the caller can distinguish routine truncation from genuine desync.
+      # Used by Game.process_xml_data to decide whether to discard a fragment.
       #
-      # @param message [String] the error message from Ox
-      # @param line [Integer] the line number where the error occurred
-      # @param column [Integer] the column number where the error occurred
+      # @param message [String] the error description
+      # @param line [Integer] line number in the XML
+      # @param column [Integer] column number in the XML
       # @return [void]
       # @api private
       def error(message, line, column)
@@ -774,34 +805,22 @@ module Lich
         candidate <= @server_time_offset
       end
 
-      # Handles the start of an XML element from the server stream.
+      # Ox SAX callback: handles the opening of an XML element.
       #
-      # The main entry point for parsing events (called by REXML or Ox, once per element,
-      # with accumulated attributes). Updates parser state for the element, manages
-      # {GameObj} refresh lifecycles, extracts character attributes (mana, health, room,
-      # target, spells), and coordinates creature tracking across game dialects.
+      # Routes ~100 element types to handlers for character state (progressBar),
+      # room/inventory structure (nav, compDef, inv, container), creatures (crtrStatus, a),
+      # time sync (prompt), streams (pushStream, popStream), and special cases like
+      # injuries and stow containers. Manages GameObj refresh lifecycle and creature
+      # status caching for both GemStone and DragonRealms dialects.
       #
-      # Core responsibilities:
-      # - Pushes the element name and id onto the active tag stack
-      # - Observes stream dialect features ({#observe_stream_feature})
-      # - Handles arrivals (<nav>): clears room state, coordinates {Lich::Claim} hiding
-      #   detection, and captures the real room UID
-      # - Manages {GameObj} container and inventory refreshes, including stow container
-      #   learning and DR worn-inventory deferred opens
-      # - Extracts character attributes from progressBar, roundTime, indicator, etc.
-      # - Manages creature tracking state, including creature status flags (<crtrStatus>)
-      #   and mount/rider inference on GemStone
-      # - Tracks server time and clock offset (NTP-style min-delay filter with staleness
-      #   and clock-step guards)
-      # - Manages stream state (assess, inv, bounty, familiar, etc.) and component opens
-      # - Syncs GSL (Wizard FE) tags when {#send_fake_tags} is true
+      # Catches and logs exceptions to prevent parser crashes; calls reset on error.
       #
-      # All exceptions are caught, logged, and trigger a {#reset}.
-      #
-      # @param name [String] the element name (e.g., "prompt", "progressBar")
-      # @param attributes [Hash] element attributes; keys and values are strings
+      # @param name [String] the element name
+      # @param attributes [Hash] element attributes as strings
       # @return [void]
       # @api private
+      # @see #text
+      # @see #tag_end
       def tag_start(name, attributes)
         # This is called once per element by REXML in games.rb
         # https://ruby-doc.org/stdlib-2.6.1/libdoc/rexml/rdoc/REXML/StreamListener.html
@@ -945,6 +964,7 @@ module Lich
           if name == 'dialogData' and attributes['clear'] == 't' and PSM_3_DIALOG_IDS.include?(attributes["id"])
             @dialogs[attributes["id"]] ||= {}
             @dialogs[attributes["id"]].clear
+            (@dialog_names[attributes["id"]] ||= {}).clear
             # detect a clear board request for effects, and send to activespell
             # (GemStone-only module; the shared parser must not raise without it)
             ActiveSpell.request_update if defined?(ActiveSpell)
@@ -978,11 +998,15 @@ module Lich
               GameObj.begin_reserve if attributes['id'].to_s == 'reserve'
             elsif attributes['id'].to_s == 'inv'
               # The linked worn-items list is a complete refresh, as on GemStone.
-              # An open INV LIST scrape already owns the worn staging, so none
-              # opens here then. The legacy list is plain text (no GameObj
-              # entries). Until the stream's first link has been seen (a login's
-              # first list arrives before it) the dialect is unknown, so the
-              # refresh waits for the list's first link; a legacy list has none.
+              # DRParser's INV LIST and INV SEARCH scrapes leave the worn list to
+              # it (they write container contents only); the inventoryManager
+              # feed (Lich::Common::Inventory#register_with_gameobj) also writes
+              # the worn list, with its own begin_inv/commit_inv. If another
+              # writer holds the worn staging, none opens here. The legacy list
+              # is plain text (no GameObj entries). Until the stream's first link
+              # has been seen (a login's first list arrives before it) the
+              # dialect is unknown, so the refresh waits for the list's first
+              # link; a legacy list has none.
               @inv_stream_pending = false
               unless GameObj.inv_refresh_open?
                 if stream_feature?(:links)
@@ -1412,32 +1436,22 @@ module Lich
         end
       end
 
-      # Handles text content between XML tags from the server stream.
+      # Ox SAX callback: processes text content and CDATA sections.
       #
-      # Processes text nodes in the context of active element tags and streams.
-      # Manages character state, item/creature/player names and statuses, room descriptions,
-      # and specialized streams (assess, bounty, familiar). Implements dialect-specific
-      # logic for GemStone vs. DragonRealms legacy and Saga dialects.
+      # Routes text to handlers based on active tags and streams: character attributes
+      # (prompt, spells), room state (description, exits, NPCs, PCs), inventory items,
+      # and specialty streams (assess, bounty, familiar). Handles both Saga-identity and
+      # legacy DragonRealms dialects differently (the former links creatures/items,
+      # the latter uses plain text). Decodes standard XML entities and manages creature
+      # name backfill for legacy DR streams.
       #
-      # Core responsibilities:
-      # - Decodes XML entities (Ox does not auto-decode when convert_special is false)
-      # - Extracts DR active spell tracking (percWindow stream) with duration parsing
-      # - Captures room name, exits, and descriptions
-      # - Creates {GameObj} instances: items (inv), npcs (room objs), players (room players),
-      #   right/left hand items
-      # - Handles creature name and status annotation on GemStone and Saga-dialect DR
-      # - On legacy-dialect DR: parses plain-text worn/room player lists and splits them
-      # - Handles familiar room and item tracking (percfamiliar stream)
-      # - Builds the assess stream buffer line-by-line
-      # - Detects player hiding ("obvious signs of someone hiding")
-      # - Syncs Wizard FE GSL tags for equipped items, prepared spell, etc.
+      # Catches and logs exceptions to prevent parser crashes; calls reset on error.
       #
-      # All exceptions are caught, logged, and trigger a {#reset}.
-      #
-      # @param text_string [String] the text content (Windows-1252 encoded, with standard
-      #   XML entities left encoded for this parser to decode)
+      # @param text_string [String] decoded text content
       # @return [void]
       # @api private
+      # @see #tag_start
+      # @see #tag_end
       def text(text_string)
         # Called by Ox once per text node. Decode the standard XML entities (Ox
         # runs with convert_special: false; see Lich::Common::XmlEntities).
@@ -1675,14 +1689,31 @@ module Lich
                   }
                   GameObj.commit_room_players
                 else
-                  if @pc && ((text_string =~ /^ who (?:is|appears) ([\w\s]+)(?:,| and|\.|$)/) || (text_string =~ / \(([\w\s]+)\)(?: \(([\w\s]+)\))?/))
+                  # A run between two player links holds the previous player's
+                  # description, then the list separator, then the next
+                  # player's title. Split them first, so neither regex below
+                  # can read into the other half.
+                  if (split = text_string.match(ROOM_PLAYERS_TITLE_SPLIT))
+                    description = split.pre_match
+                    title = split[1]
+                    # A separator starts a new player slot: a title or prefix
+                    # read before it belongs to no later player.
+                    @player_title = nil
+                    @player_status = nil
+                  else
+                    description = text_string
+                    title = nil
+                  end
+                  if @pc && ((description =~ /^ who (?:is|appears) ([\w\s]+)(?:,| and|\.|$)/) || (description =~ / \(([\w\s]+)\)(?: \(([\w\s]+)\))?/))
                     @pc_status = @pc_status ? "#{@pc_status} #{$1}" : $1
                     @pc_status = "#{@pc_status} #{$2}" if $2
                     @pc.status = @pc_status
                   end
-                  if text_string =~ /(?:^Also here: |, )(?:a )?([a-z\s]+)?([\w\s\-!\?',]+)?$/
-                    @player_status = ($1.strip.gsub('the body of', 'dead')) if $1
-                    @player_title = $2
+                  # A local MatchData, not $1/$2: the gsub resets $~, which
+                  # used to drop the title after "the body of"/"a stunned".
+                  if title && (parts = title.match(/\A(?:a )?([a-z\s]+)?(.*)\z/m))
+                    @player_status = parts[1].strip.gsub('the body of', 'dead') if parts[1]
+                    @player_title = parts[2] unless parts[2].empty?
                   end
                 end
               end
@@ -1763,24 +1794,20 @@ module Lich
         end
       end
 
-      # Handles the close of an XML element from the server stream.
+      # Ox SAX callback: handles the closing of an XML element.
       #
-      # Finalizes element state, commits {GameObj} refreshes, and updates room/stream
-      # accounting. Ignores synthetic closes (mismatched closing tags that Ox auto-balances).
+      # Commits staged refreshes when room components close (room objs, players, desc),
+      # finalizes inv entries, processes room counts, and updates exit displays. Ignores
+      # synthetic/unmatched closes (Ox auto-balances malformed XML). Increments
+      # @room_count at compass close for DragonRealms (the room state is complete then).
       #
-      # Core responsibilities:
-      # - Pops the element name from the active tag stack (no-op if mismatched)
-      # - On inv close: commits any stowed item or container item to GameObj
-      # - On compass close: increments room count, handles DR compass / room window state
-      # - On component/compDef close: commits staged GameObj refreshes (room objs, players, desc)
-      # - On popStream close for assess: parses and stores the buffered assess line
-      # - Syncs Wizard FE GSL room exits on stream close
+      # Catches and logs exceptions to prevent parser crashes; calls reset on error.
       #
-      # All exceptions are caught, logged, and trigger a {#reset}.
-      #
-      # @param name [String] the element name being closed
+      # @param name [String] the closing element name
       # @return [void]
       # @api private
+      # @see #tag_start
+      # @see #text
       def tag_end(name)
         # Called once per element close. Ox synthesizes an end for a stray closing
         # tag -- a close with no matching open (e.g. a desynced </prompt> whose

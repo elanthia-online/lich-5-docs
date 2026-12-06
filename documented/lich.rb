@@ -1,11 +1,9 @@
 require 'time'
 require_relative 'common/sqlite_connection'
-# Namespace for Lich 5 scripting engine core functionality, including database
-# management, display settings, host configuration, and deprecated legacy accessors.
+# Lich 5 scripting engine for GemStone IV and DragonRealms.
 #
-# Most user scripts interact with Lich through {Vars}, {Script}, and other specific
-# modules rather than directly calling Lich.* methods. See individual method
-# documentation for their public contracts.
+# Provides core APIs for script authors to access game state, manage settings,
+# interact with the front end, and control database operations.
 module Lich
   # --- Minimal DB maintenance helpers (simple + safe) ---
   # Stores last maintenance timestamp and summary in lich_settings.
@@ -14,13 +12,12 @@ module Lich
     File.join(DATA_DIR, 'lich.db3.maint.lock')
   end
 
-  # Retrieves the timestamp of the last database maintenance operation.
+  # Retrieves the ISO 8601 UTC timestamp of the last database maintenance run.
   #
-  # Reads from the lich_settings table and retries on SQLite3::BusyException.
-  # Returns nil if the setting does not exist or if a read error occurs (other than
-  # busy contention).
+  # Retries on SQLite3::BusyException. Returns nil on parse errors or if the
+  # setting has never been recorded.
   #
-  # @return [String, nil] ISO 8601 UTC timestamp, or nil if no maintenance has been recorded
+  # @return [String, nil] ISO 8601 UTC timestamp, or nil if not yet recorded
   def Lich.db_maint_last_at
     ts = nil
     begin
@@ -34,14 +31,13 @@ module Lich
     ts
   end
 
-  # Records a database maintenance operation with timestamp and optional summary.
+  # Records the timestamp and optional summary of a database maintenance run.
   #
-  # Creates the lich_settings table if it does not exist, then writes the
-  # db_maint_last_at and db_maint_last_note settings via INSERT OR REPLACE.
-  # The note is UTF-8 encoded before storage. Retries on SQLite3::BusyException.
+  # Creates the lich_settings table if it does not exist. Automatically retries
+  # on SQLite3::BusyException. Logs errors but does not raise.
   #
-  # @param iso_utc [String] ISO 8601 UTC timestamp (e.g., from Time.now.utc.iso8601)
-  # @param note [String] optional summary of the maintenance operation (default '')
+  # @param iso_utc [String] the ISO 8601 UTC timestamp to persist
+  # @param note [String] optional summary (e.g., "VACUUM ok pages 100->50")
   # @return [void]
   def Lich.db_maint_set!(iso_utc, note = '')
     begin
@@ -56,15 +52,15 @@ module Lich
     end
   end
 
-  # Determines whether database maintenance is due based on elapsed time.
+  # Checks whether database maintenance is due based on elapsed time since
+  # the last run.
   #
-  # Returns true if no maintenance timestamp is recorded, or if the last recorded
-  # time is older than the specified number of months. Treats the timestamp as
-  # ISO 8601 and compares against the current UTC time. Returns true on parse errors
-  # or if last_at is nil.
+  # Returns true if no prior run has been recorded, the timestamp is empty or
+  # unparseable, or the last run was more than +months+ ago (calculated as
+  # months * 30 days). On parse errors, logs and returns true.
   #
-  # @param months [Integer] interval in months between maintenance operations (default 6)
-  # @return [Boolean] true if VACUUM should be attempted, false otherwise
+  # @param months [Integer] the interval in months; default 6
+  # @return [Boolean] true if maintenance should run
   def Lich.db_maint_due?(months = 6)
     last = Lich.db_maint_last_at
     return true if last.nil? || last.empty?
@@ -162,17 +158,16 @@ module Lich
   @@debug_messaging = nil # boolean
   @@max_debug_logs  = nil # integer
 
-  # Returns the Mutex protecting access to Lich.db.
+  # Returns the shared Mutex protecting database access across threads.
   #
-  # @return [Mutex] the shared database mutex
+  # @return [Mutex] the database lock
   def self.db_mutex
     @@db_mutex
   end
 
   # Acquires the database mutex if not already owned by the current thread.
   #
-  # Logs errors to stderr and sends a respond message on acquisition failure.
-  # Does nothing if the mutex is already held by this thread.
+  # Logs errors but does not raise.
   #
   # @return [void]
   def self.mutex_lock
@@ -184,10 +179,9 @@ module Lich
     end
   end
 
-  # Releases the database mutex if currently owned by the calling thread.
+  # Releases the database mutex if owned by the current thread.
   #
-  # Logs errors to stderr and sends a respond message on release failure.
-  # Does nothing if the mutex is not currently owned by this thread.
+  # Logs errors but does not raise.
   #
   # @return [void]
   def self.mutex_unlock
@@ -199,15 +193,15 @@ module Lich
     end
   end
 
-  # Delegates deprecated Lich.* variable access to Vars.*.
+  # Handles calls to deprecated Lich.* variables by forwarding to Vars.
   #
-  # Emits a deprecation warning (at most once per 5 minutes) directing script authors
-  # to use Vars instead. Calls are delegated transparently to Vars.method_missing.
+  # Logs a deprecation warning to stderr and the game once per 5-minute window.
+  # Scripts should use Vars.* instead.
   #
-  # @param arg1 [Object] the variable name or method call
-  # @param arg2 [String] optional secondary argument (default '')
-  # @return [Object] the result of delegating to Vars
   # @api private
+  # @param arg1 [String, Symbol] the variable name or first argument
+  # @param arg2 [String] optional second argument
+  # @return [Object] the result from Vars.method_missing
   def Lich.method_missing(arg1, arg2 = '')
     if (Time.now.to_i - @@last_warn_deprecated) > 300
       respond "--- warning: Lich.* variables will stop working in a future version of Lich.  Use Vars.* (offending script: #{Script.current.name || 'unknown'})"
@@ -216,13 +210,13 @@ module Lich
     Vars.method_missing(arg1, arg2)
   end
 
-  # Locates the installation path for a game front-end by name.
+  # Locates the installation path of a front end by name.
   #
-  # Uses Lich::Common::FrontendLocator if available; falls back to legacy global
-  # variables ($wiz_fe_loc, $sf_fe_loc) for Wizard and Stormfront respectively.
+  # Attempts to use Lich::Common::FrontendLocator if available. Falls back to
+  # global variables for Wizard and Stormfront. Returns nil if not found.
   #
-  # @param fe [String] front-end identifier (e.g., "wizard", "stormfront")
-  # @return [String, nil] the front-end installation path, or nil if not found
+  # @param fe [String] the front-end name (e.g., "wizard", "stormfront")
+  # @return [String, nil] the installation path, or nil if not found
   def Lich.seek(fe)
     if defined?(Lich::Common::FrontendLocator)
       return Lich::Common::FrontendLocator.compatibility_location(fe)
@@ -245,14 +239,12 @@ module Lich
     @@lich_db ||= open_sqlite_db("#{DATA_DIR}/lich.db3")
   end
 
-  # Initializes the Lich database schema on first run.
+  # Initializes the Lich database schema.
   #
-  # Creates all core tables if they do not exist: script_setting, script_auto_settings,
-  # lich_settings, uservars, session_summary_state, and indexes. Applies idempotent
-  # ALTER TABLE statements for backward-compatible migration (tolerating duplicate
-  # column errors). Retries on SQLite3::BusyException.
-  #
-  # Called once at Lich startup to ensure the database structure is ready.
+  # Creates all core tables (script_setting, script_auto_settings, lich_settings,
+  # uservars, session_summary_state, and others) if they do not exist. Idempotently
+  # adds newer columns to session_summary_state via ALTER TABLE, tolerating
+  # duplicate-column errors. Automatically retries on SQLite3::BusyException.
   #
   # @return [void]
   def Lich.init_db
@@ -296,34 +288,28 @@ module Lich
     end
   end
 
-  # Disabled stub for class variable access.
+  # Intentionally disabled; always returns nil.
   #
-  # Always returns nil. Prevents scripts from calling Lich.class_variable_get.
-  #
-  # @return [nil]
   # @api private
+  # @return [nil]
   def Lich.class_variable_get(*_a); nil; end
 
-  # Disabled stub for class evaluation.
+  # Intentionally disabled; always returns nil.
   #
-  # Always returns nil. Prevents scripts from calling Lich.class_eval.
-  #
-  # @return [nil]
   # @api private
+  # @return [nil]
   def Lich.class_eval(*_a); nil; end
 
-  # Disabled stub for module evaluation.
+  # Intentionally disabled; always returns nil.
   #
-  # Always returns nil. Prevents scripts from calling Lich.module_eval.
-  #
-  # @return [nil]
   # @api private
+  # @return [nil]
   def Lich.module_eval(*_a); nil; end
 
   # Writes a timestamped message to stderr.
   #
-  # Used internally by Lich to log debug, error, and informational messages.
-  # The timestamp is in YYYY-MM-DD HH:MM:SS format (UTC).
+  # Used by the core engine for diagnostics. Prepends a timestamp in
+  # YYYY-MM-DD HH:MM:SS format.
   #
   # @param msg [String] the message to log
   # @return [void]
@@ -331,18 +317,18 @@ module Lich
     $stderr.puts "#{Time.now.strftime("%Y-%m-%d %H:%M:%S")}: #{msg}"
   end
 
-  # Records a deprecation warning for outdated script API usage.
+  # Logs a deprecation notice once and caches it to avoid spam.
   #
-  # Logs the warning to stderr (if debug_log is true) and optionally displays it in-game
-  # via Lich::Messaging (if fe_log is true). By default, each unique message is logged
-  # only once (limit_log: true) to avoid spam. The warning includes the calling script name.
+  # By default logs to stderr and caches the message. If +limit_log+ is true,
+  # the same message will never be logged twice. Logs are also displayed to the
+  # game via Lich::Messaging if +fe_log+ is true.
   #
-  # @param old_object [String] the deprecated method or variable name (default '')
-  # @param new_object [String] the recommended replacement (default '')
-  # @param script_location [String] the script calling the deprecated code (default current script name or 'unknown')
-  # @param debug_log [Boolean] whether to log to stderr (default true)
-  # @param fe_log [Boolean] whether to display in-game (default false)
-  # @param limit_log [Boolean] whether to suppress duplicate messages (default true)
+  # @param old_object [String] the deprecated API name or symbol
+  # @param new_object [String] the replacement API or recommended approach
+  # @param script_location [String] the script name or location; defaults to current script
+  # @param debug_log [Boolean] if true, write to stderr; default true
+  # @param fe_log [Boolean] if true, also write to the game via bold messaging; default false
+  # @param limit_log [Boolean] if true, suppress duplicate messages; default true
   # @return [void]
   def Lich.deprecated(old_object = '', new_object = '', script_location = "#{Script.current.name || 'unknown'}", debug_log: true, fe_log: false, limit_log: true)
     msg = "Deprecated call to #{old_object} used in #{script_location}. Please change to #{new_object} instead!"
@@ -352,9 +338,7 @@ module Lich
     @@deprecated_log.push(msg) unless @@deprecated_log.include?(msg)
   end
 
-  # Displays all recorded deprecation warnings to the game window.
-  #
-  # Iterates over the internal deprecation log and responds with each message.
+  # Displays all cached deprecation notices to the game.
   #
   # @return [void]
   def Lich.show_deprecated_log
@@ -363,22 +347,18 @@ module Lich
     end
   end
 
-  # Displays a modal message box with optional buttons and icon.
+  # Displays a native dialog box or stdout message, platform-aware.
   #
-  # On Windows (Win32), uses native MessageBox; on Linux/Mac with Gtk, uses a Gtk dialog;
-  # otherwise writes to stdout. Accepts a String (converted to message) or a Hash with keys:
-  # :message, :buttons, :icon, :title.
+  # On Windows with Win32 available, shows a MessageBox. On Linux/Mac with GTK
+  # available, shows a GTK::MessageDialog. Otherwise prints to stdout if a TTY
+  # is attached. Accepts both a plain message string or a hash of options.
   #
-  # :buttons may be :ok, :ok_cancel, or :yes_no; :icon may be :error, :question, :warning,
-  # or omitted. The title defaults to "Lich vVERSION".
-  #
-  # @param args [String, Hash] either a message string or options hash
-  # @return [Symbol, nil] :ok, :cancel, :yes, :no, or nil (if dismissed or unsupported platform)
-  # @example Show a simple message
-  #   Lich.msgbox("Script finished.")
-  # @example Show a yes/no dialog
-  #   response = Lich.msgbox(message: "Continue?", buttons: :yes_no, icon: :question, title: "Confirm")
-  #   respond response.to_s
+  # @param args [String, Hash] a message string or hash with keys:
+  #   - +:message+ [String] the dialog text (required)
+  #   - +:title+ [String] the dialog title; defaults to "Lich v{version}"
+  #   - +:buttons+ [Symbol] :ok, :ok_cancel, or :yes_no (default :ok)
+  #   - +:icon+ [Symbol] :error, :question, :warning, or nil for default (default nil)
+  # @return [Symbol, nil] :ok, :cancel, :yes, :no, or nil if no button was pressed
   def Lich.msgbox(args)
     args = { message: args.to_s } unless args.is_a?(Hash)
     if defined?(Win32)
@@ -454,13 +434,13 @@ module Lich
     end
   end
 
-  # Retrieves the Simutronics launcher command from the system registry.
+  # Retrieves the registry-stored command to launch the SimuTronics game launcher.
   #
-  # On Windows, queries HKEY_LOCAL_MACHINE\\Software\\Classes\\Simutronics.Autolaunch\\Shell\\Open\\command.
-  # On Linux/Mac with Wine, queries the equivalent Wine registry key.
-  # Returns nil on unsupported platforms or if the registry key is not found.
+  # On Windows, queries HKEY_LOCAL_MACHINE for the autolaunch handler. On Wine,
+  # reads the registry via Wine.registry_gets. Returns nil on other platforms or
+  # if no launcher is registered.
   #
-  # @return [String, nil] the launcher command path, or nil if not available
+  # @return [String, nil] the full command line to invoke the launcher
   def Lich.get_simu_launcher
     if defined?(Win32)
       begin
@@ -484,16 +464,14 @@ module Lich
     end
   end
 
-  # Integrates Lich into the Simutronics Game Entry (SGE) launcher on Windows.
+  # Registers Lich as the SimuTronics Game Entry (SGE) launcher.
   #
-  # Requires administrator privileges. Modifies the registry to redirect the SGE launcher
-  # to launch Lich, then Lich launches the game. Returns false if already linked or if the
-  # operation fails (insufficient privileges, registry errors, etc.).
+  # On Windows, modifies the registry to redirect SGE launches to Lich (requires
+  # admin privileges; prompts via UAC if needed). On Wine, updates the Wine registry.
+  # Returns true if already linked, true on success, false on failure. On other
+  # platforms, returns false.
   #
-  # On Windows without admin, attempts elevation via ShellExecuteEx with 'runas' verb.
-  # On Wine/Linux, updates the Wine registry equivalently.
-  #
-  # @return [Boolean] true if successfully linked or already linked, false on error
+  # @return [Boolean] true if linked or already linked; false on failure
   def Lich.link_to_sge
     if defined?(Win32)
       if Win32.admin?
@@ -562,13 +540,14 @@ module Lich
     end
   end
 
-  # Removes Lich from the Simutronics Game Entry (SGE) launcher on Windows.
+  # Unregisters Lich as the SimuTronics Game Entry (SGE) launcher.
   #
-  # Reverses a previous link_to_sge operation by restoring the original launcher
-  # command in the registry. Requires administrator privileges; attempts elevation
-  # via ShellExecuteEx if run without admin.
+  # Reverses a prior .link_to_sge call. On Windows, restores the original launcher
+  # command to the registry (requires admin; prompts via UAC if needed). On Wine,
+  # restores the Wine registry. Returns true if not linked or on success, false on
+  # failure. Returns false on other platforms.
   #
-  # @return [Boolean] true if successfully unlinked or was never linked, false on error
+  # @return [Boolean] true if unlinked or was not linked; false on failure
   def Lich.unlink_from_sge
     if defined?(Win32)
       if Win32.admin?
@@ -619,13 +598,14 @@ module Lich
     end
   end
 
-  # Integrates Lich into the Simutronics Autolaunch (SAL) protocol on Windows.
+  # Registers Lich as the handler for Simutronics AutoLaunch (SAL) URIs.
   #
-  # Modifies the registry to handle Simutronics.Autolaunch URIs (SAL links) by routing
-  # them through Lich before launching the game. Requires administrator privileges;
-  # attempts elevation via ShellExecuteEx if run without admin.
+  # On Windows, modifies the registry for the .autolaunch protocol handler
+  # (requires admin; prompts via UAC if needed). On Wine, updates the Wine registry.
+  # Returns true if already linked, true on success, false on failure. On other
+  # platforms, returns false.
   #
-  # @return [Boolean] true if successfully linked or already linked, false on error
+  # @return [Boolean] true if linked or already linked; false on failure
   def Lich.link_to_sal
     if defined?(Win32)
       if Win32.admin?
@@ -695,13 +675,14 @@ module Lich
     end
   end
 
-  # Removes Lich from the Simutronics Autolaunch (SAL) protocol on Windows.
+  # Unregisters Lich as the handler for Simutronics AutoLaunch (SAL) URIs.
   #
-  # Reverses a previous link_to_sal operation by restoring the original SAL handler
-  # command in the registry. Requires administrator privileges; attempts elevation
-  # via ShellExecuteEx if run without admin.
+  # Reverses a prior .link_to_sal call. On Windows, restores the original handler
+  # in the registry (requires admin; prompts via UAC if needed). On Wine, restores
+  # the Wine registry. Returns true if not linked or on success, false on failure.
+  # Returns false on other platforms.
   #
-  # @return [Boolean] true if successfully unlinked or was never linked, false on error
+  # @return [Boolean] true if unlinked or was not linked; false on failure
   def Lich.unlink_from_sal
     if defined?(Win32)
       if Win32.admin?
@@ -752,25 +733,24 @@ module Lich
     end
   end
 
-  # Returns the path to the system hosts file.
+  # Returns the path to the system hosts file, searching if not yet cached.
   #
-  # Caches the result after the first lookup. Calls find_hosts_file to locate it if
-  # not already cached.
+  # On first call, invokes .find_hosts_file to locate it and caches the result.
+  # Returns false if not found (cached as a falsey sentinel).
   #
-  # @return [String, Boolean] the hosts file path, or false if not found
+  # @return [String, Boolean] the absolute path to hosts, or false if not found
   def Lich.hosts_file
     Lich.find_hosts_file if @@hosts_file.nil?
     return @@hosts_file
   end
 
-  # Locates the hosts file on the current system.
+  # Locates the system hosts file and caches its path.
   #
-  # On Windows, queries the registry for the TCP/IP database path or searches standard
-  # Windows locations (C:\\windows\\system32\\drivers\\etc\\hosts, etc.). On macOS/Linux,
-  # checks /etc/hosts and /private/etc/hosts. Caches and returns the result, or false
-  # if not found.
+  # On Windows, queries the registry for the TCP/IP database path, then checks
+  # standard locations. On Linux/Mac, checks /etc/hosts and /private/etc/hosts.
+  # Sets @@hosts_file to the found path or false if not found.
   #
-  # @return [String, Boolean] the hosts file path, or false if not found
+  # @return [String, Boolean] the absolute path, or false if not found
   def Lich.find_hosts_file
     if defined?(Win32)
       begin
@@ -808,14 +788,14 @@ module Lich
     return (@@hosts_file = false)
   end
 
-  # Adds a localhost entry to the hosts file for testing purposes.
+  # Adds an entry to the system hosts file, redirecting a game host to 127.0.0.1.
   #
-  # Backs up the current hosts file to hosts.bak, then appends a line mapping
-  # game_host to 127.0.0.1. Restores the backup on exit. Returns false if the
-  # hosts file does not exist or if a backup already exists.
+  # Backs up the original to hosts.bak first. Registers an at_exit handler to
+  # restore the hosts file on shutdown. Returns false if no hosts file is found,
+  # a backup already exists, or on write errors.
   #
-  # @param game_host [String] the game hostname to redirect to localhost
-  # @return [Boolean] true on success, false if hosts file not found or backup exists
+  # @param game_host [String] the game server hostname to redirect (e.g., "gs4.simutronics.net")
+  # @return [Boolean] true on success; false if the hosts file is not found or in use
   def Lich.modify_hosts(game_host)
     if Lich.hosts_file and File.exist?(Lich.hosts_file)
       at_exit { Lich.restore_hosts }
@@ -838,11 +818,10 @@ module Lich
     end
   end
 
-  # Restores the hosts file from backup (hosts.bak).
+  # Restores the system hosts file from its backup (hosts.bak).
   #
-  # Called automatically on exit if modify_hosts was used. Replaces the current
-  # hosts file with the backed-up version and removes the .bak file. Exits with
-  # code 1 and logs the error if restoration fails.
+  # Exits with status 1 on critical errors. Silently returns if no backup exists
+  # or if the hosts file is not found.
   #
   # @return [void]
   def Lich.restore_hosts
@@ -867,10 +846,10 @@ module Lich
 
   # Checks whether inventory boxes are enabled for a player.
   #
-  # Queries the enable_inventory_boxes table and retries on SQLite3::BusyException.
+  # Queries the enable_inventory_boxes table. Retries on SQLite3::BusyException.
   #
-  # @param player_id [Integer, #to_i] the player ID
-  # @return [Boolean] true if inventory boxes are enabled for this player, false otherwise
+  # @param player_id [Integer, String] the player ID to check
+  # @return [Boolean] true if enabled; false otherwise
   def Lich.inventory_boxes(player_id)
     begin
       v = Lich.db.get_first_value('SELECT player_id FROM enable_inventory_boxes WHERE player_id=?;', [player_id.to_i])
@@ -887,11 +866,11 @@ module Lich
 
   # Enables or disables inventory boxes for a player.
   #
-  # Inserts a row into enable_inventory_boxes if enabled is true, or deletes the row
-  # if false. Retries on SQLite3::BusyException.
+  # If +enabled+, inserts (or replaces) a row in enable_inventory_boxes. If
+  # disabled, deletes any existing row. Retries on SQLite3::BusyException.
   #
-  # @param player_id [Integer, #to_i] the player ID
-  # @param enabled [Boolean] true to enable, false to disable
+  # @param player_id [Integer, String] the player ID to modify
+  # @param enabled [Boolean] true to enable; false to disable
   # @return [nil]
   def Lich.set_inventory_boxes(player_id, enabled)
     if enabled
@@ -912,9 +891,9 @@ module Lich
     nil
   end
 
-  # Retrieves the Windows game launch method preference.
+  # Retrieves the Windows launch method preference.
   #
-  # Reads from lich_settings and retries on SQLite3::BusyException.
+  # Queries the lich_settings table. Retries on SQLite3::BusyException.
   #
   # @return [String, nil] the stored launch method, or nil if not set
   def Lich.win32_launch_method
@@ -927,12 +906,11 @@ module Lich
     val
   end
 
-  # Stores the Windows game launch method preference.
+  # Persists the Windows launch method preference.
   #
-  # Writes to lich_settings as UTF-8 encoded string via INSERT OR REPLACE.
-  # Retries on SQLite3::BusyException.
+  # Stores the value in lich_settings. Retries on SQLite3::BusyException.
   #
-  # @param val [#to_s] the launch method to store
+  # @param val [String] the launch method to persist
   # @return [void]
   def Lich.win32_launch_method=(val)
     begin
@@ -943,17 +921,14 @@ module Lich
     end
   end
 
-  # Normalizes game server host and port for known redirects.
+  # Normalizes game host and port pairs to current server addresses.
   #
-  # Maps legacy game server addresses to their current Storm endpoints:
-  # gs-plat.simutronics.net:10121 → storm.gs4.game.play.net:10124 (Platinum)
-  # gs3.simutronics.net:4900 → storm.gs4.game.play.net:10024 (Prime)
-  # gs4.simutronics.net:10321 → storm.gs4.game.play.net:10324 (Shattered)
-  # prime.dr.game.play.net:4901 → dr.simutronics.net:11024 (DragonRealms Prime)
+  # Redirects obsolete addresses to their modern equivalents (e.g.,
+  # gs-plat.simutronics.net:10121 -> storm.gs4.game.play.net:10124).
   #
   # @param gamehost [String] the game server hostname
-  # @param gameport [Integer, #to_i] the game server port
-  # @return [Array(String, Integer)] the normalized [gamehost, gameport] pair
+  # @param gameport [Integer, String] the game server port
+  # @return [Array<(String, Integer)>] the [gamehost, gameport] pair, possibly updated
   def Lich.fix_game_host_port(gamehost, gameport)
     if (gamehost == 'gs-plat.simutronics.net') and (gameport.to_i == 10121)
       gamehost = 'storm.gs4.game.play.net'
@@ -971,14 +946,13 @@ module Lich
     [gamehost, gameport]
   end
 
-  # Reverses game server normalization, converting Storm endpoints back to legacy addresses.
+  # Reverts game host and port pairs from modern addresses to legacy ones.
   #
-  # Inverse of fix_game_host_port: maps Storm consolidated servers back to their
-  # original pre-consolidation hostnames and ports (for launcher registry restoration).
+  # Inverse of .fix_game_host_port for compatibility with old server lists.
   #
   # @param gamehost [String] the game server hostname
-  # @param gameport [Integer, #to_i] the game server port
-  # @return [Array(String, Integer)] the original [gamehost, gameport] pair
+  # @param gameport [Integer, String] the game server port
+  # @return [Array<(String, Integer)>] the [gamehost, gameport] pair, possibly reverted
   def Lich.break_game_host_port(gamehost, gameport)
     if (gamehost == 'storm.gs4.game.play.net') and (gameport.to_i == 10324)
       gamehost = 'gs4.simutronics.net'
@@ -998,12 +972,12 @@ module Lich
 
   # new feature GUI / internal settings states
 
-  # Returns the debug messaging setting (cached).
+  # Retrieves the debug messaging setting.
   #
-  # Reads from lich_settings on first call and caches the result as a Boolean.
-  # Retries on SQLite3::BusyException.
+  # Loads from lich_settings on first call and caches the result. Retries on
+  # SQLite3::BusyException. Treats any truthy string (on/true/yes) as enabled.
   #
-  # @return [Boolean] true if debug messaging is enabled, false otherwise
+  # @return [Boolean] true if debug messaging is enabled
   def Lich.debug_messaging
     if @@debug_messaging.nil?
       begin
@@ -1018,13 +992,12 @@ module Lich
     return @@debug_messaging
   end
 
-  # Enables or disables debug messaging.
+  # Sets and persists the debug messaging toggle.
   #
-  # Normalizes the value to Boolean (on/true/yes → true, else false) and persists
-  # to lich_settings as UTF-8 encoded string. Updates the cache immediately.
+  # Stores in lich_settings. Treats any truthy string (on/true/yes) as enabled.
   # Retries on SQLite3::BusyException.
   #
-  # @param val [#to_s] any value; truthy strings: on, true, yes
+  # @param val [Boolean, String] truthy values enable debug messaging
   # @return [void]
   def Lich.debug_messaging=(val)
     @@debug_messaging = (val.to_s =~ /on|true|yes/ ? true : false)
@@ -1057,15 +1030,14 @@ module Lich
     Thread.current[:lich_strict_display_reads] = previous
   end
 
-  # Checks whether display-setting reads are in cooldown due to contention.
+  # Checks whether display-settings reads are in a cooldown period.
   #
-  # Returns true if a previous read attempt encountered database contention
-  # (SQLite3::BusyException) and the cooldown interval has not yet expired.
-  # Allows hot-path rendering reads to use the last published cached value
-  # instead of retrying the busy database during the cooldown.
+  # Returns true if the current thread has not set strict reads and a retry
+  # cooldown is active (from a recent contention event). Used to decide whether
+  # to return a default or raise on a busy read.
   #
-  # @return [Boolean] true if in cooldown, false otherwise
   # @api private
+  # @return [Boolean] true if in cooldown; false otherwise
   def self.display_read_cooling_down?
     retry_at = @display_read_retry_at
     !Thread.current[:lich_strict_display_reads] && retry_at &&
@@ -1175,13 +1147,13 @@ module Lich
     write_display_setting(:display_uid, true, automatic: true)
   end
 
-  # Returns whether Lich IDs should be displayed in output.
+  # Retrieves the "display lich ID" setting.
   #
-  # Reads from lich_settings on first access and caches the result. Defaults to
-  # true for GemStone games, false for others, when no value is stored. Returns nil
-  # before any game is identified.
+  # Returns whether Lich IDs (room numbers or UIDs) are shown in the game.
+  # Defaults to true for GemStone, false for other games, when no value is stored
+  # and a game has been identified. Returns nil until XMLData.game is populated.
   #
-  # @return [Boolean, nil] true to display Lich IDs, false to hide them, or nil if no game identified
+  # @return [Boolean, nil] true if Lich IDs display; nil until a game is identified
   def Lich.display_lichid
     read_display_setting(:display_lichid) do |val|
       val = (XMLData.game =~ /^GS/ ? true : false) if val.nil? && XMLData.game != ""
@@ -1189,24 +1161,21 @@ module Lich
     end
   end
 
-  # Sets whether Lich IDs should be displayed in output.
+  # Sets and persists the "display lich ID" setting.
   #
-  # Normalizes the value to Boolean (on/true/yes → true, else false) and persists
-  # to lich_settings. Clears the display cache and retry cooldown on save.
-  #
-  # @param val [#to_s] any value; truthy strings: on, true, yes
-  # @return [Boolean, String] the normalized value passed in
+  # @param val [Boolean, String] truthy values enable Lich ID display (on/true/yes)
+  # @return [Boolean, String] the value passed in - Ruby assignment methods always return their argument
   def Lich.display_lichid=(val)
     write_display_setting(:display_lichid, val.to_s.match?(/on|true|yes/))
   end
 
-  # Returns whether the UID flag should be hidden from output.
+  # Retrieves the "hide UID flag" setting.
   #
-  # Reads from lich_settings on first access and caches the result. Defaults to
-  # false when no value is stored and a game is identified. Returns nil before
-  # any game is identified.
+  # Determines whether the UID flag is hidden from the game output. Defaults to
+  # false when no value is stored and a game has been identified. Returns nil
+  # until XMLData.game is populated.
   #
-  # @return [Boolean, nil] true to hide the UID flag, false to show it, or nil if no game identified
+  # @return [Boolean, nil] true if the UID flag is hidden; nil until a game is identified
   def Lich.hide_uid_flag
     read_display_setting(:hide_uid_flag) do |val|
       val = false if val.nil? && XMLData.game != ""
@@ -1214,13 +1183,10 @@ module Lich
     end
   end
 
-  # Sets whether the UID flag should be hidden from output.
+  # Sets and persists the "hide UID flag" setting.
   #
-  # Normalizes the value to Boolean (on/true/yes → true, else false) and persists
-  # to lich_settings. Clears the display cache and retry cooldown on save.
-  #
-  # @param val [#to_s] any value; truthy strings: on, true, yes
-  # @return [Boolean, String] the normalized value passed in
+  # @param val [Boolean, String] truthy values hide the UID flag (on/true/yes)
+  # @return [Boolean, String] the value passed in - Ruby assignment methods always return their argument
   def Lich.hide_uid_flag=(val)
     write_display_setting(:hide_uid_flag, val.to_s.match?(/on|true|yes/))
   end
@@ -1278,9 +1244,9 @@ module Lich
     end
   end
 
-  # Retrieves the Lich version that last updated the core scripts.
+  # Retrieves the Lich version that last updated the core.
   #
-  # Reads from lich_settings and retries on SQLite3::BusyException.
+  # Queries lich_settings. Retries on SQLite3::BusyException.
   #
   # @return [String] the version string, or empty string if not set
   def Lich.core_updated_with_lich_version
@@ -1293,12 +1259,11 @@ module Lich
     return val.to_s
   end
 
-  # Records the Lich version that last updated the core scripts.
+  # Persists the Lich version that updated the core.
   #
-  # Writes to lich_settings as UTF-8 encoded string via INSERT OR REPLACE.
-  # Retries on SQLite3::BusyException.
+  # Stores in lich_settings. Retries on SQLite3::BusyException.
   #
-  # @param val [#to_s] the Lich version string
+  # @param val [String] the version string to persist
   # @return [void]
   def Lich.core_updated_with_lich_version=(val)
     begin
@@ -1309,13 +1274,13 @@ module Lich
     end
   end
 
-  # Returns whether UIDs (unique identifiers) should be displayed in output.
+  # Retrieves the "display UID" setting.
   #
-  # Reads from lich_settings on first access and caches the result. Defaults to
-  # true for GemStone games, false for others, when no value is stored. Returns nil
-  # before any game is identified.
+  # Returns whether unique identifiers (UID, room numbers) are shown in the game.
+  # Defaults to true for GemStone, false for other games, when no value is stored
+  # and a game has been identified. Returns nil until XMLData.game is populated.
   #
-  # @return [Boolean, nil] true to display UIDs, false to hide them, or nil if no game identified
+  # @return [Boolean, nil] true if UIDs display; nil until a game is identified
   def Lich.display_uid
     read_display_setting(:display_uid) do |val|
       val = (XMLData.game =~ /^GS/ ? true : false) if val.nil? && XMLData.game != ""
@@ -1323,14 +1288,10 @@ module Lich
     end
   end
 
-  # Sets whether UIDs should be displayed in output.
+  # Sets and persists the "display UID" setting.
   #
-  # Normalizes the value to Boolean (on/true/yes → true, else false) and persists
-  # to lich_settings. Clears the display cache and triggers automatic subtitle UID
-  # cooldown on save.
-  #
-  # @param val [#to_s] any value; truthy strings: on, true, yes
-  # @return [Boolean, String] the normalized value passed in
+  # @param val [Boolean, String] truthy values enable UID display (on/true/yes)
+  # @return [Boolean, String] the value passed in - Ruby assignment methods always return their argument
   def Lich.display_uid=(val)
     write_display_setting(:display_uid, val.to_s.match?(/on|true|yes/))
   end
@@ -1363,13 +1324,13 @@ module Lich
     write_display_setting(:display_roomid_location, normalized)
   end
 
-  # Returns whether room exits should be displayed in output.
+  # Retrieves the "display exits" setting.
   #
-  # Reads from lich_settings on first access and caches the result. Defaults to
-  # false when no value is stored and a game is identified. Returns nil before
-  # any game is identified.
+  # Returns whether the room exits line is shown. Defaults to false when no value
+  # is stored and a game has been identified. Returns nil until XMLData.game is
+  # populated.
   #
-  # @return [Boolean, nil] true to display exits, false to hide them, or nil if no game identified
+  # @return [Boolean, nil] true if exits are displayed; nil until a game is identified
   def Lich.display_exits
     read_display_setting(:display_exits) do |val|
       val = false if val.nil? && XMLData.game != ""
@@ -1377,24 +1338,21 @@ module Lich
     end
   end
 
-  # Sets whether room exits should be displayed in output.
+  # Sets and persists the "display exits" setting.
   #
-  # Normalizes the value to Boolean (on/true/yes → true, else false) and persists
-  # to lich_settings. Clears the display cache and retry cooldown on save.
-  #
-  # @param val [#to_s] any value; truthy strings: on, true, yes
-  # @return [Boolean, String] the normalized value passed in
+  # @param val [Boolean, String] truthy values enable exit display (on/true/yes)
+  # @return [Boolean, String] the value passed in - Ruby assignment methods always return their argument
   def Lich.display_exits=(val)
     write_display_setting(:display_exits, val.to_s.match?(/on|true|yes/))
   end
 
-  # Returns whether StringProcs should be displayed in output.
+  # Retrieves the "display stringprocs" setting.
   #
-  # Reads from lich_settings on first access and caches the result. Defaults to
-  # false when no value is stored and a game is identified. Returns nil before
-  # any game is identified.
+  # Returns whether the string procs line is shown. Defaults to false when no
+  # value is stored and a game has been identified. Returns nil until XMLData.game
+  # is populated.
   #
-  # @return [Boolean, nil] true to display StringProcs, false to hide them, or nil if no game identified
+  # @return [Boolean, nil] true if string procs are displayed; nil until a game is identified
   def Lich.display_stringprocs
     read_display_setting(:display_stringprocs) do |val|
       val = false if val.nil? && XMLData.game != ""
@@ -1402,13 +1360,10 @@ module Lich
     end
   end
 
-  # Sets whether StringProcs should be displayed in output.
+  # Sets and persists the "display stringprocs" setting.
   #
-  # Normalizes the value to Boolean (on/true/yes → true, else false) and persists
-  # to lich_settings. Clears the display cache and retry cooldown on save.
-  #
-  # @param val [#to_s] any value; truthy strings: on, true, yes
-  # @return [Boolean, String] the normalized value passed in
+  # @param val [Boolean, String] truthy values enable string proc display (on/true/yes)
+  # @return [Boolean, String] the value passed in - Ruby assignment methods always return their argument
   def Lich.display_stringprocs=(val)
     write_display_setting(:display_stringprocs, val.to_s.match?(/on|true|yes/))
   end
@@ -1437,6 +1392,29 @@ module Lich
     write_display_setting(:display_room_links, val.to_s.match?(/on|true|yes/))
   end
 
+  # Whether front ends that render stream windows (the streams capability)
+  # get the Lich Scripts window: the running scripts with pause/unpause and
+  # kill links, drawn by Lich (";display scriptwindow"). Off by default. A
+  # client that declared script_list gets the running-script data whatever
+  # this says (see Lich::Common::ScriptListFeed). Persisted in the
+  # lich_settings table.
+  # @return [Boolean, nil] nil until a game is identified and no value is stored
+  def Lich.display_script_window
+    read_display_setting(:display_script_window) do |val|
+      val = false if val.nil? && XMLData.game != ""
+      val.nil? ? nil : val.to_s.match?(/on|true|yes/)
+    end
+  end
+
+  # Sets and persists the Lich Scripts window toggle, then draws the window
+  # for the clients that now get it, or clears it for those that no longer do.
+  # @param val [Boolean, String] truthy values are any of on/true/yes
+  def Lich.display_script_window=(val)
+    enabled = val.to_s.match?(/on|true|yes/)
+    write_display_setting(:display_script_window, enabled)
+    Lich::Common::ScriptListFeed.window_setting_changed(enabled) if defined?(Lich::Common::ScriptListFeed)
+  end
+
   # Whether the Lich-injected room lines (Room Number, Room Exits, StringProcs)
   # are wrapped in the fixed-width mono style. Persisted in the lich_settings
   # table and shared across characters. When no value has been saved yet, the
@@ -1462,13 +1440,13 @@ module Lich
     write_display_setting(:display_room_mono, val.to_s.match?(/on|true|yes/))
   end
 
-  # Returns whether experience gains should be displayed in output.
+  # Retrieves the "display expgains" setting.
   #
-  # Reads from lich_settings on first access and caches the result. Defaults based
-  # on frontend: Genie defaults to false (off), others default to true (on). Returns nil
-  # before any game is identified.
+  # Returns whether experience gain notifications are shown. Defaults to false
+  # for Genie front end, true for others, when no value is stored and a game has
+  # been identified. Returns nil until XMLData.game is populated.
   #
-  # @return [Boolean, nil] true to display exp gains, false to hide them, or nil if no game identified
+  # @return [Boolean, nil] true if exp gains are displayed; nil until a game is identified
   def Lich.display_expgains
     read_display_setting(:display_expgains) do |val|
       val = ($frontend == 'genie' ? 'false' : 'true') if val.nil? && XMLData.game != ""
@@ -1476,23 +1454,20 @@ module Lich
     end
   end
 
-  # Sets whether experience gains should be displayed in output.
+  # Sets and persists the "display expgains" setting.
   #
-  # Normalizes the value to Boolean (on/true/yes → true, else false) and persists
-  # to lich_settings. Clears the display cache and retry cooldown on save.
-  #
-  # @param val [#to_s] any value; truthy strings: on, true, yes
-  # @return [Boolean, String] the normalized value passed in
+  # @param val [Boolean, String] truthy values enable exp gain display (on/true/yes)
+  # @return [Boolean, String] the value passed in - Ruby assignment methods always return their argument
   def Lich.display_expgains=(val)
     write_display_setting(:display_expgains, val.to_s.match?(/on|true|yes/))
   end
 
-  # Returns the autosort state tracking preference (cached).
+  # Retrieves the autosort state tracking setting.
   #
-  # Reads from lich_settings on first call and caches the result as a Boolean.
-  # Retries on SQLite3::BusyException.
+  # Loads from lich_settings on first call and caches the result. Retries on
+  # SQLite3::BusyException. Treats any truthy string (on/true/yes) as enabled.
   #
-  # @return [Boolean] true if autosort state tracking is enabled, false otherwise
+  # @return [Boolean] true if autosort state tracking is enabled
   def Lich.track_autosort_state
     if @@track_autosort_state.nil?
       begin
@@ -1506,13 +1481,12 @@ module Lich
     return @@track_autosort_state
   end
 
-  # Enables or disables autosort state tracking.
+  # Sets and persists the autosort state tracking toggle.
   #
-  # Normalizes the value to Boolean (on/true/yes → true, else false) and persists
-  # to lich_settings as UTF-8 encoded string. Updates the cache immediately.
+  # Stores in lich_settings. Treats any truthy string (on/true/yes) as enabled.
   # Retries on SQLite3::BusyException.
   #
-  # @param val [#to_s] any value; truthy strings: on, true, yes
+  # @param val [Boolean, String] truthy values enable autosort tracking (on/true/yes)
   # @return [void]
   def Lich.track_autosort_state=(val)
     @@track_autosort_state = (val.to_s =~ /on|true|yes/ ? true : false)
@@ -1524,12 +1498,12 @@ module Lich
     end
   end
 
-  # Returns the dark mode tracking preference (cached).
+  # Retrieves the dark mode state tracking setting.
   #
-  # Reads from lich_settings on first call and caches the result as a Boolean.
-  # Retries on SQLite3::BusyException.
+  # Loads from lich_settings on first call and caches the result. Retries on
+  # SQLite3::BusyException. Treats any truthy string (on/true/yes) as enabled.
   #
-  # @return [Boolean] true if dark mode tracking is enabled, false otherwise
+  # @return [Boolean] true if dark mode tracking is enabled
   def Lich.track_dark_mode
     if @@track_dark_mode.nil?
       begin
@@ -1543,13 +1517,12 @@ module Lich
     return @@track_dark_mode
   end
 
-  # Enables or disables dark mode tracking.
+  # Sets and persists the dark mode state tracking toggle.
   #
-  # Normalizes the value to Boolean (on/true/yes → true, else false) and persists
-  # to lich_settings as UTF-8 encoded string. Updates the cache immediately.
+  # Stores in lich_settings. Treats any truthy string (on/true/yes) as enabled.
   # Retries on SQLite3::BusyException.
   #
-  # @param val [#to_s] any value; truthy strings: on, true, yes
+  # @param val [Boolean, String] truthy values enable dark mode tracking (on/true/yes)
   # @return [void]
   def Lich.track_dark_mode=(val)
     @@track_dark_mode = (val.to_s =~ /on|true|yes/ ? true : false)
@@ -1561,12 +1534,12 @@ module Lich
     end
   end
 
-  # Returns the layout state tracking preference (cached).
+  # Retrieves the layout state tracking setting.
   #
-  # Reads from lich_settings on first call and caches the result as a Boolean.
-  # Retries on SQLite3::BusyException.
+  # Loads from lich_settings on first call and caches the result. Retries on
+  # SQLite3::BusyException. Treats any truthy string (on/true/yes) as enabled.
   #
-  # @return [Boolean] true if layout state tracking is enabled, false otherwise
+  # @return [Boolean] true if layout state tracking is enabled
   def Lich.track_layout_state
     if @@track_layout_state.nil?
       begin
@@ -1580,13 +1553,12 @@ module Lich
     return @@track_layout_state
   end
 
-  # Enables or disables layout state tracking.
+  # Sets and persists the layout state tracking toggle.
   #
-  # Normalizes the value to Boolean (on/true/yes → true, else false) and persists
-  # to lich_settings as UTF-8 encoded string. Updates the cache immediately.
+  # Stores in lich_settings. Treats any truthy string (on/true/yes) as enabled.
   # Retries on SQLite3::BusyException.
   #
-  # @param val [#to_s] any value; truthy strings: on, true, yes
+  # @param val [Boolean, String] truthy values enable layout tracking (on/true/yes)
   # @return [void]
   def Lich.track_layout_state=(val)
     @@track_layout_state = (val.to_s =~ /on|true|yes/ ? true : false)

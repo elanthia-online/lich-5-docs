@@ -15,13 +15,13 @@
 # gating for free and per-line cost stays flat as the def files grow.
 #
 
-# Namespace for Lich 5, a Ruby scripting engine for text-based games.
+# Namespace for the Lich scripting engine.
 module Lich
-  # Namespace for GemStone IV scripting support.
+  # Namespace for GemStone IV and DragonRealms game-specific functionality.
   module Gemstone
     # Namespace for combat-related functionality.
     module Combat
-      # Namespace for pattern definitions and gating used in combat def matching.
+      # Namespace for combat pattern definitions and gates.
       module Definitions
         # Markup tolerance tokens for the live XML feed (round-6 sweep,
         # 46 def kinds proven markup-unsafe against 11.5GB of real logs).
@@ -48,14 +48,14 @@ module Lich
           def rejects?(line) = PatternGate.rejects?(gate, always_scan, line)
         end
 
-        # Builds cheap literal-substring pre-filters for pattern sets to optimize matching performance.
+        # Builds literal-substring pre-filters (gates) for combat pattern sets to avoid expensive
+        # full-scan regex evaluation on every line. A gate is a cheap union of the longest guaranteed-literal
+        # runs extracted from each pattern; lines that don't contain any pattern's literal can be rejected
+        # without trying the full regex. Gates are built automatically at load time, so new patterns get
+        # gating for free and per-line cost stays flat as pattern sets grow.
         #
-        # A union of literal fragments extracted from patterns costs ~7us per line on real game text,
-        # compared to ~0.5-1ms per non-matching line for full regex alternation unions. Gates are derived
-        # automatically at load time so new patterns get gating for free and per-line cost stays flat as
-        # def files grow.
-        #
-        # @see Table
+        # Gates significantly reduce matching cost: a literal union regex costs ~7us per line on real game text
+        # versus ~0.5-1ms per non-matching line for a full Regexp.union alternation.
         module PatternGate
           module_function
 
@@ -71,15 +71,22 @@ module Lich
             source = regex.source.dup
             source.gsub!(/\\[A-Za-z]/, "\x00")        # escape sequences (\d, \w, \b...)
             source.gsub!(/\[[^\]]*\]/, "\x00")        # character classes
+            # Counted repeats ({2}, {1,3}, {0,12}, {,2}): their digits are never
+            # input text. One with a minimum of zero makes what precedes it
+            # optional (\x02, trimmed below like ? and *); any other is a
+            # plain break (\x00).
+            source.gsub!(/\{(\d*)(?:,\d*)?\}/) { Regexp.last_match(1).to_i.zero? ? "\x02" : "\x00" }
             # Remove groups innermost-first so nested groups collapse cleanly
             nil while source.gsub!(/\((?:\?(?:<[a-zA-Z_]+>|:|=|!))?[^()]*\)/, "\x00")
             return nil if source.include?('|') # top-level alternation
-            fragments = source.split(/[\\(){}?*+.^$\x00]/)
-            # A fragment followed by ? or * in the original is optional; the
-            # split above already breaks on those metachars, but the char
-            # BEFORE ? belongs to the fragment - trim it to stay conservative.
+            fragments = source.split(/[\\(){}?*+.^$\x00\x02]/)
+            # A fragment followed by ?, * or a counted repeat with a minimum
+            # of zero ({0,1}, {,2}) in the original is optional; the split
+            # above already breaks on those metachars, but the char BEFORE
+            # the quantifier belongs to the fragment - trim it to stay
+            # conservative.
             longest = fragments.max_by(&:length).to_s
-            longest = longest[0..-2] if source =~ /#{Regexp.escape(longest)}[?*]/
+            longest = longest[0..-2] if source =~ /#{Regexp.escape(longest)}[?*\x02]/
             longest.empty? ? nil : longest
           end
 
@@ -102,16 +109,18 @@ module Lich
             regex.source.match?(/\(\?[a-z]*i[a-z]*(?:-[a-z]*)?\)/)
           end
 
-          # Builds a gate for a list of patterns by extracting their longest guaranteed-literal runs.
+          # Builds a gate for a list of combat patterns.
           #
-          # Patterns with literals of 4+ characters are added to case-sensitive or case-insensitive unions;
-          # shorter or non-existent literals go into an always_scan list that must be tried on every line.
-          # Returns the gate regex and the patterns that bypass it, allowing the caller to reject lines that
-          # match neither the gate nor any always_scan pattern without full pattern matching.
+          # Returns a tuple of a union regex that matches if any pattern's literal is present, and an
+          # always_scan list of patterns whose extracted literal was too short (less than 4 characters)
+          # to be a useful gate. Those patterns must be evaluated against every line. Case-folded
+          # patterns have their literals matched case-insensitively in the gate, while case-sensitive
+          # patterns use an exact union. This separates concerns: a case-folded pattern family won't
+          # force every pattern in the table back to full scan just because one has a short literal.
           #
-          # @param patterns [Array<Regexp>] regex patterns to extract literals from
-          # @return [Array] tuple of [union_regex, always_scan] where union_regex is nil when no 4+-char
-          #   literals exist, and always_scan is a frozen Array of Regexp patterns
+          # @param patterns [Array<Regexp>] combat patterns to build a gate for
+          # @return [Array<(Regexp, nil, Array<Regexp>)>] the gate regex (or nil if no gated literals exist),
+          #   and the frozen array of patterns that must always be scanned
           # @api private
           def build(patterns)
             literals = []
@@ -176,10 +185,10 @@ module Lich
             false
           end
 
-          # Reports a regex timeout through Supplements if available.
+          # Reports a regex evaluation timeout to Supplements if available.
           #
-          # Called when a pattern exceeds its evaluation budget during matching. The timeout is attributed
-          # to that single pattern only, not to facts already yielded or defs after it.
+          # This is called when a pattern exceeds its evaluation budget. The report is sent through
+          # Supplements so timeouts are deduplicated and tracked across reloads.
           #
           # @param pattern [Regexp] the pattern that timed out
           # @return [void]
@@ -188,16 +197,17 @@ module Lich
             Supplements.report_match_timeout(pattern) if defined?(Supplements)
           end
 
-          # Determines whether a line can be safely rejected without full pattern scanning.
+          # Determines whether a line can be rejected by the gate without attempting a full pattern scan.
           #
-          # Returns true only when the gate regex (if present) does not match and all always_scan patterns
-          # also fail to match. If the gate times out, the timeout is treated as undecided (not a rejection)
-          # so the line proceeds to full scan where the timeout is reported. A non-empty always_scan list
-          # does NOT blanket-disable rejection; it only adds patterns that must be tried before rejecting.
+          # A line is rejectable only when both the literal gate misses (the line doesn't contain any
+          # pattern's guaranteed-literal run) AND all always_scan patterns fail to match. If the gate
+          # times out, the answer is left undecided and the line is sent to full scan rather than rejected,
+          # avoiding the hide-every-pattern-behind-this-gate scenario. Any timeout in always_scan patterns
+          # is handled the same way: conservatively leave the answer open.
           #
-          # @param gate [Regexp, nil] the union regex of extracted literals, or nil if no gating exists
-          # @param always_scan [Array<Regexp>] patterns with too-short or missing literals that bypass the gate
-          # @param line [String] the text line to test
+          # @param gate [Regexp, nil] the literal union regex from the build, or nil if no gated literals exist
+          # @param always_scan [Array<Regexp>] patterns too short to gate that must be evaluated on every line
+          # @param line [String] the line to test
           # @return [Boolean] true if the line cannot possibly match any pattern in this table
           # @api private
           def rejects?(gate, always_scan, line)

@@ -1,21 +1,10 @@
 # frozen_string_literal: true
 
-# Namespace for the Lich 5 scripting engine and game client framework.
 module Lich
-  # Namespace for GemStone IV and DragonRealms game-specific code.
   module Gemstone
-    # Namespace for the Infomon module, which parses and tracks character, item, and combat state from the game server's XML stream.
     module Infomon
       # this module handles all of the logic for parsing game lines that infomon depends on
       module XMLParser
-        # Compiled regular expression patterns for parsing game server XML output.
-        #
-        # This module contains frozen regexp constants and lists used by {.parse} to recognize
-        # death messages, group/arrival notifications, STOW and READY container/item output,
-        # and status prompts. Patterns are organized by anchoring strategy to enable efficient
-        # single-line fast-path scanning.
-        #
-        # @see XMLParser.parse
         module Pattern
           Group_Short = /(?:group|following you|IconJOINED)|^You are leading|(?:'s<\/a>|your) hand(?: tenderly)?\.\r?\n?$/
           Also_Here_Arrival = /^Also here: /
@@ -543,6 +532,13 @@ module Lich
           # Overwatch patterns - simplified reference to the observer patterns
           Overwatch_Short = Overwatch::Observer::Term::ANY
 
+          # Group_Short is a loose prefilter: any "group" substring trips it,
+          # including one inside a player's name (e.g. an Overwatch reveal or an
+          # "Also here:" list naming "Agroupa"). Used as the `when` test so a line
+          # the Group observer does not want falls through to the later branches
+          # instead of being claimed as a group line and dropped.
+          Group_Wanted = ->(line) { Group_Short.match?(line) && Group::Observer.wants?(line) }
+
           # Split by anchoring so the common single-line server string can skip the
           # per-position scan of the line-start-anchored patterns (attempt them only
           # at \A) and scan just the genuinely mid-line ones. self.parse falls back
@@ -557,28 +553,23 @@ module Lich
           AllMidline = Regexp.union(MidlineList)
         end
 
-        # Parses a single line or multi-line block of game server XML output and dispatches to appropriate handlers.
+        # Parses a game server XML line and updates game state if the line matches a recognized pattern.
         #
-        # Uses an optimized two-tier strategy: for single-line input or buffered blocks with no
-        # embedded newlines, attempts anchored patterns (line-start ^) only at {\A} and scans just
-        # mid-line patterns via {AllMidline}. For multi-line strings (e.g. buffered combat blocks),
-        # falls back to the full union {All} so inner-line anchors (e.g. NPC death messages) still
-        # match. Recognized patterns trigger side effects (NPC status updates, group notifications,
-        # container/item roster updates, parser state transitions) and return a status symbol.
+        # This parser recognizes NPC death messages, character arrivals, stow/ready container updates, and game state prompts.
+        # For multi-line input (containing internal newlines), falls back to full pattern matching so inner-line anchors
+        # (e.g., death messages on buffered lines) still match; for single-line input, optimizes by checking anchored
+        # patterns only at line start and scanning mid-line patterns separately.
         #
-        # Matches trigger:
-        # - Death messages: update NPC status to 'dead'
-        # - Group/arrival: notify {Group::Observer}, append player nouns to {XMLData.arrival_pcs}
-        # - Overwatch: delegate to {Overwatch::Observer}
-        # - STOW/READY output: populate {StowList} or {ReadyList}, set \"checked\" flag
-        # - Status prompt: transition parser state to {Infomon::Parser::State::Ready}
-        #
-        # @param line [String] a line or block of XML text from the game server
-        # @return [Symbol] :ok if a pattern matched and was processed, :noop if no pattern matched,
-        #   or on error during processing
-        # @raise none; all errors are logged and return :ok to prevent stream disruption
-        # @note Errors are logged to {Lich.log} and also printed as server responses.
-        # @see Pattern, NpcDeathMessage, Group::Observer, Overwatch::Observer, StowList, ReadyList
+        # @param line [String] a single line or buffered multi-line string from the XML stream, may include CRLF
+        # @return [Symbol] `:ok` if a pattern matched and state was updated; `:noop` if no pattern matched or processing was skipped
+        # @example Parse an NPC death message
+        #   XMLParser.parse("The fire in the <a exist=\"123\" noun=\"ogre\">ogre</a> falls to the ground and dies.\r\n") #=> :ok
+        # @example Parse a stow container update
+        #   XMLParser.parse("Set \"an oaken box\" to be your STOW BOX container.\r\n") #=> :ok
+        # @example Non-matching line returns :noop
+        #   XMLParser.parse("You feel tired.\r\n") #=> :noop
+        # @note Errors during parsing are logged to Lich.log and reported via respond; the method returns nil on exception
+        # @api private
         def self.parse(line)
           # Fast path: attempt the anchored union only at line start and scan just
           # the mid-line patterns. A non-terminal newline means a combined
@@ -601,9 +592,8 @@ module Lich
                 npc.status = 'dead'
               end
               :ok
-            when Pattern::Group_Short
-              return :noop unless (match_data = Group::Observer.wants?(line))
-              Group::Observer.consume(line.strip, match_data)
+            when Pattern::Group_Wanted
+              Group::Observer.consume(line.strip, Group::Observer.wants?(line))
               :ok
             when Pattern::Overwatch_Short
               return :noop unless (match_data = Overwatch::Observer.wants?(line))

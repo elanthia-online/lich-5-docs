@@ -20,46 +20,45 @@ require 'ostruct'
 require 'set' # rubocop:disable Lint/RedundantRequireStatement -- needed for Ruby < 3.2
 require 'yaml'
 
-# Namespace for Lich 5, the Ruby scripting engine for GemStone IV and DragonRealms.
+# Namespace for the Lich scripting engine.
 module Lich
-  # Namespace for common utilities shared across Lich scripts and game instances.
+  # Namespace for Lich common utilities shared across game implementations.
   module Common
     CORE_SETUPFILES = true
 
-    # Manages YAML configuration file loading, caching, and cascading merge for Lich scripts.
+    # Loads, caches, and merges YAML configuration files for lich scripts.
     #
-    # Supports:
-    # - Base YAML files (base.yaml, base-empty.yaml)
-    # - Character-specific YAML files ({character}-setup.yaml)
-    # - Include files with recursive resolution and circular dependency protection
-    # - Automatic caching with content-hash (SHA256) freshness checking
-    # - Deep-clone protection against in-memory mutation
+    # Supports base files (base.yaml, base-empty.yaml), character-specific profiles
+    # ({character}-setup.yaml), and include files with recursive resolution and
+    # circular dependency protection. Files are cached with content-hash freshness
+    # checking, and cached data is deep-cloned to prevent in-memory mutation.
     #
-    # Caching decisions are based on file content digest, not mtime, to handle rapid
-    # rewrites and source-path changes correctly. Files are deep-cloned on access to
-    # prevent scripts from mutating cached settings.
+    # This class is thread-safe (includes MonitorMixin) and defers thread kills and
+    # raises while opening file descriptors to prevent handle leaks.
     #
     # @see https://elanthipedia.play.net/Lich_script_development#dependency
     class SetupFiles
       include MonitorMixin
 
-      # Holds parsed YAML file content with metadata for cache validation.
+      # Container for a parsed YAML file's metadata and content.
       #
-      # Provides deep-cloned data access to prevent external mutation of cached settings,
-      # with automatic retry on transient Ruby iteration errors.
+      # Provides deep-cloned access to cached file data to prevent scripts from
+      # mutating shared settings, and efficient single-property access via {#peek}.
+      # Retries deep copies up to DEEP_COPY_ATTEMPTS times if a concurrent modification
+      # error occurs.
       class FileInfo
         # Attempts at a deep clone before a transient iteration error propagates.
         DEEP_COPY_ATTEMPTS = 3
 
         attr_reader :path, :name, :mtime, :digest
 
-        # Creates a FileInfo instance with parsed YAML content and metadata.
+        # Creates a FileInfo for a parsed YAML file.
         #
-        # @param path [String] directory path where the file was loaded from
-        # @param name [String] filename (basename without directory)
-        # @param data [Hash] parsed YAML content
-        # @param mtime [Time] file modification time from disk
-        # @param digest [String, nil] SHA256 hexdigest for freshness validation; computed if not provided
+        # @param path [String] directory path where the file resides
+        # @param name [String] basename of the file (e.g. "setup.yaml")
+        # @param data [Hash{Symbol => Object}] parsed YAML data
+        # @param mtime [Time] file modification time
+        # @param digest [String, nil] hex SHA256 of the file contents (optional)
         # @return [void]
         def initialize(path:, name:, data:, mtime:, digest: nil)
           @path = path
@@ -79,16 +78,16 @@ module Lich
           deep_copy(@data[property.to_sym])
         end
 
-        # Returns the full path to the cached file.
+        # Returns the full path to the file.
         #
-        # @return [String] path joined from directory and filename
+        # @return [String] the joined path and basename
         def to_s
           File.join(@path, @name)
         end
 
-        # Returns a string representation of this FileInfo for debugging.
+        # Returns a developer-friendly representation.
         #
-        # @return [String] formatted as #<SetupFiles::FileInfo @name=..., @path=..., @mtime=..., @digest=...>
+        # @return [String] string with class name, basename, path, mtime, and digest
         def inspect
           "#<SetupFiles::FileInfo @name=#{@name}, @path=#{@path}, @mtime=#{@mtime}, @digest=#{@digest}>"
         end
@@ -119,9 +118,9 @@ module Lich
         end
       end
 
-      # Creates a SetupFiles instance with optional debug logging.
+      # Creates a SetupFiles loader.
       #
-      # @param debug [Boolean] enable debug logging to track file loads and cache operations; defaults to false
+      # @param debug [Boolean] whether to log detailed activity; defaults to false
       # @return [void]
       def initialize(debug = false)
         super()
@@ -129,16 +128,19 @@ module Lich
         @debug = debug
       end
 
-      # Loads a YAML file and returns its content as a Hash, with error recovery.
+      # Loads one YAML file as a Hash. The file must be trusted: it is parsed
+      # with YAML.unsafe_load, which can instantiate arbitrary Ruby objects.
+      # A file that cannot be read or parsed, or whose top level is a sequence
+      # or a scalar other than null or false, is reported to the client as
+      # "*** ERROR PARSING YAML FILE ***" plus the error message, and loads as
+      # an empty Hash. An empty document, or one whose top level is null or
+      # false, loads as an empty Hash without a report.
       #
-      # Uses unsafe_load to support Ruby objects, game-specific classes, and symbols in YAML.
-      # Logs parsing errors and returns an empty Hash on failure rather than raising.
-      #
-      # @param filepath [String] path to the YAML file to load
-      # @return [Hash] parsed YAML content as a Hash, or {} on parse error
-      # @note Errors are logged but do not interrupt processing
+      # @param filepath [String] path to the YAML file
+      # @return [Hash{Symbol => Object}] the top-level mapping with Symbol keys,
+      #   or {} after reporting a load error
       def safe_load_yaml(filepath)
-        OpenStruct.new(YAML.unsafe_load_file(filepath)).to_h
+        OpenStruct.new(YAML.unsafe_load(read_yaml_file(filepath), filename: filepath)).to_h
       rescue => e
         safe_message("bold", "*** ERROR PARSING YAML FILE ***")
         safe_message("bold", e.message)
@@ -197,6 +199,9 @@ module Lich
       end
 
       # Reloads cached files that have changed on disk.
+      #
+      # @return [Hash{String => String}] basename => path of every data file
+      #   found by the data-directory scan (see #load_files)
       def reload
         reload_profiles(character_suffixes_to_filenames(['setup']))
         reload_data
@@ -320,15 +325,34 @@ module Lich
         include_order
       end
 
+      # Scans the given glob patterns and refreshes the cache to match disk:
+      # evicts entries whose file is gone, then loads new and changed files.
+      #
+      # Pattern precedence: patterns are scanned in order and the first file
+      # found for a basename wins, so earlier patterns (scripts/data/custom
+      # before scripts/data, see #get_data_glob_patterns) override later ones.
+      # Eviction only touches entries from the scanned directories whose names
+      # match one of the patterns.
+      #
+      # Interrupt deferral: each descriptor-opening call (Dir.glob here,
+      # File.read in #read_yaml_file, Digest in #file_digest) runs inside
+      # #without_interrupts, so a Thread#kill or Thread#raise that arrives
+      # mid-call is delivered as soon as that call returns. Everything else
+      # (logging, YAML parsing, error messages) runs with interrupts as the
+      # caller had them.
+      #
+      # @param glob_patterns [Array<String>] glob patterns, highest precedence first
+      # @return [Hash{String => String}] basename => winning path for every file found
+      # @api private
       def load_files(glob_patterns = [])
         synchronize do
           safe_log "#{self.class}::#{__callee__} glob_patterns=#{glob_patterns}" if @debug
           # Build a map of filename -> filepath for all files currently on disk
           current_files = {}
           glob_patterns.each do |glob_pattern|
-            Dir.glob(glob_pattern)
-               .select { |filepath| File.file?(filepath) }
-               .each { |filepath| current_files[File.basename(filepath)] ||= filepath }
+            without_interrupts { Dir.glob(glob_pattern) }
+              .select { |filepath| File.file?(filepath) }
+              .each { |filepath| current_files[File.basename(filepath)] ||= filepath }
           end
 
           # Evict cache entries whose backing files no longer exist on disk.
@@ -359,7 +383,32 @@ module Lich
               cache_put_by_filepath(filepath, digest: current_digest)
             end
           end
+          current_files
         end
+      end
+
+      # Runs the block with Thread#kill and Thread#raise deferred until it
+      # returns. Use it only around a single call that opens and closes a
+      # descriptor. A thread killed inside Dir.glob or File.open can leak the
+      # descriptor: no Ruby object owns it yet, so GC never closes it. Script#kill
+      # stops script threads with Thread#kill, so a script stopped while loading
+      # settings leaked a scripts/profiles handle on every stop until the process
+      # hit its open-files limit.
+      #
+      # Keep the block to that one call. Threads inherit the mask of the thread
+      # that creates them, so anything that can start a thread inside the block
+      # (an error message reaching the client socket starts its writer) creates
+      # a thread that Thread#kill can never stop.
+      #
+      # Object, not Exception: the kill signal is not an Exception, so
+      # Exception => :never does not defer it. Called inside synchronize, so a
+      # thread still waiting for the monitor stays killable.
+      #
+      # @yield the descriptor-opening call
+      # @return [Object] the block's result
+      # @api private
+      def without_interrupts(&block)
+        Thread.handle_interrupt(Object => :never, &block)
       end
 
       def cache_put_by_filepath(filepath, digest: nil)
@@ -375,12 +424,27 @@ module Lich
         end
       end
 
+      # Reads a YAML file the way YAML.unsafe_load_file opens it (BOM-aware
+      # UTF-8). Only the read is guarded (see #without_interrupts); parsing and
+      # any parse-error message run outside the guard.
+      #
+      # @param filepath [String] path to the YAML file
+      # @return [String] file contents
+      # @api private
+      def read_yaml_file(filepath)
+        without_interrupts { File.read(filepath, mode: 'r:bom|utf-8') }
+      end
+
       # Content hash used as the cache freshness signal. Returns nil when the
       # file cannot be read (e.g. it vanished between the glob and here); a nil
       # digest never equals a stored digest, so the entry is treated as changed
-      # and reloaded on the next pass.
+      # and reloaded on the next pass. The read is guarded (see #without_interrupts).
+      #
+      # @param filepath [String] path to the file
+      # @return [String, nil] hex SHA256 of the contents, or nil if unreadable
+      # @api private
       def file_digest(filepath)
-        Digest::SHA256.file(filepath).hexdigest
+        without_interrupts { Digest::SHA256.file(filepath) }.hexdigest
       rescue => e
         safe_log "#{self.class}::#{__callee__} could not hash #{filepath}: #{e.message}" if @debug
         nil

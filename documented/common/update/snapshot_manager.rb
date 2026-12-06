@@ -4,49 +4,103 @@
   Snapshot and rollback functionality for Lich core files.
 
   Creates timestamped backups of lib/, lich.rbw, and core scripts before
-  updates. Supports rollback to most recent snapshot. #snapshot, #revert
-  and #restore_from describe how each leaves the installation as it was when
-  it fails.
+  updates, with copies of Gemfile and LICENSE. Supports rollback to the
+  most recent snapshot of a stable release; #revert restores lib/,
+  lich.rbw and the core scripts, not the top-level files (see
+  #copy_top_level_files). #snapshot, #revert and #restore_from describe
+  how each leaves the installation as it was when it fails.
 
   A revert whose thread is killed (Lich shutting down) undoes the swap like
   a failed one. A revert whose process is killed during the swap cannot
   undo it. It can leave lib/, the core scripts or lich.rbw missing, so that
   Lich will not start and cannot run the revert again. The snapshot itself
-  is untouched: copying its lib/, the core scripts in its scripts/ and its
-  lich.rbw back by hand, or running the revert from another session of this
-  installation that is still running, restores it. On Windows each rename
+  is untouched: copying its lib/, the core scripts in its scripts/, its
+  lich.rbw and any Gemfile and LICENSE it has back by hand, or running
+  the revert from another session of this installation that is still
+  running, restores it. On Windows each rename
   of the swap that Windows refuses keeps this window open for up to about 3
   seconds while it is retried; Lich says so while it waits.
 =end
 
 require 'tmpdir'
 
-# Namespace for the Lich scripting engine and its core functionality.
+# Namespace for the Lich scripting engine.
 module Lich
-  # Namespace for utility modules used across Lich.
+  # Namespace for Lich utility code.
   module Util
-    # Namespace for update and snapshot management functionality.
+    # Namespace for Lich update and rollback functionality.
     module Update
-      # Creates and manages timestamped backups of Lich core files and supports rollback to previous versions.
+      # Manages snapshot and rollback of Lich core files (lib/, lich.rbw, and core scripts).
       #
-      # Snapshots capture lib/, lich.rbw, and core scripts before updates. The manager creates timestamped
-      # staging directories and publishes them only after all copies succeed. Failed or interrupted snapshots
-      # are cleaned up, preventing incomplete installations. Reverts hold an exclusive lock to prevent concurrent
-      # operations and swap files atomically using renames; if the swap fails mid-way, it undoes all changes.
-      # A revert whose thread is killed during the swap cannot undo it, potentially leaving the installation
-      # partially reverted, but the snapshot itself remains intact for manual recovery.
+      # Creates timestamped backups before updates, with Gemfile and LICENSE copies.
+      # Supports rollback to the most recent snapshot of a stable release. Handles
+      # concurrent safety through file locking, transient Windows rename errors, and
+      # comprehensive recovery from interruptions at any stage of copy or swap.
       #
-      # @see #snapshot
-      # @see #revert
+      # @see #snapshot Creates a timestamped backup
+      # @see #revert Restores the most recent stable release snapshot
       class SnapshotManager
-        # Array of core script file names that are included in snapshots and managed during reverts.
+        # A LICH_VERSION assigned a string literal: the only form #revert
+        # reads, as it never runs a snapshot's code.
+        # Anchored to the start of a line, so a comment that mentions an
+        # assignment (e.g. "# Example: LICH_VERSION = '6.0.0'") is not read
+        # in place of the real one. Every lib/version.rb in lich-5's history
+        # assigns it at the start of a line.
+        LICH_VERSION_PATTERN = /^[ \t]*LICH_VERSION[ \t]*=[ \t]*['"]([^'"\n]+)['"]/.freeze
+        # UTF-8 byte-order mark. Ruby skips one at the start of a file and
+        # runs the rest, so the reader must too, or an assignment on line 1
+        # behind it is not at the start of a line.
+        UTF8_BOM = [0xEF, 0xBB, 0xBF].pack('C*').freeze
+        # The pattern main used, which also reads forms some forks' version
+        # files use and LICH_VERSION_PATTERN does not: an assignment split
+        # across lines, and a qualified constant (::LICH_VERSION). Only used
+        # when LICH_VERSION_PATTERN finds nothing, so snapshots main restores
+        # are still restored.
+        LEGACY_LICH_VERSION_PATTERN = /LICH_VERSION\s*=\s*['"]([^'"]+)['"]/.freeze
+
+        # Reads the version a version.rb declares, without running it. Shared
+        # with ReleaseInstaller#extract_version_from_file, so a tree an
+        # update accepts has a version #revert can read from its snapshot.
+        # An assignment at the start of a line is read first; failing that,
+        # the first match of LEGACY_LICH_VERSION_PATTERN.
         #
-        # These are the scripts that ship with Lich and are always backed up and restored:
-        # alias.lic, autostart.lic, dependency.lic, ewaggle.lic, foreach.lic, go2.lic,
-        # infomon.lic, jinx.lic, lnet.lic, log.lic, logxml.lic, map.lic, repository.lic,
-        # vars.lic, and version.lic.
+        # @param version_file [String] path to a version.rb
+        # @return [String, nil] the declared LICH_VERSION, or nil when the
+        #   file is missing, unreadable or does not assign it a literal
+        def self.declared_version(version_file)
+          content = File.binread(version_file)
+          version_assignments(content).first ||
+            without_bom(content)[LEGACY_LICH_VERSION_PATTERN, 1]&.dup&.force_encoding(Encoding::UTF_8)
+        rescue SystemCallError
+          nil
+        end
+
+        # @param content [String] a file's bytes
+        # @return [String] the bytes, binary, without a leading UTF-8
+        #   byte-order mark
+        def self.without_bom(content)
+          content = content.b
+          content.start_with?(UTF8_BOM) ? content.byteslice(UTF8_BOM.bytesize..) : content
+        end
+
+        # Every LICH_VERSION assigned a string literal at the start of a
+        # line in a version.rb's bytes, in file order, after a leading
+        # byte-order mark. BranchInstaller requires exactly one.
         #
-        # @return [Array<String>] sorted list of core script file names
+        # @param content [String] the file's bytes
+        # @return [Array<String>] the assigned values, UTF-8
+        def self.version_assignments(content)
+          without_bom(content).scan(LICH_VERSION_PATTERN).map { |(value)| value.dup.force_encoding(Encoding::UTF_8) }
+        end
+
+        # Core scripts included in every Lich5 snapshot.
+        #
+        # When a snapshot is taken, only these scripts are backed up. #restore_from
+        # leaves scripts newer than the snapshot untouched (they may have been added
+        # after the snapshot was taken). Scripts in this list that the snapshot lacks
+        # are also left as-is.
+        #
+        # @see #core_scripts_not_in Finds scripts installed now but not in a snapshot
         CORE_SCRIPTS = %w[
           alias.lic autostart.lic dependency.lic ewaggle.lic foreach.lic
           go2.lic infomon.lic jinx.lic lnet.lic log.lic logxml.lic
@@ -94,8 +148,17 @@ module Lich
         RENAME_RETRY_DELAYS = [0.1, 0.2, 0.4, 0.8, 1.6].freeze
 
         # Errors Windows reports when a rename is refused because another
-        # process has the entry, or a file inside it, open.
-        TRANSIENT_RENAME_ERRORS = [Errno::EACCES, Errno::EPERM, Errno::EBUSY].freeze
+        # process has the entry, or a file inside it, open. EXDEV is here
+        # because Ruby on Windows raises it, not EACCES, when renaming a
+        # directory to a name that does not exist yet is refused with
+        # ERROR_ACCESS_DENIED: it compares the volume serial numbers of the
+        # two paths, and the missing target's never gets read (win32.c,
+        # wrename). These renames are kept on one filesystem by design: the
+        # staging directory sits in BACKUP_DIR next to its snapshot name, and
+        # revert's working directories sit inside the directory being
+        # swapped. A real cross-device EXDEV is not expected; if one did
+        # happen, the retries cost about 3 seconds before it is raised.
+        TRANSIENT_RENAME_ERRORS = [Errno::EACCES, Errno::EPERM, Errno::EBUSY, Errno::EXDEV].freeze
 
         # Creates a fresh timestamped directory under BACKUP_DIR for a
         # data-only backup (e.g. effect-list.xml with no preceding full
@@ -117,7 +180,8 @@ module Lich
           Dir.mktmpdir("L5-databackup-#{Time.now.strftime('%Y-%m-%d-%H-%M-%S')}-", BACKUP_DIR)
         end
 
-        # Creates timestamped snapshot of lib/, lich.rbw, and core scripts.
+        # Creates timestamped snapshot of lib/, lich.rbw, core scripts and the
+        # top-level files an update overwrites (see #copy_top_level_files).
         #
         # The copies go into a staging directory under BACKUP_DIR whose name
         # #revert ignores. Only once every copy has succeeded is
@@ -201,15 +265,24 @@ module Lich
           raise RevertRunningError, 'another update, snapshot or revert is running on this installation'
         end
 
-        # Restores most recent snapshot from BACKUP_DIR.
+        # Restores the most recent snapshot of a stable release from
+        # BACKUP_DIR.
+        #
+        # Every update takes a snapshot of the version it replaces, so after
+        # one prerelease is updated to the next, the newest snapshot holds a
+        # prerelease. Those are passed over (see #prerelease_snapshot?): a
+        # revert goes back to the last stable release that was installed,
+        # however many prereleases were installed since. With snapshots of
+        # prereleases only, it says so and changes nothing.
         #
         # Refuses, without changing anything, when the newest L5-snapshot-*
-        # directory is incomplete (no lib/version.rb declaring LICH_VERSION,
-        # no lich.rbw, no scripts/, or, in one an older Lich took, core
-        # scripts that may have been cut off part way). It names every
-        # incomplete directory newer than the next complete snapshot, and
-        # that snapshot if there is one, but never falls back to it on its
-        # own: an older snapshot may be several versions back.
+        # directory left to consider is incomplete (no lib/version.rb
+        # declaring LICH_VERSION, no lich.rbw, no scripts/, or, in one an
+        # older Lich took, core scripts that may have been cut off part
+        # way). It names every incomplete directory newer than the next
+        # complete snapshot, and that snapshot if there is one, but never
+        # falls back to it on its own: an older snapshot may be several
+        # versions back.
         #
         # Holds the revert lock exclusively for the whole run. If another
         # revert, a snapshot, or an update past its snapshot (see #snapshot)
@@ -218,7 +291,7 @@ module Lich
         # @return [void]
         def revert
           respond
-          respond 'Reverting Lich5 to previously installed version.'
+          respond 'Reverting Lich5 to the last installed stable release.'
 
           ran = with_revert_lock(File::LOCK_EX) do
             revert_newest_snapshot
@@ -274,17 +347,37 @@ module Lich
 
         # The body of #revert, run while holding the revert lock.
         #
+        # Snapshots of prerelease versions are set aside first; the checks
+        # and the restore then apply to the newest of the rest, which is a
+        # stable release or, if it is incomplete, of unknown version.
+        #
         # @return [void]
+        # @api private
         def revert_newest_snapshot
-          candidates = snapshot_dirs
-          restore_snapshot = candidates.first
-          if restore_snapshot.nil?
+          snapshots = snapshot_dirs
+          if snapshots.empty?
             respond "No prior Lich5 version found. Seek assistance."
             return
           end
 
+          prereleases, candidates = snapshots.partition { |dir| prerelease_snapshot?(dir) }
+          restore_snapshot = candidates.first
+          if restore_snapshot.nil?
+            respond
+            respond 'No snapshot of a stable Lich5 release was found, so nothing was changed.'
+            respond "The snapshots in #{BACKUP_DIR} are all of prerelease versions (#{snapshot_versions(prereleases)})."
+            respond 'Seek assistance.'
+            return
+          end
+
+          newer_prereleases = prereleases.select { |dir| File.basename(dir) > File.basename(restore_snapshot) }
+          unless newer_prereleases.empty?
+            respond "Passing over #{newer_prereleases.size == 1 ? 'a newer snapshot' : "#{newer_prereleases.size} newer snapshots"} " \
+                    "of prerelease versions (#{snapshot_versions(newer_prereleases)})."
+          end
+
           unless snapshot_problems(restore_snapshot).empty?
-            refuse_incomplete(candidates)
+            refuse_incomplete(candidates, prereleases: prereleases)
             return
           end
 
@@ -340,6 +433,7 @@ module Lich
         # @return [void]
         def copy_core_files(dest)
           FileUtils.cp(File.join(LICH_DIR, lich_file_name), File.join(dest, lich_file_name))
+          copy_top_level_files(dest)
 
           dest_lib = File.join(dest, 'lib')
           FileUtils.mkdir_p(dest_lib)
@@ -351,6 +445,38 @@ module Lich
           CORE_SCRIPTS.each do |file|
             source = File.join(SCRIPT_DIR, file)
             FileUtils.cp(source, File.join(dest, 'scripts', file)) if File.exist?(source)
+          end
+        end
+
+        # Top-level files a snapshot keeps: those an update overwrites
+        # (ReleaseInstaller::TOP_LEVEL_FILES) except Gemfile.lock. Lich's
+        # release and branch archives do not contain a lock file
+        # (.gitattributes export-ignores it), so an update never replaces
+        # one, and it is neither kept nor put back.
+        # (A literal, as this file loads before ReleaseInstaller.)
+        SNAPSHOT_TOP_LEVEL_FILES = %w[Gemfile LICENSE].freeze
+
+        # Copies SNAPSHOT_TOP_LEVEL_FILES (Gemfile, LICENSE) into +dest+, so
+        # the ones from before an update survive it. Lich
+        # checks its gems against the Gemfile at startup. #revert does not
+        # restore them: after a restart, --revert runs the code of whatever
+        # was installed, which may not know about them, so they are kept for
+        # restoring by hand (see the note at the top of this file).
+        #
+        # Only a regular file that can be read is copied (through a link, its
+        # target's bytes). A directory, a dangling link or an unreadable file
+        # is skipped, so a snapshot that succeeded before these files were
+        # copied still succeeds.
+        #
+        # @param dest [String] snapshot directory being filled
+        # @return [void]
+        # @api private
+        def copy_top_level_files(dest)
+          SNAPSHOT_TOP_LEVEL_FILES.each do |file|
+            source = File.join(LICH_DIR, file)
+            next unless File.file?(source) && File.readable?(source)
+
+            FileUtils.cp(source, File.join(dest, file))
           end
         end
 
@@ -620,10 +746,33 @@ module Lich
         # @param dir [String] snapshot directory
         # @return [String, nil] LICH_VERSION declared by dir/lib/version.rb
         def snapshot_version(dir)
-          content = File.binread(File.join(dir, 'lib', 'version.rb'))
-          content =~ /LICH_VERSION\s*=\s*['"]([^'"]+)['"]/ ? $1 : nil
-        rescue SystemCallError
-          nil
+          self.class.declared_version(File.join(dir, 'lib', 'version.rb'))
+        end
+
+        # Whether a snapshot holds a prerelease of Lich (5.26.0-beta.1), going
+        # by the LICH_VERSION its own lib/version.rb declares, read as text.
+        # A declared version that is not a version number is not a stable
+        # release either. A snapshot that declares none (an incomplete one)
+        # is not counted as a prerelease, so #revert still refuses on it
+        # instead of silently reaching past it.
+        #
+        # @param dir [String] snapshot directory
+        # @return [Boolean]
+        # @api private
+        def prerelease_snapshot?(dir)
+          version = snapshot_version(dir)
+          return false if version.nil?
+
+          Gem::Version.new(version).prerelease?
+        rescue ArgumentError
+          true
+        end
+
+        # @param dirs [Array<String>] snapshot directories, newest first
+        # @return [String] their distinct Lich versions, newest snapshot first
+        # @api private
+        def snapshot_versions(dirs)
+          dirs.map { |dir| snapshot_version(dir) }.uniq.join(', ')
         end
 
         # Explains why #revert will not restore the newest snapshot and what
@@ -632,10 +781,13 @@ module Lich
         # are out of the way (older Lich versions left one per failed
         # snapshot attempt).
         #
-        # @param candidates [Array<String>] all snapshots, newest first; the
-        #   first is incomplete
+        # @param candidates [Array<String>] the snapshots that are not of a
+        #   prerelease, newest first; the first is incomplete
+        # @param prereleases [Array<String>] the snapshots of prerelease
+        #   versions; when any is newer than the last incomplete snapshot
+        #   listed, the incomplete ones are not the newest of all
         # @return [void]
-        def refuse_incomplete(candidates)
+        def refuse_incomplete(candidates, prereleases: [])
           incomplete = []
           fallback = nil
           candidates.each do |path|
@@ -647,11 +799,16 @@ module Lich
             incomplete << [path, problems]
           end
 
+          oldest_listed = File.basename(incomplete.last.first)
+          after_prereleases = prereleases.any? { |dir| File.basename(dir) > oldest_listed }
+
           respond
           if incomplete.size == 1
-            respond 'The newest snapshot is incomplete, so nothing was changed:'
+            which = after_prereleases ? 'newest snapshot that is not of a prerelease' : 'newest snapshot'
+            respond "The #{which} is incomplete, so nothing was changed:"
           else
-            respond "The #{incomplete.size} newest snapshots are incomplete, so nothing was changed:"
+            which = after_prereleases ? 'newest snapshots that are not of a prerelease' : 'newest snapshots'
+            respond "The #{incomplete.size} #{which} are incomplete, so nothing was changed:"
           end
           incomplete.each do |path, problems|
             respond "    #{path}"
@@ -853,7 +1010,8 @@ module Lich
         # Windows will not rename a file or directory while another process
         # (an antivirus or search indexer reading files just written) has it,
         # or a file inside it, open without delete sharing, and reports that
-        # as EACCES, EPERM or EBUSY until the other process lets go. Each retry
+        # as EACCES, EPERM or EBUSY (EXDEV for a directory; see
+        # TRANSIENT_RENAME_ERRORS) until the other process lets go. Each retry
         # waits the next of RENAME_RETRY_DELAYS. Nothing is retried on other
         # platforms, where these errors do not clear on their own, nor when
         # +to+ exists. For #publish_snapshot that is a name collision, which

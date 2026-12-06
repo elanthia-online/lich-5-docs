@@ -5,12 +5,14 @@ require_relative 'master_password_prompt_ui'
 module Lich
   module Common
     module GUI
+      # Handles master password prompting and creation flow
+      # Orchestrates UI display (via MasterPasswordPromptUI) and business logic
+      # Manages validation, Keychain integration, and error handling
       module MasterPasswordPrompt
-        # Shows a dialog for the user to create a master password.
+        # Shows master password creation dialog and handles the full flow
+        # Validates user input, stores in Keychain, creates validation test
         #
-        # @return [String, nil] the created master password or nil if canceled
-        # @example Create a master password dialog
-        #   master_password = Lich::Common::GUI::MasterPasswordPrompt.show_create_master_password_dialog
+        # @return [String, nil] Master password if successful, nil if cancelled/failed
         def self.show_create_master_password_dialog
           # Show UI dialog to user
           master_password = MasterPasswordPromptUI.show_dialog
@@ -20,6 +22,14 @@ module Lich
           # ====================================================================
           # VALIDATION: Check password requirements
           # ====================================================================
+          too_long = MasterPasswordManager.keychain_length_refusal(master_password)
+          if too_long
+            Lich.log "info: Master password refused: too long for the keychain"
+            return nil unless show_warning_dialog('Password Too Long', "#{too_long}\n\nChoose a different password?")
+
+            return show_create_master_password_dialog
+          end
+
           if master_password.length < 8
             if show_warning_dialog(
               "Short Password",
@@ -42,13 +52,14 @@ module Lich
           master_password
         end
 
-        # Shows a dialog for the user to enter a master password for recovery.
-        # Clearly indicates password recovery vs creation.
+        # Shows dialog to enter existing master password for recovery
+        # Used when master password is missing from Keychain but encryption data exists
+        # User enters password which will be validated against stored validation test
         #
-        # @param validation_test [String, nil] optional test for validating the entered password
-        # @return [String, nil] the entered master password or nil if canceled
-        # @example Show enter master password dialog
-        #   master_password = Lich::Common::GUI::MasterPasswordPrompt.show_enter_master_password_dialog
+        # @param validation_test [Hash, nil] Validation test for password correctness
+        # @return [Hash, nil] Hash with password and continue_session, or nil if cancelled
+        #   { password: String, continue_session: Boolean } if successful
+        #   nil if user cancelled
         def self.show_enter_master_password_dialog(validation_test = nil)
           # Show recovery UI dialog to user
           # Clearly indicates password recovery vs creation
@@ -61,26 +72,32 @@ module Lich
           result
         end
 
-        # Validates the provided master password against a validation test.
+        # Validates an existing master password against stored validation test
+        # Uses the one-time 100k iteration validation test
         #
-        # @param master_password [String] the master password to validate
-        # @param validation_test [String] the test to validate against
-        # @return [Boolean] true if the password is valid, false otherwise
-        # @example Validate a master password
-        #   is_valid = Lich::Common::GUI::MasterPasswordPrompt.validate_master_password("my_password", "test")
+        # @param master_password [String] Master password to validate
+        # @param validation_test [String] Validation test hash from keychain
+        # @return [Boolean] True if password is valid
         def self.validate_master_password(master_password, validation_test)
           return false if master_password.nil? || validation_test.nil?
 
           MasterPasswordManager.validate_master_password(master_password, validation_test)
         end
 
-        # Displays a warning dialog to the user and waits for a response.
+        # Displays a modal warning dialog with yes/no buttons, blocking until user responds.
         #
-        # @param title [String] the title of the warning dialog
-        # @param message [String] the message to display in the dialog
-        # @return [Boolean] true if the user confirms, false otherwise
-        # @example Show a warning dialog
-        #   user_confirmed = Lich::Common::GUI::MasterPasswordPrompt.show_warning_dialog("Warning", "This is a warning message.")
+        # Queues the dialog onto the GTK event loop and synchronizes with a Mutex and
+        # ConditionVariable to block the calling thread until the user dismisses the dialog.
+        # Returns true only if the user clicks "Yes".
+        #
+        # @param title [String] the dialog title
+        # @param message [String] the dialog body text
+        # @return [Boolean] true if user clicked "Yes", false if "No"
+        # @example
+        #   if MasterPasswordPrompt.show_warning_dialog("Confirm", "Continue?")
+        #     # user clicked Yes
+        #   end
+        # @api private
         def self.show_warning_dialog(title, message)
           # Block until dialog completes
           response = nil

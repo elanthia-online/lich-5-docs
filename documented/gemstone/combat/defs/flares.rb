@@ -31,25 +31,20 @@ module Lich
         module Flares
           FlareDef = Struct.new(:name, :patterns, :damaging, :aoe, :spawns)
 
-          # Array of flare pattern definitions indexed by flare name.
+          # Array of flare pattern definitions describing weapon flares, enchants, gloves, GEFs, and flourishes.
           #
-          # Each entry is a {FlareDef} struct carrying the flare's name, regex patterns
-          # that match its announce lines in the combat log, and three boolean flags:
+          # Each flare carries:
+          #   damaging: whether a damage line is expected to follow (buff/utility flares like acuity or tailwind produce none)
+          #   aoe: false when the flare is explicitly single-target even if its parent attack is not
+          #   spawns: true when the flare casts an embedded spell as a separate attack (e.g. Blink),
+          #     so subsequent attack events in the same chunk are its children rather than independent casts
           #
-          # - **damaging**: true if a damage line is expected to follow (buff/utility
-          #   flares like acuity or tailwind return false)
-          # - **aoe**: false when the flare is explicitly single-target even if its
-          #   parent attack is not; most flares return true
-          # - **spawns**: true if the flare casts an embedded spell as a separate attack
-          #   (e.g. Blink or Sigil Cast), causing subsequent attack events in the same
-          #   chunk to become its children rather than independent casts
+          # Timing is NOT declared here: a flare seen with no open attack event is held and claimed by the
+          # next swing. Position in the log is ground truth regardless of the flare's source.
           #
-          # Timing (pre-flare vs post-flare resolution) is NOT declared here; the parser
-          # determines it positionally by whether a flare is seen with an open attack event.
-          # Position in the log is the ground truth.
-          #
-          # @see #FLARE_LOOKUP
+          # @return [Array<FlareDef>] frozen array of flare definitions
           # @see .parse
+          # @see FLARE_LOOKUP
           FLARE_DEFS = [
             FlareDef.new(:acid, [
               /\*\* Your .+? releases? a spray of acid! \*\*/,
@@ -433,6 +428,10 @@ module Lich
           # The exist id is the join key for claiming pre-flares by weapon.
           WEAPON_LINK = %r{Your <a exist="(?<id>\d+)" noun="[^"]+">(?<name>[^<]+)</a>}.freeze
 
+          # Markup around a captured attacker name. Kept here, not borrowed from
+          # Parser, so the definitions load and parse on their own.
+          ANY_TAG = /<[^>]*>/.freeze
+
           # Parse a flare announce line.
           #
           # @return [Hash, nil] { name:, damaging:, aoe:, spawns:, target:, weapon: }
@@ -452,7 +451,7 @@ module Lich
               if match.names.include?('attacker') && (who = match[:attacker])
                 # a lazy capture can land on the FIRST-PERSON form ("from your
                 # hands" - boil_blood): that is ours, not an attacker
-                result[:attacker] = who unless who.gsub(/<[^>]*>/, '').strip =~ /\A(?:your?|yourself)\z/i
+                result[:attacker] = who unless who.gsub(ANY_TAG, '').strip =~ /\A(?:your?|yourself)\z/i
               end
               if (weapon = WEAPON_LINK.match(line))
                 result[:weapon] = { id: weapon[:id].to_i, name: weapon[:name] }

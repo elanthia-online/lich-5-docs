@@ -3,10 +3,18 @@
 require_relative 'pattern_gate'
 require_relative 'supplements'
 
+# Namespace for the Lich 5 scripting engine and game utilities.
 module Lich
+  # Namespace for GemStone IV and DragonRealms game-specific code.
   module Gemstone
+    # Namespace for combat event parsing and attack definitions.
     module Combat
+      # Namespace for attack, spell, and combat event pattern definitions.
       module Definitions
+        # Attacks module defines all attack patterns used to parse combat messages
+        # from GemStone IV and DragonRealms game feed, including second-person player
+        # attacks, third-person attacks by other combatants, environmental damage, and
+        # supplementary attacks loaded from player files.
         module Attacks
           AttackDef = Struct.new(:name, :patterns)
 
@@ -135,7 +143,8 @@ module Lich
           ].freeze
 
           # Combat maneuvers (cmans, PSMs, techniques) - both persons where
-          # the wiki documents them. Sources: docs/COMBAT_DEFS_WIKI_CATALOG.md
+          # the wiki documents them. Sources: the GemStone IV wiki (gswiki.play.net)
+          # messaging sections for each maneuver
           MANEUVER_ATTACKS = [
             AttackDef.new(:haymaker, [
               /You clench your (?:right|left) fist and bring your arm back for a roundhouse punch aimed at (?<target>[^!]+)!/,
@@ -425,7 +434,7 @@ module Lich
               /(?<attacker>.+?) slashes relentlessly at (?<target>.+?) with /,
               /(?<attacker>.+?) raises #{MK_PRE}(?:his|her|its)#{MK_POST} fists overhead and flails violently at (?<target>[^!]+)!/,
               /(?<attacker>.+?) opens its stony jaws and tries to savage (?<target>.+?) with /,
-              /(?<attacker>.+?) rears up onto its ossified hind legs and kicks at (?<target>.+?) with /,
+              /(?<attacker>.+?) rears up onto #{MK_PRE}its#{MK_POST} ossified hind legs and kicks at (?<target>.+?) with /,
               # Mounted charge: the rider clause comes FIRST and carries its
               # own link to the mount, so the attacker capture must start at
               # the comma - otherwise "Urged on by the knight riding it"
@@ -450,7 +459,59 @@ module Lich
               # STUNNED indicator fires just before) and "drags you off into
               # the dank hold", a room move. Its SMR PRECEDES the line,
               # maneuver-style; the inbound held-roll exception claims it.
-              /(?<attacker>.+?) reaches outward, #{MK_PRE}(?:his|her|its)#{MK_POST} arm encircling (?<target>your) neck\./
+              /(?<attacker>.+?) reaches outward, #{MK_PRE}(?:his|her|its)#{MK_POST} arm encircling (?<target>your) neck\./,
+              # Round-9 inbound forms, mined from GS4 XML logs 2026-09..11
+              # (45 hunting sessions): each left its AS/CS roll, damage or
+              # outcome unbound (elanthia-online/lich-5#2498). Lines that
+              # only lead in to an attack the defs already know ("nods at
+              # you!", the dance-macabre preamble, the triton warden's
+              # vines) are deliberately NOT here: making them attacks would
+              # split one event in two. Nor is "Despite desperate windmilling
+              # ... topples toward you!": that is a crit rider of OUR attack
+              # (the SMR precedes it), not the creature attacking.
+              # The plain charge (the mounted form above starts at the rider
+              # clause and must stay first).
+              /(?<attacker>.+?) gallops into a deadly charge at (?<target>[^!]+)!/,
+              # kiramon myrmidon
+              /Surging forward powerfully, (?<attacker>.+?) slashes at (?<target>you|.+?) with #{MK_PRE}(?:his|her|its)#{MK_POST} bladed forelegs!/,
+              /Bringing #{MK_PRE}(?:his|her|its)#{MK_POST} forelegs together, (?<attacker>.+?) attempts to pincer (?<target>[^!]+)!/,
+              # kiramon stalker: the ambush forms carry the attacker after
+              # "Without warning," and must precede the plain forms
+              /Without warning, (?<attacker>.+?) glides from the shadows and skitters mercilessly forward to slash at (?<target>you|.+?) with /,
+              /Without warning, (?<attacker>.+?) glides from the shadows and aims a preternaturally swift bite at (?<target>[^!]+)!/,
+              /(?<attacker>.+?) skitters mercilessly forward to slash at (?<target>you|.+?) with /,
+              /(?<attacker>.+?) aims a preternaturally swift bite at (?<target>[^!]+)!/,
+              # skeletal warhorse / dreadsteed
+              /(?<attacker>.+?) stomps at (?<target>you|.+?) with #{MK_PRE}(?:his|her|its)#{MK_POST} foot!/,
+              /(?<attacker>.+?) slams #{MK_PRE}(?:his|her|its)#{MK_POST} head into (?<target>you|.+?)!/,
+              /(?<attacker>.+?) scrapes at the ground with a steel-shod hoof, sending off a coruscation of sparks as .+? glares at (?<target>you|.+?) with eyes like burning sulphur\./,
+              # triton warden (CS/TD follows)
+              /(?<attacker>.+?) places one hand on top of the other, crossing #{MK_PRE}(?:his|her|its)#{MK_POST} palms toward (?<target>[^!]+)!/,
+              # kiramon broodtender larvae: "You dodge the larvae's ravenous assault!"
+              /Several larvae squirming over the back of (?<attacker>.+?) leap toward (?<target>you|.+?), mandibles snapping\./,
+              # disfigured hive thrall
+              /(?<attacker>.+?) flails at (?<target>you|.+?) with #{MK_PRE}(?:his|her|its)#{MK_POST} tortured fists!/,
+              /Twisted desperation contorts (?<attacker>.+?)'s#{MK_POST} warped features as #{MK_PRE}(?:he|she|it)#{MK_POST} tries to grab at (?<target>[^!]+)!/,
+              /Misshapen limbs flail as (?<attacker>.+?) flings #{MK_PRE}(?:himself|herself|itself)#{MK_POST} at (?<target>[^!]+)!/,
+              /(?<attacker>.+?)'s#{MK_POST} eyes widen as #{MK_PRE}(?:he|she|it)#{MK_POST} topples forward, belching caustic bile at (?<target>[^!]+)!/,
+              # mist-wreathed banshee (the resonance clause is a prefix on the same line)
+              /(?<attacker>.+?) lifts #{MK_PRE}(?:his|her|its)#{MK_POST} voice in a terrible screech at (?<target>[^!]+)!/,
+              # triton psionicist (an evadable bolt)
+              /(?<attacker>.+?) levitates a jagged piece of rock at (?<target>[^!]+)!/,
+              # caster creatures whose CS/TD follows directly
+              /(?<attacker>.+?) points its hands at (?<target>[^!]+)!/,
+              /(?<attacker>.+?) waves a hand dismissively at (?<target>[^!]+)!/,
+              /(?<attacker>.+?) shouts out a single mystical syllable, thrusting #{MK_PRE}(?:his|her|its)#{MK_POST} ghostly hands at (?<target>[^!]+)!/,
+              # dwarven marauder crystal shard
+              /(?<attacker>.+?) pulls out a tiny shard of jet black crystal and hurls it at (?<target>[^!]+)!/,
+              # kiramon stalker unseen strike (the damage line follows)
+              /Catching (?<target>you) unaware, (?<attacker>.+?) carves into you with cruel and ruthless savagery!/,
+              # triton brawler overhead smash
+              /(?<attacker>.+?) raises #{MK_PRE}(?:his|her|its)#{MK_POST} hands high, laces them together and brings them crashing down towards? (?<target>[^!]+)!/,
+              # tatterdemalion ghast leap (the dodge names the ghast)
+              /(?<attacker>.+?) coils before leaping high into the air in a streak of fraying fabrics and rotting flesh\.  #{MK_PRE}(?:He|She|It)#{MK_POST} hurtles down toward (?<target>[^!]+)!/,
+              # kiramon strandweaver web shot (AS/DS follows)
+              /(?<attacker>.+?) twists grotesquely, aiming #{MK_PRE}(?:his|her|its)#{MK_POST} spinnerets at (?<target>you|.+?) before shooting a clot of thick webbing!/
             ].freeze),
             # ambush - "waylay" IS its own attack line (it names a target).
             # The bare "leaps from hiding" form is NOT here: it is a
@@ -526,6 +587,12 @@ module Lich
               # capture is a bare name, never a creature link)
               /(?<target>.+?) shivers as the cold settles into #{MK_PRE}(?:his|her|its)#{MK_POST} flesh\./
             ].freeze),
+            # Kresh Warrens boltstone apparatus: a trap, not a creature (an
+            # object link, no MonsterBold). "The lightning strikes you ..."
+            # and the damage line follow (elanthia-online/lich-5#2498).
+            AttackDef.new(:boltstone_trap, [
+              /As you move past (?:a|an|the) .+?, light builds within its depths before a scintillating bolt of electricity streaks toward you!/
+            ].freeze),
             # Thorn-grown bow recoil: sheathing it rips the embedded thorns
             # out of the wielder's hand (owner: "my weapon hurts me when I
             # put it away")
@@ -598,20 +665,18 @@ module Lich
           #                    attacker 'self'
           # (owner 2026-09-07: "frigid wind is environmental, it's not self
           # inflicted" - the two must stay distinguishable in reports)
-          ENVIRONMENTAL = %i[frigid_wind].freeze
-          # Attack def names whose lines describe damage inflicted by the character's own
-          # gear with no creature attacker. The parser reports these inbound and names the
-          # attacker as 'self' for the ledger.
+          ENVIRONMENTAL = %i[frigid_wind boltstone_trap].freeze
+          # Attack def names that describe damage to the player from their own gear.
+          # Attacker is recorded as 'self' in the ledger.
           #
-          # @see ENVIRONMENTAL
-          # @see ATTACKERLESS
+          # @return [Array<Symbol>] frozen array of attack def names
           SELF_INFLICTED = %i[thorn_recoil].freeze
-          # Union of attack def names that describe damage to the character with no
-          # creature attacker. Used by the chunk gate to pass environmentally-triggered
-          # damage lines that would otherwise be discarded for lacking a bolded creature link.
+          # Attack def names for damage with no creature attacker: environmental
+          # events (weather ticks) and self-inflicted damage (gear recoil). The parser
+          # reports these as inbound without requiring a 'you' capture and names the
+          # attacker as 'environment' or 'self' respectively.
           #
-          # @see ENVIRONMENTAL
-          # @see SELF_INFLICTED
+          # @return [Array<Symbol>] frozen array of all attackerless attack def names
           ATTACKERLESS = (ENVIRONMENTAL + SELF_INFLICTED).freeze
 
           # Creature maneuvers aimed at the whole room, us included: the line
@@ -626,15 +691,11 @@ module Lich
           # union lets the gate pass such chunks.
           ATTACKERLESS_PATTERN = Regexp.union(ENVIRONMENTAL_ATTACKS.flat_map(&:patterns)).freeze
 
-          # True when the line matches an attack pattern from ENVIRONMENTAL_ATTACKS,
-          # indicating damage to the character from the environment or self-inflicted gear
-          # with no creature attacker.
+          # Tests whether a line is an environmental or self-inflicted damage event.
           #
-          # @param line [String] a line from the combat log
-          # @return [Boolean] true if the line matches an attackerless pattern
-          # @example
-          #   attackerless_line?("The burn of the cold tears precious warmth from your flesh.") #=> true
-          # @see ATTACKERLESS_PATTERN
+          # @param line [String] a game message line
+          # @return [Boolean] true when the line matches an ATTACKERLESS attack pattern
+          # @api private
           def self.attackerless_line?(line)
             ATTACKERLESS_PATTERN.match?(line)
           end
@@ -796,6 +857,52 @@ module Lich
                         Supplements.attacks(:third_person) +
                         THIRD_PERSON_SPELL_ATTACKS + THIRD_PERSON_ATTACKS).freeze
 
+          # Rounds of spells that keep striking after the cast and name their
+          # creature in plain text (Earthen Fury, Sandstorm) or carry the
+          # spell's only trace in a later chunk (Meteor Swarm). The tracker's
+          # chunk gate needs a bolded creature link, so a later round with
+          # none was dropped before the processor saw it; these patterns let
+          # such a chunk through (see Processor::RUNNING_SPELL_SECONDS).
+          #
+          # A Divine Wrath round, a Volley arrow and an Immolation flare-up
+          # link their creature and pass the gate anyway; they are here as late
+          # strikes of an earlier cast or bow-raise, which an assault in
+          # progress is not ended by.
+          #
+          # Matched one pattern at a time behind a literal gate, never as one
+          # union: a player supplement may extend these names with a pattern
+          # that is valid alone but illegal inside a union (a numbered
+          # backreference beside a shipped named capture), and a union built
+          # at load would take the whole def file down (see detector below).
+          RUNNING_SPELL_ROUNDS = %i[earthen_fury sandstorm meteor_swarm divine_wrath volley immolation].freeze
+          # Regex patterns for rounds of multi-round spells that continue striking
+          # after their cast completes. Used to pass chunks with no bolded creature link
+          # through the tracker's gate when they carry a spell's later round.
+          #
+          # Includes Divine Wrath, Earthen Fury, Sandstorm, Meteor Swarm, Volley arrows,
+          # and Immolation flare-ups. Supplemental patterns may extend this list.
+          #
+          # @return [Array<Regexp>] frozen array of compiled regex patterns, one per
+          #   pattern in each running-spell attack def; can be empty if no patterns exist
+          # @see RUNNING_SPELL_ROUNDS
+          # @see .running_round_line?
+          RUNNING_ROUND_PATTERNS = ALL_ATTACKS.select { |attack_def| RUNNING_SPELL_ROUNDS.include?(attack_def.name) }
+                                              .flat_map(&:patterns).compact.freeze
+          RUNNING_ROUND_GATE, RUNNING_ROUND_ALWAYS = PatternGate.build(RUNNING_ROUND_PATTERNS)
+
+          # Whether a line is a round of a running spell (RUNNING_SPELL_ROUNDS),
+          # supplements included: a literal gate rejects most lines cheaply,
+          # then each pattern is tried on its own, with PatternGate's timeout
+          # handling.
+          #
+          # @param line [String] a game line
+          # @return [Boolean] true when a running-spell round pattern matches
+          def self.running_round_line?(line)
+            return false if PatternGate.rejects?(RUNNING_ROUND_GATE, RUNNING_ROUND_ALWAYS, line)
+
+            RUNNING_ROUND_PATTERNS.any? { |rx| PatternGate.safe_match?(rx, line) }
+          end
+
           # Create lookup table for fast pattern matching
           ATTACK_LOOKUP = ALL_ATTACKS.flat_map do |attack_def|
             attack_def.patterns.compact.map { |pattern| [pattern, attack_def.name] }
@@ -821,18 +928,21 @@ module Lich
             super
           end
 
-          # Returns the compiled regex union of all attack patterns, or nil if the
-          # patterns cannot be combined (e.g., due to conflicting backreferences in
-          # supplemental defs). Built lazily on first call and memoized as a module ivar.
+          # Builds and caches a union regex matching any attack pattern, or returns
+          # nil if the patterns cannot be combined. Built on first use to avoid loading
+          # the whole def file when supplemental patterns are invalid (numbered backrefs
+          # beside named captures).
           #
-          # Primarily for back-compatibility: older code reading the legacy ATTACK_DETECTOR
-          # constant will receive this union. The parser itself uses the PatternGate literal
-          # gate for better performance.
+          # This method exists for back-compatibility; the parser uses PatternGate's
+          # literal-substring gate for performance. A script reading the deprecated
+          # ATTACK_DETECTOR constant will resolve here via const_missing.
           #
-          # @return [Regexp, nil] union of all ATTACK_LOOKUP patterns, or nil if union fails
-          # @api private
+          # @return [Regexp, nil] a union of all attack patterns, or nil if compilation
+          #   failed; memoized after first call
+          # @see .const_missing
+          # @see ATTACK_GATE
           # @see TABLE
-          # @see PatternGate
+          # @api private
           def self.detector
             return @detector if defined?(@detector)
 

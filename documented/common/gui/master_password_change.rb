@@ -6,16 +6,13 @@ require_relative 'password_cipher'
 require_relative '../authentication/entry_store'
 require_relative 'accessibility'
 
-# Namespace for the Lich scripting engine.
-#
+# Namespace for the Lich scripting engine and GUI components.
 # @api private
 module Lich
-  # Namespace for common Lich utilities and shared functionality.
-  #
+  # Namespace for common Lich utilities and authentication components.
   # @api private
   module Common
-    # Namespace for Lich GUI components and dialogs.
-    #
+    # Namespace for Lich GUI dialogs and login system components.
     # @api private
     module GUI
       # Provides master password change functionality for the Lich GUI login system
@@ -167,6 +164,12 @@ module Lich
 
               if new_password.length < 8
                 status_label.set_markup("<span foreground='red'>New password must be at least 8 characters.</span>")
+                next
+              end
+
+              too_long = MasterPasswordManager.keychain_length_refusal(new_password)
+              if too_long
+                status_label.set_markup("<span foreground='red'>#{too_long}</span>")
                 next
               end
 

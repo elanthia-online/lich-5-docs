@@ -4,14 +4,8 @@ require 'ox'
 require 'rexml/document' # retained for script compatibility; parsing now uses Ox
 
 # Namespace for the Lich game automation framework.
-#
-# Lich provides scripting capabilities for text-based games including GemStone IV
-# and DragonRealms, with components for parsing game output, managing game objects,
-# maintaining inventory state, and executing automated commands.
 module Lich
-  # Common utilities and data structures shared across Lich scripting, including
-  # game object registry management, inventory tracking, type classification, and
-  # memory lifecycle management.
+  # Namespace for common classes and utilities shared across Lich scripts.
   module Common
     # Represents a game object (NPC, loot, inventory item, room description, etc.)
     # within the Lich game automation framework.
@@ -1069,6 +1063,18 @@ module Lich
         drop_pending_metadata(@@staging_inv)
         @@staging_all_contents.each_value { |buf| drop_pending_metadata(buf) }
         @@staging_inv = nil
+        @@staging_all_contents = {}
+        @@staging_all_containers = false
+      end
+
+      # Discards an in-flight full container refresh ({.begin_all_containers})
+      # without publishing it, leaving the previously published contents
+      # visible. Unlike {.discard_inv_refresh} it leaves the worn-list staging
+      # alone, so it cannot abort a worn-items stream refresh in flight.
+      #
+      # @return [void]
+      def self.discard_all_containers_refresh
+        @@staging_all_contents.each_value { |buf| drop_pending_metadata(buf) }
         @@staging_all_contents = {}
         @@staging_all_containers = false
       end

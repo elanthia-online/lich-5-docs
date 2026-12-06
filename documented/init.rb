@@ -32,54 +32,100 @@ if (RUBY_PLATFORM =~ /mingw|win/i) and (RUBY_PLATFORM !~ /darwin/i)
   #
   require 'fiddle'
   require 'fiddle/import'
-  # Namespace for Windows API interop via Fiddle.
+  # Windows API wrapper providing thin bindings to kernel32, user32, advapi32, and shell32 DLLs.
   #
-  # Provides wrappers for kernel32, user32, advapi32, and shell32 DLL calls.
-  # Only available on Windows (mingw/win platform, non-Darwin).
+  # This module offers methods to query processes, registry values, message boxes, and perform shell operations
+  # on Windows platforms. It is loaded only when running on Windows (mingw or win platform detection).
+  #
+  # @api private
+  # @see Kernel32
+  # @see User32
+  # @see Advapi32
+  # @see Shell32
   module Win32
-    # Size in bytes of a char type in native code (typically 1).
+    # Size in bytes of a C char type, re-exported from Fiddle for use in struct packing.
+    #
+    # @return [Integer]
     SIZEOF_CHAR = Fiddle::SIZEOF_CHAR
-    # Size in bytes of a long type in native code (typically 4 or 8).
+    # Size in bytes of a C long type, re-exported from Fiddle for use in struct packing.
+    #
+    # @return [Integer]
     SIZEOF_LONG = Fiddle::SIZEOF_LONG
-    # ShellExecuteEx mask flag to prevent process handle closure on return.
+    # Windows ShellExecuteEx flag: do not close the process handle after execution.
+    #
+    # @return [Integer]
     SEE_MASK_NOCLOSEPROCESS = 0x00000040
-    # MessageBox type flag: display OK button only.
+    # Windows MessageBox style: show OK button only.
+    #
+    # @return [Integer]
     MB_OK = 0x00000000
-    # MessageBox type flag: display OK and Cancel buttons.
+    # Windows MessageBox style: show OK and Cancel buttons.
+    #
+    # @return [Integer]
     MB_OKCANCEL = 0x00000001
-    # MessageBox type flag: display Yes and No buttons.
+    # Windows MessageBox style: show Yes and No buttons.
+    #
+    # @return [Integer]
     MB_YESNO = 0x00000004
-    # MessageBox icon flag: display error icon (stop sign).
+    # Windows MessageBox style: display an error icon.
+    #
+    # @return [Integer]
     MB_ICONERROR = 0x00000010
-    # MessageBox icon flag: display question mark icon.
+    # Windows MessageBox style: display a question icon.
+    #
+    # @return [Integer]
     MB_ICONQUESTION = 0x00000020
-    # MessageBox icon flag: display warning (exclamation) icon.
+    # Windows MessageBox style: display a warning icon.
+    #
+    # @return [Integer]
     MB_ICONWARNING = 0x00000030
     IDIOK = 1
     IDICANCEL = 2
     IDIYES = 6
     IDINO = 7
-    # Registry key access mask: all standard access rights.
+    # Windows registry key access mask: request all access rights.
+    #
+    # @return [Integer]
     KEY_ALL_ACCESS = 0xF003F
-    # Registry key access mask: create subkey.
+    # Windows registry key access mask: permission to create a subkey.
+    #
+    # @return [Integer]
     KEY_CREATE_SUB_KEY = 0x0004
-    # Registry key access mask: enumerate subkeys.
+    # Windows registry key access mask: permission to enumerate subkeys.
+    #
+    # @return [Integer]
     KEY_ENUMERATE_SUB_KEYS = 0x0008
-    # Registry key access mask: read-equivalent permissions.
+    # Windows registry key access mask: permission to query and read values.
+    #
+    # @return [Integer]
     KEY_EXECUTE = 0x20019
-    # Registry key access mask: request change notifications.
+    # Windows registry key access mask: permission to request change notifications.
+    #
+    # @return [Integer]
     KEY_NOTIFY = 0x0010
-    # Registry key access mask: query value.
+    # Windows registry key access mask: permission to query values.
+    #
+    # @return [Integer]
     KEY_QUERY_VALUE = 0x0001
-    # Registry key access mask: read key and values.
+    # Windows registry key access mask: standard read permissions.
+    #
+    # @return [Integer]
     KEY_READ = 0x20019
-    # Registry key access mask: set value.
+    # Windows registry key access mask: permission to set values.
+    #
+    # @return [Integer]
     KEY_SET_VALUE = 0x0002
-    # Registry key access mask: operate on 32-bit registry view on 64-bit Windows.
+    # Windows registry key access mask: access the 32-bit view on 64-bit systems.
+    #
+    # @return [Integer]
     KEY_WOW64_32KEY = 0x0200
-    # Registry key access mask: operate on 64-bit registry view on 64-bit Windows.
+    # Windows registry key access mask: access the 64-bit view.
+    #
+    # @return [Integer]
     KEY_WOW64_64KEY = 0x0100
-    # Registry key access mask: write key and values.
+    # Windows registry key access mask: standard write permissions.
+    #
+    # @return [Integer]
     KEY_WRITE = 0x20006
     TokenElevation = 20
     TOKEN_QUERY = 8
@@ -113,29 +159,29 @@ if (RUBY_PLATFORM =~ /mingw|win/i) and (RUBY_PLATFORM !~ /darwin/i)
       extern 'int CreateProcess(void*, void*, void*, void*, int, int, void*, void*, void*, void*)'
     end
 
-    # Returns the last Win32 error code from the calling thread.
+    # Returns the calling thread's last Windows system error code.
     #
-    # @return [Integer] the error code
+    # @return [Integer] the error code from the last failed Windows API call
     # @api private
     def Win32.GetLastError
       return Kernel32.GetLastError()
     end
 
-    # Spawns a new Windows process with optional inheritance, environment, and startup configuration.
+    # Creates a new child process on Windows.
     #
-    # @param args [Hash] process creation arguments
-    # @option args [String] :lpApplicationName executable path (optional)
-    # @option args [String] :lpCommandLine command line (required)
-    # @option args [String] :lpCurrentDirectory working directory
-    # @option args [Integer] :dwCreationFlags creation flags (default: 0)
-    # @option args [Integer, true, false] :bInheritHandles whether handles are inherited (default: false)
-    # @option args [Array, nil] :lpEnvironment environment block
-    # @option args [Integer] :dwX window X position
-    # @option args [Integer] :dwY window Y position
-    # @option args [Integer] :dwXSize window width
-    # @option args [Integer] :dwYSize window height
-    # @option args [Integer] :wShowWindow show window flag (SW_SHOW, etc.)
-    # @return [Hash] return result with :return boolean, :hProcess, :hThread, :dwProcessId, :dwThreadId
+    # @param args [Hash] process creation parameters
+    # @option args [String] :lpApplicationName the application to execute
+    # @option args [String] :lpCommandLine command line to pass to the new process; duplicated internally
+    # @option args [Integer] :lpProcessAttributes (nil) security descriptor for the process
+    # @option args [Integer] :lpThreadAttributes (nil) security descriptor for the main thread
+    # @option args [Boolean, Integer] :bInheritHandles whether child inherits parent handles; converted to 0 or 1
+    # @option args [Integer] :dwCreationFlags process creation flags (e.g., CREATE_SUSPENDED)
+    # @option args [Integer, Array] :lpEnvironment (nil) environment variables for the child
+    # @option args [String] :lpCurrentDirectory starting directory for the child process
+    # @option args [Integer] :hStdInput file handle or device for standard input
+    # @option args [Integer] :hStdOutput file handle or device for standard output
+    # @option args [Integer] :hStdError file handle or device for standard error
+    # @return [Hash] with keys: :return (Boolean success), :hProcess, :hThread, :dwProcessId, :dwThreadId
     # @api private
     def Win32.CreateProcess(args)
       if args[:lpCommandLine]
@@ -181,11 +227,11 @@ if (RUBY_PLATFORM =~ /mingw|win/i) and (RUBY_PLATFORM !~ /darwin/i)
       return Kernel32.GetCurrentProcess
     end
 
-    # Retrieves the exit code of a process.
+    # Retrieves the exit code of a process, or STILL_ACTIVE if still running.
     #
-    # @param args [Hash] process query arguments
-    # @option args [Integer] :hProcess process handle
-    # @return [Hash] :return status code, :lpExitCode exit code of the process (or STILL_ACTIVE if running)
+    # @param args [Hash] arguments
+    # @option args [Integer] :hProcess handle to the process
+    # @return [Hash] with keys: :return (Boolean success), :lpExitCode (Integer)
     # @api private
     def Win32.GetExitCodeProcess(args)
       lpExitCode = [0].pack('L')
@@ -193,12 +239,12 @@ if (RUBY_PLATFORM =~ /mingw|win/i) and (RUBY_PLATFORM !~ /darwin/i)
       return :return => r, :lpExitCode => lpExitCode.unpack('L')[0]
     end
 
-    # Retrieves the file path of the executable module for a process.
+    # Retrieves the full path of an executable module.
     #
-    # @param args [Hash] module query arguments (default: {})
-    # @option args [Integer] :hModule module handle (default: 0 for main executable)
-    # @option args [Integer] :nSize buffer size in bytes (default: 256)
-    # @return [Hash] :return character count, :lpFilename path string (null terminators removed)
+    # @param args [Hash] arguments
+    # @option args [Integer] :hModule (0) module handle; 0 means the main executable
+    # @option args [Integer] :nSize (256) buffer size in bytes; expanded as needed
+    # @return [Hash] with keys: :return (Integer bytes read), :lpFilename (String path, NULs stripped)
     # @api private
     def Win32.GetModuleFileName(args = {})
       args[:nSize] ||= 256
@@ -207,9 +253,11 @@ if (RUBY_PLATFORM =~ /mingw|win/i) and (RUBY_PLATFORM !~ /darwin/i)
       return :return => r, :lpFilename => buffer.gsub("\0", '')
     end
 
-    # Retrieves Windows version and system information.
+    # Queries the Windows OS version and service pack information.
     #
-    # @return [Hash] operating system info with :dwMajorVersion, :dwMinorVersion, :dwBuildNumber, :dwPlatformId, :szCSDVersion, service pack levels, suite mask, and product type
+    # @return [Hash] with keys: :return (Boolean success), :dwOSVersionInfoSize, :dwMajorVersion,
+    #   :dwMinorVersion, :dwBuildNumber, :dwPlatformId, :szCSDVersion (String), :wServicePackMajor,
+    #   :wServicePackMinor, :wSuiteMask, :wProductType
     # @api private
     def Win32.GetVersionEx
       a = [156, 0, 0, 0, 0, ("\0" * 128), 0, 0, 0, 0, 0].pack('LLLLLa128SSSCC')
@@ -218,28 +266,32 @@ if (RUBY_PLATFORM =~ /mingw|win/i) and (RUBY_PLATFORM !~ /darwin/i)
       return :return => r, :dwOSVersionInfoSize => a[0], :dwMajorVersion => a[1], :dwMinorVersion => a[2], :dwBuildNumber => a[3], :dwPlatformId => a[4], :szCSDVersion => a[5].strip, :wServicePackMajor => a[6], :wServicePackMinor => a[7], :wSuiteMask => a[8], :wProductType => a[9]
     end
 
-    # Fiddle importer for user32.dll; provides UI and message functions.
+    # Fiddle bindings to user32.dll for message box display.
+    #
+    # @api private
     module User32
       extend Fiddle::Importer
       dlload 'user32'
       extern 'int MessageBox(int, char*, char*, int)'
     end
 
-    # Displays a modal dialog box with a message, title, buttons, and icon.
+    # Displays a modal message box dialog on Windows.
     #
-    # @param args [Hash] message box arguments
+    # @param args [Hash] arguments
     # @option args [Integer] :hWnd parent window handle
-    # @option args [String] :lpText message text
-    # @option args [String] :lpCaption title bar text (default: "Lich v{LICH_VERSION}")
-    # @option args [Integer] :uType button and icon flags (MB_OK, MB_YESNO, MB_ICONERROR, etc.)
-    # @return [Integer] button clicked (IDIOK, IDIYES, IDICANCEL, etc.)
+    # @option args [String] :lpText message text to display
+    # @option args [String] :lpCaption ("Lich v{LICH_VERSION}") dialog title
+    # @option args [Integer] :uType button and icon style (e.g., MB_OK | MB_ICONINFORMATION)
+    # @return [Integer] button clicked: IDIOK, IDICANCEL, IDIYES, or IDINO
     # @api private
     def Win32.MessageBox(args)
       args[:lpCaption] ||= "Lich v#{LICH_VERSION}"
       return User32.MessageBox(args[:hWnd].to_i, args[:lpText], args[:lpCaption], args[:uType].to_i)
     end
 
-    # Fiddle importer for advapi32.dll; provides security, registry, and token functions.
+    # Fiddle bindings to advapi32.dll for registry and security token queries.
+    #
+    # @api private
     module Advapi32
       extend Fiddle::Importer
       dlload 'advapi32'
@@ -252,12 +304,13 @@ if (RUBY_PLATFORM =~ /mingw|win/i) and (RUBY_PLATFORM !~ /darwin/i)
       extern 'int RegCloseKey(int)'
     end
 
-    # Retrieves security token information for the current process.
+    # Queries access token information, primarily to test for elevated privileges.
     #
-    # @param args [Hash] token query arguments
-    # @option args [Integer] :TokenHandle process token handle
-    # @option args [Integer] :TokenInformationClass type of info to retrieve (TokenElevation=20)
-    # @return [Hash, nil] :return status code, :TokenIsElevated 1 if elevated/admin 0 otherwise; nil if class not recognized
+    # @param args [Hash] arguments
+    # @option args [Integer] :TokenHandle access token from OpenProcessToken
+    # @option args [Integer] :TokenInformationClass information class; only TokenElevation is supported
+    # @return [Hash, nil] with keys :return (Boolean success), :TokenIsElevated (Integer, non-zero if elevated);
+    #   returns nil if TokenInformationClass is not TokenElevation
     # @api private
     def Win32.GetTokenInformation(args)
       if args[:TokenInformationClass] == TokenElevation
@@ -273,12 +326,12 @@ if (RUBY_PLATFORM =~ /mingw|win/i) and (RUBY_PLATFORM !~ /darwin/i)
       end
     end
 
-    # Opens the security token for a process.
+    # Opens the access token for a process.
     #
-    # @param args [Hash] process arguments
-    # @option args [Integer] :ProcessHandle process handle from GetCurrentProcess
-    # @option args [Integer] :DesiredAccess token access mask (TOKEN_QUERY, etc.)
-    # @return [Hash] :return status code, :TokenHandle the opened token handle
+    # @param args [Hash] arguments
+    # @option args [Integer] :ProcessHandle handle to the process
+    # @option args [Integer] :DesiredAccess token access mask (e.g., TOKEN_QUERY)
+    # @return [Hash] with keys: :return (Boolean success), :TokenHandle (Integer)
     # @api private
     def Win32.OpenProcessToken(args)
       token_handle = [0].pack('L')
@@ -288,11 +341,11 @@ if (RUBY_PLATFORM =~ /mingw|win/i) and (RUBY_PLATFORM !~ /darwin/i)
 
     # Opens a registry key.
     #
-    # @param args [Hash] key open arguments
+    # @param args [Hash] arguments
     # @option args [Integer] :hKey parent key handle (e.g., HKEY_LOCAL_MACHINE)
-    # @option args [String] :lpSubKey subkey path
-    # @option args [Integer] :samDesired access mask (KEY_READ, KEY_WRITE, etc.)
-    # @return [Hash] :return status code (0 = success), :phkResult opened key handle
+    # @option args [String] :lpSubKey subkey path to open
+    # @option args [Integer] :samDesired access mask (e.g., KEY_READ)
+    # @return [Hash] with keys: :return (Integer error code, 0 on success), :phkResult (Integer key handle)
     # @api private
     def Win32.RegOpenKeyEx(args)
       phkResult = [0].pack('L')
@@ -300,12 +353,14 @@ if (RUBY_PLATFORM =~ /mingw|win/i) and (RUBY_PLATFORM !~ /darwin/i)
       return :return => r, :phkResult => phkResult.unpack('L')[0]
     end
 
-    # Retrieves the data and type of a registry value.
+    # Queries the value of a registry entry, returning the data with appropriate type conversion.
     #
-    # @param args [Hash] value query arguments
+    # @param args [Hash] arguments
     # @option args [Integer] :hKey registry key handle
-    # @option args [String] :lpValueName value name (default: nil for default value)
-    # @return [Hash] :return status code (0 = success), :lpType registry data type (REG_SZ, REG_DWORD, etc.), :lpcbData size in bytes, :lpData converted value (String, Integer, Array, or raw); omitted if status != 0
+    # @option args [String] :lpValueName value name to query; defaults to the default value (0)
+    # @return [Hash, nil] with keys: :return (Integer error code), :lpType (Integer registry data type),
+    #   :lpcbData (Integer byte count), :lpData (String, Integer, Array, or nil based on type conversion);
+    #   returns a Hash with only :return if the query fails
     # @api private
     def Win32.RegQueryValueEx(args)
       args[:lpValueName] ||= 0
@@ -340,14 +395,15 @@ if (RUBY_PLATFORM =~ /mingw|win/i) and (RUBY_PLATFORM !~ /darwin/i)
       end
     end
 
-    # Sets the data of a registry value, creating or overwriting it.
+    # Sets a registry value with automatic type encoding.
     #
-    # @param args [Hash] value set arguments
+    # @param args [Hash] arguments
     # @option args [Integer] :hKey registry key handle
-    # @option args [String] :lpValueName value name (default: nil for default value)
-    # @option args [Integer] :dwType registry data type (REG_SZ, REG_DWORD, REG_MULTI_SZ, REG_QWORD, etc.)
-    # @option args [String, Integer, Array] :lpData value data; type determines encoding (String for SZ types, Integer for DWORD/QWORD, Array of Strings for MULTI_SZ)
-    # @return [Integer] error status (0 = success)
+    # @option args [String] :lpValueName value name to set; defaults to the default value (0)
+    # @option args [Integer] :dwType registry data type (REG_SZ, REG_DWORD, etc.)
+    # @option args [String, Integer, Array] :lpData value data, type must match dwType
+    # @return [Boolean, Integer] true or the Windows API return value on success; false if dwType is
+    #   unsupported or lpData type does not match dwType
     # @api private
     def Win32.RegSetValueEx(args)
       if [REG_EXPAND_SZ, REG_SZ, REG_LINK].include?(args[:dwType]) and (args[:lpData].is_a?(String))
@@ -377,12 +433,12 @@ if (RUBY_PLATFORM =~ /mingw|win/i) and (RUBY_PLATFORM !~ /darwin/i)
       return Advapi32.RegSetValueEx(args[:hKey].to_i, args[:lpValueName], 0, args[:dwType], lpData, cbData)
     end
 
-    # Deletes a registry value.
+    # Deletes a value from a registry key.
     #
-    # @param args [Hash] value delete arguments
+    # @param args [Hash] arguments
     # @option args [Integer] :hKey registry key handle
-    # @option args [String] :lpValueName value name (default: nil for default value)
-    # @return [Integer] error status (0 = success)
+    # @option args [String] :lpValueName value name to delete; defaults to the default value (0)
+    # @return [Integer] Windows error code; 0 on success
     # @api private
     def Win32.RegDeleteValue(args)
       args[:lpValueName] ||= 0
@@ -391,15 +447,17 @@ if (RUBY_PLATFORM =~ /mingw|win/i) and (RUBY_PLATFORM !~ /darwin/i)
 
     # Closes an open registry key handle.
     #
-    # @param args [Hash] key close arguments
+    # @param args [Hash] arguments
     # @option args [Integer] :hKey registry key handle to close
-    # @return [Integer] error status (0 = success)
+    # @return [Integer] Windows error code; 0 on success
     # @api private
     def Win32.RegCloseKey(args)
       return Advapi32.RegCloseKey(args[:hKey])
     end
 
-    # Fiddle importer for shell32.dll; provides file execution functions.
+    # Fiddle bindings to shell32.dll for shell execution operations.
+    #
+    # @api private
     module Shell32
       extend Fiddle::Importer
       dlload 'shell32'
@@ -407,21 +465,22 @@ if (RUBY_PLATFORM =~ /mingw|win/i) and (RUBY_PLATFORM !~ /darwin/i)
       extern 'int ShellExecute(int, char*, char*, char*, char*, int)'
     end
 
-    # Executes a file or URI with optional verb, parameters, and window display mode.
+    # Executes a file or launches an application via the shell, returning process information.
     #
-    # @param args [Hash] execution arguments
-    # @option args [String] :lpVerb operation ("open", "edit", "print", etc.)
-    # @option args [String] :lpFile file path or URI
+    # @param args [Hash] arguments
+    # @option args [String] :lpVerb action to perform (e.g., "open", "edit", "print")
+    # @option args [String] :lpFile file or URL to execute or open
     # @option args [String] :lpParameters command-line arguments
     # @option args [String] :lpDirectory working directory
-    # @option args [Integer] :nShow window display flag (SW_SHOW, etc.)
-    # @option args [Integer] :fMask SHELLEXECUTEINFO flags (SEE_MASK_NOCLOSEPROCESS, etc.)
-    # @option args [Integer] :hkeyClass registry key for file association
-    # @option args [Integer] :dwHotKey keyboard hotkey
-    # @option args [Integer] :hIcon icon handle
-    # @option args [Integer] :hMonitor monitor handle
-    # @option args [Integer] :hProcess process handle output
-    # @return [Hash] :return status code (32 = success), :hProcess new process handle, :hInstApp error code if return != 32
+    # @option args [Integer] :fMask flags controlling the operation
+    # @option args [Integer] :nShow window display mode (e.g., SW_SHOW, SW_HIDE)
+    # @option args [Integer] :hwnd parent window handle
+    # @option args [Integer] :hkeyClass registry class association key
+    # @option args [Integer] :dwHotKey hot key to associate with the executed process
+    # @option args [Integer] :hIcon icon to use for the window
+    # @option args [Integer] :hMonitor monitor handle (Windows Vista+)
+    # @return [Hash] with keys: :return (Integer), :hProcess (Integer, 0 if not in async mode),
+    #   :hInstApp (Integer error code if return is 0)
     # @api private
     def Win32.ShellExecuteEx(args)
       #         struct = [ (SIZEOF_LONG * 15), 0, 0, 0, 0, 0, 0, SW_SHOWNORMAL, 0, 0, 0, 0, 0, 0, 0 ]
@@ -444,16 +503,16 @@ if (RUBY_PLATFORM =~ /mingw|win/i) and (RUBY_PLATFORM !~ /darwin/i)
       return :return => r, :hProcess => struct[struct_index[:hProcess]], :hInstApp => struct[struct_index[:hInstApp]]
     end
 
-    # Legacy execution wrapper; executes a file or URI with minimal configuration.
+    # Executes a file or launches an application via the shell (simpler alternative to ShellExecuteEx).
     #
-    # @param args [Hash] execution arguments
+    # @param args [Hash] arguments
     # @option args [Integer] :hwnd parent window handle
-    # @option args [String] :lpFile file path or URI
-    # @option args [String] :lpOperation operation verb (default: nil / "open")
-    # @option args [String] :lpParameters command-line arguments (default: nil)
-    # @option args [String] :lpDirectory working directory (default: nil)
-    # @option args [Integer] :nShowCmd window display flag (default: 1 / SW_HIDE)
-    # @return [Integer] execution result (32+ = success, <32 = error code)
+    # @option args [String] :lpOperation (nil) action to perform; nil defaults to "open"
+    # @option args [String] :lpFile file or URL to open
+    # @option args [String] :lpParameters (nil) command-line arguments
+    # @option args [String] :lpDirectory (nil) working directory
+    # @option args [Integer] :nShowCmd (1) window display mode
+    # @return [Integer] error code; > 32 indicates success, <= 32 indicates an error
     # @api private
     def Win32.ShellExecute(args)
       args[:lpOperation] ||= 0
@@ -464,7 +523,9 @@ if (RUBY_PLATFORM =~ /mingw|win/i) and (RUBY_PLATFORM !~ /darwin/i)
     end
 
     begin
-      # Fiddle importer extension for EnumProcesses (loaded from kernel32, fallback to psapi).
+      # Additional Fiddle bindings to kernel32.dll for process enumeration.
+      #
+      # @api private
       module Kernel32
         extern 'int EnumProcesses(void*, int, void*)'
       end
@@ -478,18 +539,21 @@ if (RUBY_PLATFORM =~ /mingw|win/i) and (RUBY_PLATFORM !~ /darwin/i)
         return :return => r, :pProcessIds => pProcessIds.unpack(''.rjust((args[:cb] / SIZEOF_LONG), 'L'))[0...(pBytesReturned / SIZEOF_LONG)], :pBytesReturned => pBytesReturned
       end
     rescue
-      # Fiddle importer for psapi.dll; fallback EnumProcesses source when kernel32 lacks it.
+      # Fallback Fiddle bindings to psapi.dll for process enumeration on systems where kernel32 does not export it.
+      #
+      # @api private
       module Psapi
         extend Fiddle::Importer
         dlload 'psapi'
         extern 'int EnumProcesses(void*, int, void*)'
       end
 
-      # Enumerates running process IDs on the system via psapi fallback.
+      # Enumerates all running process identifiers via psapi.dll.
       #
-      # @param args [Hash] enumeration arguments (default: {})
-      # @option args [Integer] :cb buffer size in bytes (default: 400)
-      # @return [Hash] :return status code, :pProcessIds array of process IDs, :pBytesReturned actual bytes returned
+      # @param args [Hash] arguments
+      # @option args [Integer] :cb (400) buffer size in bytes; must be divisible by SIZEOF_LONG
+      # @return [Hash] with keys: :return (Boolean success), :pProcessIds (Array<Integer> of process IDs),
+      #   :pBytesReturned (Integer bytes actually written)
       # @api private
       def Win32.EnumProcesses(args = {})
         args[:cb] ||= 400
@@ -501,9 +565,9 @@ if (RUBY_PLATFORM =~ /mingw|win/i) and (RUBY_PLATFORM !~ /darwin/i)
       end
     end
 
-    # Returns true if the system is Windows XP or earlier.
+    # Checks if the Windows OS is Windows XP (major version < 6).
     #
-    # @return [Boolean] true if major version < 6 (XP/Server 2003 and earlier)
+    # @return [Boolean] true if Windows XP or earlier, false for Vista and newer
     # @api private
     def Win32.isXP?
       return (Win32.GetVersionEx[:dwMajorVersion] < 6)
@@ -531,6 +595,9 @@ end
 begin
   require 'sqlite3'
 rescue LoadError => sqlite_load_error
+  # --bypass-gemcheck: report the load failure as it is, without a repair.
+  raise if Lich::GemCheck.bypass_requested?
+
   # sqlite3 is a required dependency. It is restored only from an approved,
   # hash-verified Ruby4Lich5 manifest unit; this never falls back to `gem
   # install` or a user GEM_HOME.
@@ -543,7 +610,7 @@ rescue LoadError => sqlite_load_error
   if result.nil?
     exit 1
   elsif result.restart_required
-    exit 0
+    Lich::GemCheck.exit_after_scheduled_repair!
   elsif result.success?
     begin
       require 'sqlite3'
@@ -553,7 +620,7 @@ rescue LoadError => sqlite_load_error
     end
   else
     Lich::GemCheck.alert(
-      missing: ['sqlite3'], groups: [:default], error: Lich::DependencyRecovery::Error.new(result.error)
+      missing: ['sqlite3'], groups: [:default], error: Lich::GemCheck.recovery_error(result)
     )
     exit 1
   end
@@ -564,6 +631,9 @@ unless ARGV.any? { |arg| arg.match?(/^--no-(?:gtk|gui)$/i) }
     require 'gtk3'
     HAVE_GTK = true
   rescue LoadError => gtk_load_error
+    # --bypass-gemcheck: report the load failure as it is, without a repair.
+    raise if Lich::GemCheck.bypass_requested?
+
     # gtk3 stands for the whole GTK runtime unit in the manifest. A missing
     # native dependency therefore restores the complete, ordered closure.
     if Lich::GemCheck.self_healing_supported?
@@ -571,7 +641,7 @@ unless ARGV.any? { |arg| arg.match?(/^--no-(?:gtk|gui)$/i) }
       if result.nil?
         exit 1
       elsif result.restart_required
-        exit 0
+        Lich::GemCheck.exit_after_scheduled_repair!
       elsif result.success?
         begin
           require 'gtk3'
@@ -582,7 +652,7 @@ unless ARGV.any? { |arg| arg.match?(/^--no-(?:gtk|gui)$/i) }
         end
       else
         Lich::GemCheck.alert(
-          missing: ['gtk3'], groups: [:gtk], error: Lich::DependencyRecovery::Error.new(result.error)
+          missing: ['gtk3'], groups: [:gtk], error: Lich::GemCheck.recovery_error(result)
         )
         exit 1
       end
@@ -656,6 +726,9 @@ Lich.log "info: Ruby #{RUBY_VERSION}"
 Lich.log "info: #{RUBY_PLATFORM}"
 Lich.log @early_gtk_error if @early_gtk_error
 @early_gtk_error = nil
+# GemCheck ran before this log existed; record what it noted on a start
+# that continued.
+Lich::GemCheck.flush_startup_notes { |message| Lich.log(message) }
 
 unless File.exist?(DATA_DIR)
   begin

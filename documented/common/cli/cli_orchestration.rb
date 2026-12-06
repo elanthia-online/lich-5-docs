@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require_relative 'cli_options_registry'
+require_relative 'one_shot_commands'
 require_relative 'active_sessions_query'
 require_relative '../authentication/cli_password'
 require_relative 'cli_conversion'
@@ -11,15 +12,16 @@ require_relative '../authentication/web_login'
 require_relative '../gui/game_selection'
 require_relative 'cli_option_validator'
 
-# Top-level namespace for the Lich 5 scripting engine.
+# Namespace for the Lich script engine and runtime.
 module Lich
-  # Namespace for common, shared Lich functionality.
+  # Namespace for common utilities shared across Lich components.
   module Common
-    # Namespace for command-line interface operations.
+    # Namespace for command-line interface operations and handlers.
     module CLI
       # Orchestrates CLI operations: early-exit handlers for password management,
-      # data conversion, and login flow. Uses CliOptionsRegistry for declarative
-      # option registration and handler execution.
+      # data conversion, and login flow. Dispatches from
+      # OneShotCommands::HANDLERS, the table gem recovery also reads to decide
+      # whether to relaunch a command after a repair.
       module CLIOrchestration
         # Execute registered CLI operations
         # Processes ARGV for early-exit CLI operations (password mgmt, conversion)
@@ -28,26 +30,8 @@ module Lich
           ActiveSessionsQuery.execute
 
           ARGV.each do |arg|
-            case arg
-            when /^--change-account-password$/, /^-cap$/
-              handle_change_account_password
-            when /^--add-account$/, /^-aa$/
-              handle_add_account
-            when /^--refresh-characters$/, /^-rc$/
-              handle_refresh_characters
-            when /^--add-character$/, /^-ac$/
-              handle_add_character
-            when /^--change-master-password$/, /^-cmp$/
-              handle_change_master_password
-            when /^--recover-master-password$/, /^-rmp$/
-              handle_recover_master_password
-            when /^--convert-entries$/
-              handle_convert_entries
-            when /^--change-encryption-mode$/, /^-cem$/
-              handle_change_encryption_mode
-            when /^--web-login-test$/
-              handle_web_login_test
-            end
+            handler = OneShotCommands::HANDLERS[arg]
+            send(handler) if handler
           end
 
           # Check for conversion needed before login attempt
@@ -57,12 +41,15 @@ module Lich
           end
         end
 
-        # Checks whether the legacy entry.dat format requires conversion before login is attempted.
+        # Checks whether a data conversion from legacy DAT to YAML format is required
+        # before login. If conversion is needed, prints help text and exits with status 1.
         #
-        # If conversion is needed, prints a help message and exits with status 1.
+        # This check runs only when `--login` is passed to the CLI, ensuring users are
+        # notified of the need to convert their account database before they can log in.
         #
         # @return [void]
-        # @api private
+        # @see CLIConversion.conversion_needed?
+        # @see CLIConversion.print_conversion_help_message
         def self.check_conversion_needed_for_login
           # Check if conversion is required
           if Lich::Common::CLI::CLIConversion.conversion_needed?(DATA_DIR)
@@ -71,68 +58,149 @@ module Lich
           end
         end
 
-        # Changes the password for an existing account.
+        # Changes the password for a named account. Prompts for the new password on
+        # the terminal, or reads it from stdin if `--password-stdin` is given. Rejects
+        # passwords supplied directly on the command line for security reasons (they
+        # would be saved in shell history and visible in the process list).
         #
-        # Reads ACCOUNT and NEWPASSWORD from ARGV following the --change-account-password
-        # or -cap flag. Validates both arguments are present, prints usage and exits
-        # with status 1 on error, or exits with the result code from CLIPassword.change_account_password.
+        # Exits with status 1 on validation failure or if the password change operation
+        # fails; exits with the status code returned by CLIPassword.change_account_password
+        # otherwise.
         #
         # @return [void]
-        # @api private
+        # @example Change password for account "alice"
+        #   # In one shell invocation, prompts for new password with confirmation
+        #   CLIOrchestration.handle_change_account_password
+        #   # from: ruby lich.rbw -cap alice
+        # @see CLIPassword.change_account_password
         def self.handle_change_account_password
           idx = ARGV.index { |a| a =~ /^--change-account-password$|^-cap$/ }
           account = ARGV[idx + 1]
-          new_password = ARGV[idx + 2]
 
-          if account.nil? || new_password.nil?
-            lich_script = File.join(LICH_DIR, 'lich.rbw')
-            $stdout.puts 'error: Missing required arguments'
-            $stdout.puts "Usage: ruby #{lich_script} --change-account-password ACCOUNT NEWPASSWORD"
-            $stdout.puts "   or: ruby #{lich_script} -cap ACCOUNT NEWPASSWORD"
-            exit 1
-          end
+          lich_script = File.join(LICH_DIR, 'lich.rbw')
+          usage = "Usage: ruby #{lich_script} --change-account-password ACCOUNT [--password-stdin]\n" \
+                  "   or: ruby #{lich_script} -cap ACCOUNT [--password-stdin]\n" \
+                  'Prompts for the new password; with --password-stdin, reads one line from stdin instead.'
+
+          account = CliOptionValidator.require_positional(account, name: 'ACCOUNT', usage: usage)
+
+          password_stdin = ARGV.include?(PASSWORD_STDIN_FLAG)
+          reject_command_line_secret(ARGV[idx + 2], name: 'NEWPASSWORD', usage: usage)
+          new_password = if password_stdin
+                           read_secret_or_exit('New password: ', from_stdin: true, usage: usage)
+                         else
+                           read_confirmed_secret_or_exit('New password: ', 'Confirm new password: ', usage: usage)
+                         end
 
           exit Lich::Common::Authentication::CLIPassword.change_account_password(account, new_password)
         end
 
-        # Adds a new account with an optional frontend preference.
+        # Exits with an error when the word in a secret's position is a
+        # password given on the command line.
         #
-        # Reads ACCOUNT and PASSWORD from ARGV following the --add-account or -aa flag,
-        # and an optional --frontend flag. If the entry.yaml file does not exist but
-        # legacy entry.dat is present, automatically converts to plaintext YAML with a
-        # security warning. Validates ACCOUNT (rejects option-shaped values) and PASSWORD
-        # (presence only). Exits with the result code from CLIPassword.add_account or
-        # with status 1 on validation failure.
+        # Until 5.26.0 that word was used as the secret, with a deprecation
+        # warning: a password on the command line is saved in shell history
+        # and visible to other users in the process list. It is now refused.
+        # An option-shaped word is left for the option parser, so
+        # `-cap ACCOUNT --password-stdin` and `-aa ACCOUNT --frontend wizard`
+        # read their flags. The error never includes the secret.
+        #
+        # @param slot [String, nil] the word in the secret's position
+        # @param name [String] the secret's name in the error
+        # @param usage [String] usage text printed with the error
+        # @return [void]
+        def self.reject_command_line_secret(slot, name:, usage:)
+          return if slot.nil? || slot.start_with?('-')
+
+          # On $stdout like every other CLI message: lib/init.rb has already
+          # pointed $stderr at the debug log, where the user would never see it.
+          $stdout.puts "error: #{name} on the command line is no longer accepted: it is saved in your shell history " \
+                       'and visible to other users in the process list.'
+          $stdout.puts "Leave #{name} off to be prompted for it, or pipe it in with --password-stdin."
+          $stdout.puts usage
+          exit 1
+        end
+
+        # Reads a secret for a command handler, exiting with the usage text
+        # when it cannot be read.
+        #
+        # @param prompt [String] prompt shown on the terminal
+        # @param from_stdin [Boolean] true when --password-stdin was given
+        # @param usage [String] usage text printed with an error
+        # @return [String] the secret
+        def self.read_secret_or_exit(prompt, from_stdin:, usage:)
+          Lich::Common::Authentication::CLIPassword.read_secret(prompt, from_stdin: from_stdin)
+        rescue Lich::Common::Authentication::CLIPassword::SecretInputError => e
+          $stdout.puts "error: #{e.message}"
+          $stdout.puts usage
+          exit 1
+        end
+
+        # Prompts on the terminal for a new secret and its confirmation. What
+        # is typed is hidden, so a mistyped secret would otherwise be stored
+        # unseen.
+        #
+        # @param prompt [String] prompt for the secret
+        # @param confirm_prompt [String] prompt for the confirmation
+        # @param usage [String] usage text printed with an error
+        # @return [String] the confirmed secret
+        def self.read_confirmed_secret_or_exit(prompt, confirm_prompt, usage:)
+          secret = read_secret_or_exit(prompt, from_stdin: false, usage: usage)
+          return secret if secret == read_secret_or_exit(confirm_prompt, from_stdin: false, usage: usage)
+
+          $stdout.puts 'error: Passwords do not match'
+          exit 1
+        end
+
+        # Flag that tells a command to read its password from stdin.
+        PASSWORD_STDIN_FLAG = '--password-stdin'
+
+        # Adds a new account with the given name and prompts for its password.
+        # Optional `--password-stdin` reads the password from stdin instead of the terminal.
+        # Optional `--frontend FRONTEND` sets the default GUI frontend for the account;
+        # if not provided and stdin is not used, the user is prompted to choose one.
+        #
+        # If no YAML entry file exists but legacy DAT data is present, automatically
+        # converts to plaintext YAML before adding the new account. Exits with status 1
+        # if the account name is missing, the password cannot be read, the frontend is
+        # invalid, or the add operation fails.
         #
         # @return [void]
-        # @api private
+        # @example Add account "alice" and prompt for password
+        #   # In shell: ruby lich.rbw -aa alice
+        #   CLIOrchestration.handle_add_account
+        # @see CLIPassword.add_account
+        # @see CLIConversion.conversion_needed?
         def self.handle_add_account
           idx = ARGV.index { |a| a =~ /^--add-account$|^-aa$/ }
           account = ARGV[idx + 1]
-          password = ARGV[idx + 2]
 
           lich_script = File.join(LICH_DIR, 'lich.rbw')
-          usage = "Usage: ruby #{lich_script} --add-account ACCOUNT PASSWORD [--frontend FRONTEND]\n" \
-                  "   or: ruby #{lich_script} -aa ACCOUNT PASSWORD [--frontend FRONTEND]"
+          usage = "Usage: ruby #{lich_script} --add-account ACCOUNT [--password-stdin] [--frontend FRONTEND]\n" \
+                  "   or: ruby #{lich_script} -aa ACCOUNT [--password-stdin] [--frontend FRONTEND]\n" \
+                  'Prompts for the password; with --password-stdin, reads one line from stdin instead.'
 
           account = CliOptionValidator.require_positional(account, name: 'ACCOUNT', usage: usage)
-          # PASSWORD is only checked for presence: rejecting option-shaped values
-          # would also refuse any password that starts with '-'.
-          if password.nil?
-            $stdout.puts 'error: Missing required arguments'
-            $stdout.puts usage
-            exit 1
-          end
 
-          # Validated before the legacy conversion below, so a malformed command
-          # exits without writing entry.yaml. ACCOUNT and PASSWORD are left out of
-          # the search so a password of literally '--frontend' isn't read as the flag.
+          password_stdin = ARGV.include?(PASSWORD_STDIN_FLAG)
+          reject_command_line_secret(ARGV[idx + 2], name: 'PASSWORD', usage: usage)
+
+          # Validated before the password is read and before the legacy conversion
+          # below, so a malformed command exits without prompting or writing
+          # entry.yaml.
           frontend = CliOptionValidator.extract_flag_value(
             '--frontend',
             usage: usage,
-            valid_values: Lich::Common::Authentication::LoginHelpers::VALID_FRONTENDS,
-            argv: ARGV[0..idx] + ARGV.drop(idx + 3)
+            valid_values: Lich::Common::Authentication::LoginHelpers::VALID_FRONTENDS
           )
+
+          begin
+            password = Lich::Common::Authentication::CLIPassword.read_secret('Password: ', from_stdin: password_stdin)
+          rescue Lich::Common::Authentication::CLIPassword::SecretInputError => e
+            $stdout.puts "error: #{e.message}"
+            $stdout.puts usage
+            exit 1
+          end
 
           # Check if YAML file exists; if not, check for DAT and auto-convert to plaintext
           yaml_file = Lich::Common::Authentication::EntryStore.yaml_file_path(DATA_DIR)
@@ -164,18 +232,24 @@ module Lich
             # No DAT file either - CLIPassword.add_account will create new YAML
           end
 
-          exit Lich::Common::Authentication::CLIPassword.add_account(account, password, frontend)
+          exit Lich::Common::Authentication::CLIPassword.add_account(
+            account, password, frontend, prompt_frontend: !password_stdin
+          )
         end
 
-        # Refreshes the character list for an account from the authentication service.
+        # Refreshes the character list for the given account by contacting the
+        # authentication server. The optional `--frontend FRONTEND` parameter sets the
+        # default GUI frontend; if omitted, the account\'s existing frontend preference
+        # is retained or the system default is used.
         #
-        # Reads ACCOUNT from ARGV following the --refresh-characters or -rc flag,
-        # and an optional --frontend flag. Validates ACCOUNT (rejects option-shaped values).
-        # Exits with the result code from CLIPassword.refresh_characters or with status 1
-        # on validation failure.
+        # Exits with status 1 if the account name is missing, the frontend is invalid,
+        # or the refresh operation fails.
         #
         # @return [void]
-        # @api private
+        # @example Refresh characters for account "alice"
+        #   # In shell: ruby lich.rbw -rc alice
+        #   CLIOrchestration.handle_refresh_characters
+        # @see CLIPassword.refresh_characters
         def self.handle_refresh_characters
           idx = ARGV.index { |a| a =~ /^--refresh-characters$|^-rc$/ }
           account = ARGV[idx + 1]
@@ -194,16 +268,21 @@ module Lich
           exit Lich::Common::Authentication::CLIPassword.refresh_characters(account, frontend)
         end
 
-        # Adds a new character to an account.
+        # Adds a new character to an existing account. Requires the account name,
+        # character name, and game code (--game-code is mandatory).
+        # The optional `--frontend FRONTEND` parameter sets the default GUI frontend
+        # for this character; if omitted, the account\'s default is used.
         #
-        # Reads ACCOUNT and CHAR_NAME from ARGV following the --add-character or -ac flag,
-        # --game-code CODE (required), and an optional --frontend flag. Validates all
-        # positional arguments (rejects option-shaped values) and game code against
-        # VALID_GAME_CODES. Exits with the result code from CLIPassword.add_character or
-        # with status 1 on validation failure.
+        # Exits with status 1 if any required positional argument is missing, if
+        # --game-code is not provided or invalid, if the frontend is invalid, or if
+        # the add operation fails.
         #
         # @return [void]
-        # @api private
+        # @example Add character "Myrendor" to account "alice" in GemStone
+        #   # In shell: ruby lich.rbw -ac alice Myrendor --game-code gs
+        #   CLIOrchestration.handle_add_character
+        # @see CLIPassword.add_character
+        # @see LoginHelpers.valid_game_code?
         def self.handle_add_character
           idx = ARGV.index { |a| a =~ /^--add-character$|^-ac$/ }
           account = ARGV[idx + 1]
@@ -246,59 +325,92 @@ module Lich
           )
         end
 
-        # Changes the master password protecting encrypted entries.
+        # Changes the master password used to encrypt account credentials.
+        # Prompts for the current master password first, then the new one (with confirmation
+        # on the terminal). If `--password-stdin` is given, reads the current password
+        # from the first line of stdin and the new password from the second line.
         #
-        # Reads OLDPASSWORD and optional NEWPASSWORD from ARGV following the
-        # --change-master-password or -cmp flag. OLDPASSWORD is required; if NEWPASSWORD
-        # is not provided, the user will be prompted interactively for confirmation.
-        # Exits with the result code from CLIPassword.change_master_password or with
-        # status 1 if OLDPASSWORD is missing.
+        # Exits with status 1 if the new master password cannot be read or if the
+        # change operation fails; exits with the status code returned by
+        # CLIPassword.change_master_password otherwise.
         #
         # @return [void]
-        # @api private
+        # @example Change master password interactively
+        #   # In shell: ruby lich.rbw -cmp
+        #   # Prompts for current, then new password with confirmation
+        #   CLIOrchestration.handle_change_master_password
+        # @see CLIPassword.change_master_password
         def self.handle_change_master_password
           idx = ARGV.index { |a| a =~ /^--change-master-password$|^-cmp$/ }
-          old_password = ARGV[idx + 1]
-          new_password = ARGV[idx + 2]
 
-          if old_password.nil?
-            lich_script = File.join(LICH_DIR, 'lich.rbw')
-            $stdout.puts 'error: Missing required arguments'
-            $stdout.puts "Usage: ruby #{lich_script} --change-master-password OLDPASSWORD [NEWPASSWORD]"
-            $stdout.puts "   or: ruby #{lich_script} -cmp OLDPASSWORD [NEWPASSWORD]"
-            $stdout.puts 'Note: If NEWPASSWORD is not provided, you will be prompted for confirmation'
-            exit 1
+          lich_script = File.join(LICH_DIR, 'lich.rbw')
+          usage = "Usage: ruby #{lich_script} --change-master-password [--password-stdin]\n" \
+                  "   or: ruby #{lich_script} -cmp [--password-stdin]\n" \
+                  "Prompts for the current master password, then the new one.\n" \
+                  'With --password-stdin, reads the current password from the first line of stdin and the new one from the second.'
+
+          password_stdin = ARGV.include?(PASSWORD_STDIN_FLAG)
+          reject_command_line_secret(ARGV[idx + 1], name: 'OLDPASSWORD', usage: usage)
+          new_password = nil
+          if password_stdin
+            old_password = read_secret_or_exit('Current master password: ', from_stdin: true, usage: usage)
+            new_password = read_secret_or_exit('New master password: ', from_stdin: true, usage: usage)
+          else
+            # The new password is prompted for once this one has been checked.
+            old_password = read_secret_or_exit('Current master password: ', from_stdin: false, usage: usage)
           end
 
           exit Lich::Common::Authentication::CLIPassword.change_master_password(old_password, new_password)
         end
 
-        # Recovers the master password by setting a new one.
+        # Initiates recovery of a master password by verifying the current one.
+        # If `--password-stdin` is given, reads the master password from stdin;
+        # otherwise, the master password entry is left nil and
+        # CLIPassword.recover_master_password prompts for it interactively.
         #
-        # Reads optional NEWPASSWORD from ARGV following the --recover-master-password
-        # or -rmp flag. If NEWPASSWORD is not provided, the user will be prompted
-        # interactively. Exits with the result code from CLIPassword.recover_master_password.
+        # Exits with status 1 if the password cannot be read; exits with the status
+        # code returned by CLIPassword.recover_master_password otherwise.
         #
         # @return [void]
-        # @api private
+        # @example Recover master password interactively
+        #   # In shell: ruby lich.rbw -rmp
+        #   # Prompts for current master password before recovery
+        #   CLIOrchestration.handle_recover_master_password
+        # @see CLIPassword.recover_master_password
         def self.handle_recover_master_password
           idx = ARGV.index { |a| a =~ /^--recover-master-password$|^-rmp$/ }
-          new_password = ARGV[idx + 1]
 
-          # new_password is optional - if not provided, user will be prompted interactively
-          exit Lich::Common::Authentication::CLIPassword.recover_master_password(new_password)
+          lich_script = File.join(LICH_DIR, 'lich.rbw')
+          usage = "Usage: ruby #{lich_script} --recover-master-password [--password-stdin]\n" \
+                  "   or: ruby #{lich_script} -rmp [--password-stdin]\n" \
+                  'Prompts for the master password; with --password-stdin, reads one line from stdin instead.'
+
+          password_stdin = ARGV.include?(PASSWORD_STDIN_FLAG)
+          reject_command_line_secret(ARGV[idx + 1], name: 'PASSWORD', usage: usage)
+          master_password = (read_secret_or_exit('Enter master password: ', from_stdin: true, usage: usage) if password_stdin)
+
+          # Left nil, recover_master_password prompts for it.
+          exit Lich::Common::Authentication::CLIPassword.recover_master_password(master_password)
         end
 
-        # Converts entries to a new encryption mode.
+        # Converts account credentials from one encryption mode to another.
+        # Supported modes are `:plaintext`, `:standard`, and `:enhanced`.
         #
-        # Reads ENCRYPTION_MODE from ARGV following the --convert-entries flag.
-        # ENCRYPTION_MODE must be one of: plaintext, standard, or enhanced. For enhanced
-        # mode, prompts for and stores a new master password in the keychain before
-        # conversion. Exits with status 0 on success or status 1 on validation failure,
-        # password creation cancellation, or conversion failure.
+        # For enhanced mode, prompts for a new master password (or reads from stdin
+        # with `--password-stdin`) and stores it in the system keychain before conversion.
+        # This allows the subsequent conversion to find the master password without
+        # requiring a GUI dialog.
+        #
+        # Exits with status 1 if the encryption mode is missing or invalid, if the
+        # master password cannot be created or stored, or if conversion fails.
+        # Exits with status 0 on success.
         #
         # @return [void]
-        # @api private
+        # @example Convert to enhanced encryption with master password from stdin
+        #   # In shell: echo "MyPassword" | ruby lich.rbw --convert-entries enhanced --password-stdin
+        #   CLIOrchestration.handle_convert_entries
+        # @see CLIConversion.convert
+        # @see MasterPasswordManager.store_master_password
         def self.handle_convert_entries
           idx = ARGV.index('--convert-entries')
           encryption_mode_str = ARGV[idx + 1]
@@ -319,14 +431,20 @@ module Lich
           # For enhanced mode, prompt for master password and store in keychain before conversion
           # This way migrate_from_legacy will find it in keychain and not try to show GUI dialog
           if encryption_mode_str == 'enhanced'
-            master_password = Lich::Common::Authentication::CLIPassword.prompt_and_confirm_password('Enter new master password for enhanced encryption')
+            require_relative '../gui/master_password_manager'
+            master_password = if ARGV.include?(PASSWORD_STDIN_FLAG)
+                                piped_new_master_password
+                              else
+                                Lich::Common::Authentication::CLIPassword.prompt_and_confirm_password('Enter new master password for enhanced encryption')
+                              end
             if master_password.nil?
-              puts 'error: Master password creation cancelled'
+              # Without a terminal the prompt has already said to add
+              # --password-stdin; nothing was cancelled.
+              puts 'error: Master password creation cancelled' if Lich::Common::Authentication::CLIPassword.master_password_prompt_available?
               exit 1
             end
 
             # Store password in keychain so ensure_master_password_exists finds it
-            require_relative '../gui/master_password_manager'
             stored = Lich::Common::GUI::MasterPasswordManager.store_master_password(master_password)
             unless stored
               puts 'error: Failed to store master password in keychain'
@@ -349,40 +467,73 @@ module Lich
           end
         end
 
-        # Changes the encryption mode for stored entries.
+        # Reads the new master password for --convert-entries enhanced from
+        # stdin and applies the rule every new master password must pass.
         #
-        # Reads MODE from ARGV following the --change-encryption-mode or -cem flag,
-        # and an optional --master-password or -mp flag for providing a master password
-        # (used when automating enhanced mode). MODE must be one of: plaintext, standard,
-        # or enhanced. Exits with the result code from EncryptionModeChange.change_mode
-        # or with status 1 if MODE is missing.
+        # @return [String] the accepted password
+        def self.piped_new_master_password
+          lich_script = File.join(LICH_DIR, 'lich.rbw')
+          usage = "Usage: ruby #{lich_script} --convert-entries enhanced [--password-stdin]\n" \
+                  'Prompts for the new master password; with --password-stdin, reads one line from stdin instead.'
+          password = read_secret_or_exit('Enter new master password: ', from_stdin: true, usage: usage)
+          refusal = Lich::Common::GUI::MasterPasswordManager.new_password_refusal(password)
+          return password unless refusal
+
+          $stdout.puts "error: #{refusal}"
+          exit 1
+        end
+
+        # Changes the encryption mode for the entry database to plaintext, standard,
+        # or enhanced security. When changing to or from enhanced mode, prompts for
+        # the master password (or reads it from stdin with `--password-stdin`).
+        #
+        # Rejects the deprecated `--master-password` and `-mp` flags, as passwords on
+        # the command line are saved in shell history and visible in the process list.
+        #
+        # Exits with status 1 if the encryption mode is missing, invalid, or if the
+        # password prompt fails or the mode change fails. Exits with the status code
+        # returned by EncryptionModeChange.change_mode otherwise.
         #
         # @return [void]
-        # @api private
+        # @example Change to enhanced encryption with password from stdin
+        #   # In shell: echo "MasterPassword" | ruby lich.rbw -cem enhanced --password-stdin
+        #   CLIOrchestration.handle_change_encryption_mode
+        # @see EncryptionModeChange.change_mode
         def self.handle_change_encryption_mode
           idx = ARGV.index { |a| a =~ /^--change-encryption-mode$|^-cem$/ }
           mode_arg = ARGV[idx + 1]
 
+          lich_script = File.join(LICH_DIR, 'lich.rbw')
+          usage = "Usage: ruby #{lich_script} --change-encryption-mode MODE [--password-stdin]\n" \
+                  "       ruby #{lich_script} -cem MODE [--password-stdin]\n" \
+                  "Modes: plaintext, standard, enhanced\n" \
+                  'Prompts for the master password when the change needs one; with --password-stdin, reads it from stdin instead.'
+
           if mode_arg.nil?
-            lich_script = File.join(LICH_DIR, 'lich.rbw')
             $stdout.puts 'error: Missing encryption mode'
-            $stdout.puts "Usage: ruby #{lich_script} --change-encryption-mode MODE [--master-password PASSWORD]"
-            $stdout.puts "       ruby #{lich_script} -cem MODE [-mp PASSWORD]"
-            $stdout.puts 'Modes: plaintext, standard, enhanced'
+            $stdout.puts usage
             exit 1
           end
 
           new_mode = mode_arg.to_sym
 
-          # Check for optional master password (for Enhanced mode, if automating)
-          mp_index = ARGV.index('--master-password') || ARGV.index('-mp')
-          master_password = ARGV[mp_index + 1] if mp_index
+          # --master-password PASSWORD put the new master password on the
+          # command line. Deprecated until 5.26.0; now refused.
+          mp_flag = ARGV.find { |a| ['--master-password', '-mp'].include?(a) }
+          if mp_flag
+            $stdout.puts "error: #{mp_flag} is no longer accepted: a password on the command line is saved in your " \
+                         'shell history and visible to other users in the process list.'
+            $stdout.puts 'Leave it off to be prompted for the master password, or pipe it in with --password-stdin.'
+            $stdout.puts usage
+            exit 1
+          end
 
-          exit Lich::Common::CLI::EncryptionModeChange.change_mode(new_mode, master_password)
+          password_stdin = ARGV.include?(PASSWORD_STDIN_FLAG)
+          exit Lich::Common::CLI::EncryptionModeChange.change_mode(new_mode, password_stdin: password_stdin)
         end
 
         # Standalone probe of the HTTPS web-login fallback path (see
-        # docs/connection/web-login-protocol-analysis.md). Exercises
+        # https://github.com/elanthia-online/lich-5/wiki/Web-Login-Protocol-Analysis). Exercises
         # WebLogin.auth_with_timeout directly against play.net -- independent
         # of the real login path (Authenticator.authenticate), which also
         # uses WebLogin, either forced via --auth-provider=web or
